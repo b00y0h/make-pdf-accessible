@@ -1,0 +1,49 @@
+# validator-verapdf: veraPDF CLI behind a small HTTP service (Pipeline Spec 4).
+#
+#   docker build -f Dockerfile.validator-verapdf -t validator-verapdf services/pipeline
+#   docker run --rm -p 8090:8080 validator-verapdf
+#   curl -s --data-binary @file.pdf -H 'Content-Type: application/pdf' \
+#        'http://localhost:8090/validate?profile=pdf_ua1_standard'
+#
+# Cloudflare Containers run linux/amd64; build with --platform linux/amd64 for
+# deploys. veraPDF is pure Java, so the same image works natively on arm64 for
+# local development.
+
+ARG VERAPDF_VERSION=1.30.4
+# SHA-256 of installer-${VERAPDF_VERSION}-installer.zip on Maven Central.
+ARG VERAPDF_SHA256=3365a20890e042ec1b89553e9685b68e1707fcde3f3aa520a581a698f4a6980e
+
+FROM eclipse-temurin:21-jre-noble AS verapdf
+ARG VERAPDF_VERSION
+ARG VERAPDF_SHA256
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl unzip ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /tmp/verapdf
+COPY docker/verapdf-auto-install.xml auto-install.xml
+RUN curl -fsSLo installer.zip \
+        "https://repo1.maven.org/maven2/org/verapdf/apps/installer/${VERAPDF_VERSION}/installer-${VERAPDF_VERSION}-installer.zip" \
+    && echo "${VERAPDF_SHA256}  installer.zip" | sha256sum -c - \
+    && unzip -q installer.zip \
+    && java -jar "verapdf-greenfield-${VERAPDF_VERSION}/verapdf-izpack-installer-${VERAPDF_VERSION}.jar" auto-install.xml \
+    && /opt/verapdf/verapdf --version
+
+FROM python:3.11-slim-bookworm
+ARG VERAPDF_VERSION
+ENV JAVA_HOME=/opt/java/openjdk \
+    PATH="/opt/java/openjdk/bin:/opt/verapdf:${PATH}" \
+    VERAPDF_BIN=/opt/verapdf/verapdf \
+    VERAPDF_VERSION=${VERAPDF_VERSION} \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+COPY --from=verapdf /opt/java/openjdk /opt/java/openjdk
+COPY --from=verapdf /opt/verapdf /opt/verapdf
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN pip install . && useradd --system --uid 10001 validator
+USER validator
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"
+CMD ["python", "-m", "mpa_pipeline.validation", "serve", "--port", "8080"]
