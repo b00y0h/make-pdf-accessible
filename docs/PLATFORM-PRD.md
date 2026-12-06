@@ -28,11 +28,11 @@ The motivating gaps:
 3. **Remediate on demand and cache by content hash; batch is a scheduling policy on top.** Rationale: ITHAKA's model; most documents are never opened. See ADR-0001.
 4. **Evidence pack per document is the unit of delivery.** Nothing is "done" without one. See ADR-0004.
 5. **HTML first for text-heavy web documents; PDF/UA when the document must stay a PDF.** See ADR-0005.
-6. **AWS-native, managed as code with Alchemy (ADR-0012), multi-account.** Prod has its own AWS account; dev and staging share the dev account, each with its own state, data and deploy roles. See ADR-0010.
+6. **Cloudflare for compute, orchestration, storage and web; a serverless AWS slice for keys, locked evidence and Bedrock; managed as code with Alchemy (ADR-0012, ADR-0013), multi-account.** Prod has its own AWS and Cloudflare accounts; dev and staging share the nonprod pair, each with its own state, data and deploy credentials. No VPC, NAT or always-on server. See ADR-0010 and ADR-0013.
 7. **No "automatic compliance" language anywhere**, in code, UI, docs or marketing. We say "remediated and validated" and "verified by a reviewer." Rationale: FTC v. accessiBe.
 8. **Higher education first**, then K-12 and local government using the same product with different packaging. Healthcare, federal and publishers are later.
 9. **Identity is open.** Campus SSO (SAML and OIDC federation) is a requirement and replacing BetterAuth is the intent, but both wait on ADR-0007, which is Proposed and on hold until it is revised to the research model and Prototype 2 passes. BetterAuth stays until then. See ADR-0007.
-10. **Aurora PostgreSQL is the system of record; DynamoDB holds high-write pipeline state; MongoDB/DocumentDB and OpenSearch Serverless are retired.** See ADR-0006.
+10. **A managed PostgreSQL service, reached through Hyperdrive, is the system of record, pipeline state included; MongoDB/DocumentDB and OpenSearch Serverless are retired.** See ADR-0006.
 
 ### What This Is NOT
 
@@ -72,7 +72,7 @@ documents               // one logical document per content hash per tenant
 document_locations      // where a document is found (URL, CMS attachment id, LMS file id), many per document
 triage_decisions        // decision + rationale + estimated cost + decided_by + decided_at, append-only
 jobs                    // one pipeline run; references document hash, engine, profile, cost meters
-job_events              // stage events (EventBridge mirror) for the job timeline
+job_events              // stage events (mirror of the job-events Queue) for the job timeline
 artifacts               // outputs: tagged_pdf, html, markdown, csv_zip, epub, evidence_json, validator_reports
 review_items            // low-confidence elements awaiting human decision
 evidence_packs          // signed manifest per document version; immutable
@@ -121,16 +121,16 @@ users, memberships, roles, api_keys, audit_log, usage_meters, invoices
 
 ## MILESTONES / ROLLOUT PLAN
 
-| Slice                   | Scope                                                                                                                            | Value delivered alone                                      |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| S0 — Truth              | Remove mocks and hardcoded scores; README/STATUS reflect reality; demo returns only what the pipeline produces                   | Sales can demo without misleading                          |
-| S1 — Inventory & Triage | Crawler, WordPress inventory sync, classification, plan and cost estimate, exports, free website report                          | Sellable engagement; matches how institutions already work |
-| S2 — Real remediation   | PDFix engine on Fargate, veraPDF validation, page-parallel Step Functions, evidence pack v1, content-hash cache, Accessible Link | The core promise is real                                   |
-| S3 — HTML-first publish | Hardened conversion, WordPress publish-back with redirects, Drupal beta                                                          | Users get accessible pages, not just files                 |
-| S4 — Verified tier      | Review workbench, confidence routing, reviewer sign-off in evidence                                                              | Premium tier; quality where automation is weak             |
-| S5 — Enterprise         | SSO, RBAC, quotas, metering, billing, audit log, SOC 2 controls, ACR, HECVAT                                                     | Procurement can say yes                                    |
-| S6 — LMS & STEM         | LTI 1.3, MathML/PDF-UA-2, forms                                                                                                  | Course content and the hardest documents                   |
-| S7 — Scale              | Multi-region, dedicated-account tier, marketplace listings, K-12 and government packaging                                        | Second and third markets                                   |
+| Slice                   | Scope                                                                                                                                    | Value delivered alone                                      |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| S0 — Truth              | Remove mocks and hardcoded scores; README/STATUS reflect reality; demo returns only what the pipeline produces                           | Sales can demo without misleading                          |
+| S1 — Inventory & Triage | Crawler, WordPress inventory sync, classification, plan and cost estimate, exports, free website report                                  | Sellable engagement; matches how institutions already work |
+| S2 — Real remediation   | PDFix engine in Cloudflare Containers, veraPDF validation, page-parallel Workflow, evidence pack v1, content-hash cache, Accessible Link | The core promise is real                                   |
+| S3 — HTML-first publish | Hardened conversion, WordPress publish-back with redirects, Drupal beta                                                                  | Users get accessible pages, not just files                 |
+| S4 — Verified tier      | Review workbench, confidence routing, reviewer sign-off in evidence                                                                      | Premium tier; quality where automation is weak             |
+| S5 — Enterprise         | SSO, RBAC, quotas, metering, billing, audit log, SOC 2 controls, ACR, HECVAT                                                             | Procurement can say yes                                    |
+| S6 — LMS & STEM         | LTI 1.3, MathML/PDF-UA-2, forms                                                                                                          | Course content and the hardest documents                   |
+| S7 — Scale              | Multi-region, dedicated-account tier, marketplace listings, K-12 and government packaging                                                | Second and third markets                                   |
 
 ---
 

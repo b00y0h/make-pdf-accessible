@@ -1,10 +1,10 @@
 # ADR-0012: Infrastructure as code in TypeScript with Alchemy, replacing Terraform
 
 - **Status:** Accepted
-- **Date:** 2026-12-06
+- **Date:** 2026-12-06 (amended 2026-12-06: Cloudflare provider added)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** How every AWS resource is declared, planned, deployed and kept in state; the infrastructure CI workflow
-- **Related:** ADR-0010 (amended by this ADR), ADR-0009, `docs/AWS-DEPLOYMENT-SPECS.md` Spec 10, `infra/alchemy/README.md`
+- **Related:** ADR-0010 (amended by this ADR), ADR-0009, `docs/AWS-DEPLOYMENT-SPECS.md` Spec 10, `infra/alchemy/README.md`, ADR-0013
 
 ## Context
 
@@ -26,6 +26,8 @@ We will declare all AWS infrastructure with Alchemy v2 (`alchemy` and `@alchemy.
 - **Gaps.** Where Alchemy has no typed resource, we use `AWS.CloudControl.Resource` (any CloudFormation type through the Cloud Control API) before reaching for anything else. DNS records stay manual at DNSimple: certificates use `dnsValidation: "external"`, and a deploy waits for the validation records.
 
 ### AWS coverage for what the build order needs (checked against 2.0.0-beta.88)
+
+Since ADR-0013, most rows below (Aurora, Step Functions, ECS and Fargate, DynamoDB, CloudFront) are no longer built on AWS; the Cloudflare resources that replace them, all in `@alchemy.run/cloudflare` 2.0.0-beta.88, are listed in `docs/AWS-DEPLOYMENT-SPECS.md` Spec 11. The table is kept as the record of the coverage check.
 
 | Need (ADR, build step)                                                    | Alchemy resource                                                                                | Status                                                      |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
@@ -74,6 +76,7 @@ We will declare all AWS infrastructure with Alchemy v2 (`alchemy` and `@alchemy.
 - One language for the apps and the infrastructure; config, domain names and role subjects are unit-tested TypeScript (`infra/alchemy/test/`).
 - Every pull request gets a real plan of every stack and stage for free, without AWS credentials.
 - `alchemy dev` can run most of the platform on a laptop against Alchemy's floci emulator (Lambda, ECS, S3, DynamoDB, RDS with the Data API, Step Functions, EventBridge, SQS, SNS, KMS, Secrets Manager, Cognito, API Gateway, CloudFront), which fits building without AWS costs.
+- Since ADR-0013, `alchemy dev` runs the Cloudflare side (Workers, R2, Queues, Workflows, Containers through Docker) on Cloudflare's real local runtime, which replaces most of what the emulator was for.
 - State moves from three bootstrap resources per environment to one table per environment that Alchemy creates.
 
 **Negative / Trade-offs**
@@ -89,3 +92,7 @@ We will declare all AWS infrastructure with Alchemy v2 (`alchemy` and `@alchemy.
 - `docs/AWS-DEPLOYMENT-SPECS.md` Spec 10 records the migration; specs and PRDs now name `infra/alchemy` paths.
 - Adopt the dev preview and OIDC provider, then empty and delete the Terraform state buckets and lock tables when nothing reads them (owner).
 - Revisit when Alchemy v2 leaves beta: drop the pin to a caret range and record it here.
+
+## Amendments
+
+- 2026-12-06 (ADR-0013): Alchemy now declares Cloudflare resources too, through `@alchemy.run/cloudflare` pinned to the same exact version as the AWS provider, in the same stacks and the same per-environment state tables. Cloudflare resources go in `src/platform/<area>.ts` like AWS ones. Once the `makepdfaccessible.com` zone moves to Cloudflare, DNS records are managed in Alchemy instead of by hand at DNSimple, and certificate validation records for the AWS side are no longer needed because nothing public is served from AWS.

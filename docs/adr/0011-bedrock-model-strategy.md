@@ -1,10 +1,10 @@
 # ADR-0011: Anthropic Claude models on Amazon Bedrock, configured by role, invoked through US inference profiles, with an eval set gating any model change
 
 - **Status:** Accepted
-- **Date:** 2026-09-28 (accepted 2026-10-10 with current models, US inference profiles and the bedrock-runtime client)
+- **Date:** 2026-09-28 (accepted 2026-10-10 with current models, US inference profiles and the bedrock-runtime client; amended 2026-12-06: callers run on Cloudflare; optional AI Gateway with payload logging off)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** All LLM use in the pipeline (alt text, semantic QA, triage classification) and future features
-- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/INVENTORY-TRIAGE-PRD.md`, ADR-0004
+- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/INVENTORY-TRIAGE-PRD.md`, ADR-0004, ADR-0013
 
 ## Context
 
@@ -16,7 +16,7 @@ Constraints: cost of goods under $0.055 per page; Bedrock throughput quotas; AWS
 
 We will invoke Anthropic Claude models on Amazon Bedrock through the Anthropic SDK's Bedrock client, with model ids set per role in configuration and recorded in every evidence pack: `BEDROCK_MODEL_ALT_TEXT` and `BEDROCK_MODEL_SEMANTIC_QA` default to Claude Opus 5.5, and `BEDROCK_MODEL_CLASSIFY` defaults to Claude Haiku 5.5. Claude Sonnet 5.5 is the designated cost step-down for bulk alt text and QA, adopted per role only when the eval set shows no quality loss.
 
-These models are invoked only through inference profiles. We use the US geographic profiles (`us.anthropic.claude-opus-5-5`, `us.anthropic.claude-sonnet-5-5`, `us.anthropic.claude-haiku-5-5`), so requests are processed in US regions, not global profiles. Calls go through the bedrock-runtime API (the SDK's `AnthropicBedrock` client). The Mantle endpoint is reconsidered once it serves every configured model: on 2026-10-10 it returned "does not exist" for Sonnet 5.5 and Haiku 5.5, observed while the account's access to 5.x models was on hold. Prompts are versioned files. Every judgment uses structured outputs (`output_config.format`), not forced tool calls, which Opus 5.5 rejects. Effort is set per role: Opus 5.5 always thinks, and thinking tokens are billed as output. Bedrock Guardrails are enabled for PII in figure descriptions. No customer content is used for training (Bedrock's default), and the model id and prompt version are part of the artifact cache key (ADR-0001).
+These models are invoked only through inference profiles. We use the US geographic profiles (`us.anthropic.claude-opus-5-5`, `us.anthropic.claude-sonnet-5-5`, `us.anthropic.claude-haiku-5-5`), so requests are processed in US regions, not global profiles. Calls go through the bedrock-runtime API (the SDK's `AnthropicBedrock` client). The Mantle endpoint is reconsidered once it serves every configured model: on 2026-10-10 it returned "does not exist" for Sonnet 5.5 and Haiku 5.5, observed while the account's access to 5.x models was on hold. Prompts are versioned files. Every judgment uses structured outputs (`output_config.format`), not forced tool calls, which Opus 5.5 rejects. Effort is set per role: Opus 5.5 always thinks, and thinking tokens are billed as output. Bedrock Guardrails are enabled for PII in figure descriptions. No customer content is used for training (Bedrock's default), and the model id and prompt version are part of the artifact cache key (ADR-0001). The callers run on Cloudflare (ADR-0013): the `pipeline` Container calls Bedrock with short-lived credentials from IAM Roles Anywhere. Calls may go through Cloudflare AI Gateway's Bedrock provider for rate limiting and metadata logs, always with `cf-aig-collect-log-payload: false` so prompts, images and outputs are never stored at Cloudflare, once a spike shows the `AnthropicBedrock` client signs correctly through the gateway; until then they go to bedrock-runtime directly.
 
 ## Alternatives Considered
 
@@ -38,6 +38,10 @@ These models are invoked only through inference profiles. We use the US geograph
 
 **Neutral / Follow-ups**
 
-- Replace the IAM policy in `processing-lambdas.tf`. Its `model/` ARNs match no Bedrock resource. Grant the inference-profile ARNs plus the foundation-model ARNs in every region the US profiles route to. Replace the hardcoded Claude 3.5 Sonnet id in `services/functions/structure/services.py` and the worker config with the per-role settings.
+- Replace the IAM policy in `processing-lambdas.tf`. Its `model/` ARNs match no Bedrock resource. Grant the inference-profile ARNs plus the foundation-model ARNs in every region the US profiles route to, on the Roles Anywhere role the `pipeline` Container assumes (ADR-0013), not on Lambda roles. Replace the hardcoded Claude 3.5 Sonnet id in `services/functions/structure/services.py` and the worker config with the per-role settings.
 - Build the eval set (`docs/eval/`) by slice P1, not P3: the per-page cost target depends on the Sonnet step-down. Publish accuracy monthly.
 - New accounts start with 5.x models unavailable (applied token quotas of 0 against defaults of 30M, 6M and 10M per minute for Opus, Sonnet and Haiku 5.5). The dev account's hold needs an AWS Support case. Expect the same in prod.
+
+## Amendments
+
+- 2026-12-06 (ADR-0013): Bedrock stays the only model path, but its callers run in Cloudflare Containers with IAM Roles Anywhere credentials. AI Gateway may front the calls with payload logging off. Calling Anthropic's API directly remains rejected for the reasons above.

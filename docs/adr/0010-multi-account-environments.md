@@ -1,10 +1,10 @@
 # ADR-0010: Separate AWS accounts for dev and prod under AWS Organizations, staging in the dev account, with per-environment Terraform state and GitHub OIDC roles
 
 - **Status:** Accepted
-- **Date:** 2026-09-28 (amended 2026-10-10: two workload accounts; staging runs in the dev account; amended 2026-12-06: infrastructure in Alchemy, ADR-0012)
+- **Date:** 2026-09-28 (amended 2026-10-10: two workload accounts; staging runs in the dev account; amended 2026-12-06: infrastructure in Alchemy, ADR-0012; amended 2026-12-06: no network in the account layer; Cloudflare nonprod and prod accounts)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** AWS account structure, infrastructure state, CI/CD credentials
-- **Related:** `docs/ENTERPRISE-READINESS-PRD.md`, `docs/AWS-DEPLOYMENT-SPECS.md`, ADR-0008, ADR-0012
+- **Related:** `docs/ENTERPRISE-READINESS-PRD.md`, `docs/AWS-DEPLOYMENT-SPECS.md`, ADR-0008, ADR-0012, ADR-0013
 
 ## Context
 
@@ -14,7 +14,7 @@ Constraints: small team; one Terraform root today; accounts cost nothing, but ea
 
 ## Decision
 
-We will run an AWS Organization (management account `reversetype`) with `dev` and `prod` member accounts, signed into through IAM Identity Center. Staging runs in the dev account beside dev, with its own infrastructure state, data, keys and deploy roles. What IAM or cost makes account-wide, the GitHub OIDC provider and the network (one NAT gateway in the dev account), lives in an account layer (`infra/alchemy/stacks/account.ts`) that both environments share. A `security` account for CloudTrail, Config and GuardDuty aggregation is added when SOC 2 work starts, and staging moves to its own account if a customer or auditor requires it. We apply service control policies that deny public S3 access, IAM user creation and unapproved regions, and keep one Terraform root deployed once per environment with a partial S3 backend configured per environment (`infra/terraform/environments/<env>.backend.hcl`) and per-environment tfvars. GitHub Actions assumes a per-account OIDC role; production applies require an environment approval and run only from `main`. No long-lived AWS credentials exist anywhere.
+We will run an AWS Organization (management account `reversetype`) with `dev` and `prod` member accounts, signed into through IAM Identity Center. Staging runs in the dev account beside dev, with its own infrastructure state, data, keys and deploy roles. What IAM makes account-wide, the GitHub OIDC provider and the IAM Roles Anywhere trust anchor, lives in an account layer (`infra/alchemy/stacks/account.ts`) that both environments share; since ADR-0013 there is no VPC or NAT gateway. Cloudflare mirrors the split with a `nonprod` account (dev and staging) and a `prod` account. A `security` account for CloudTrail, Config and GuardDuty aggregation is added when SOC 2 work starts, and staging moves to its own account if a customer or auditor requires it. We apply service control policies that deny public S3 access, IAM user creation and unapproved regions, and keep one Terraform root deployed once per environment with a partial S3 backend configured per environment (`infra/terraform/environments/<env>.backend.hcl`) and per-environment tfvars. GitHub Actions assumes a per-account OIDC role; production applies require an environment approval and run only from `main`. No long-lived AWS credentials exist anywhere. The one exception to long-lived deploy credentials is Cloudflare, which has no OIDC federation for its API: each GitHub environment holds a Cloudflare API token scoped to its account and resources, rotated every 90 days (ADR-0013).
 
 ## Alternatives Considered
 
@@ -31,17 +31,18 @@ We will run an AWS Organization (management account `reversetype`) with `dev` an
 
 **Negative / Trade-offs**
 
-- Staging shares the dev account's IAM boundary, network and quotas (Lambda concurrency, Fargate vCPU, Bedrock tokens). Separation between dev and staging rests on per-environment state, naming and role trust conditions (staging's roles accept only `main` and staging's own GitHub environments), not on an account boundary, and staging load tests use dev's headroom.
-- Staging's network has one NAT gateway where prod has one per AZ, so staging doesn't exercise prod's network failure modes.
+- Staging shares the dev account's IAM boundary and quotas (Bedrock tokens, KMS request rates) and the nonprod Cloudflare account's limits. Separation between dev and staging rests on per-environment state, naming and role trust conditions (staging's roles accept only `main` and staging's own GitHub environments), not on an account boundary, and staging load tests use dev's headroom.
 - Three environments to keep in sync across two accounts; certificates and DNS validation per environment; more bootstrap work (state buckets, the account layer) before the first apply.
 - Cross-account access for support and observability must be designed (roles, not shared credentials).
 
 **Neutral / Follow-ups**
 
 - State: one Alchemy state table per environment in its own account (`alchemy-state-pdf-accessibility-<env>`, ADR-0012), replacing the Terraform bootstrap's state buckets and lock tables.
-- Account layer for the OIDC provider and network (`infra/alchemy/stacks/account.ts`); see `docs/AWS-DEPLOYMENT-SPECS.md` Specs 8 and 10.
+- Account layer for the OIDC provider and the Roles Anywhere trust anchor (`infra/alchemy/stacks/account.ts`); see `docs/AWS-DEPLOYMENT-SPECS.md` Specs 8, 10 and 11.
+- Create the two Cloudflare accounts and their scoped API tokens (owner action, Spec 11).
 - Remove the committed `tfplan` and `.bak` files; ignore plan files in git.
 
 ## Amendments
 
 - 2026-12-06: Infrastructure moved from Terraform to Alchemy (ADR-0012). Per-environment state is now an Alchemy state table per environment instead of an S3 bucket and lock table; the account layer is `infra/alchemy/stacks/account.ts`. The account layout and the isolation rules are unchanged. The title and Context still say Terraform because that was the tool when this was decided.
+- 2026-12-06 (ADR-0013): The account layer no longer has a VPC or NAT gateway, because no AWS workload needs one; it gains the IAM Roles Anywhere trust anchor. Cloudflare gets a `nonprod` and a `prod` account mirroring the AWS split, deployed with scoped Cloudflare API tokens, the only long-lived deploy credentials. The Context still describes the NAT cost because that drove the 2026-10-10 decision.

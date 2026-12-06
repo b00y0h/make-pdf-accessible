@@ -4,7 +4,7 @@
 
 **Status:** Draft v1.0 (2026-09-28)
 **Parent:** `docs/PLATFORM-PRD.md` (stages Inventory, Triage, Maintain)
-**Implements ADRs:** ADR-0005 (HTML first for text-heavy web documents), ADR-0006 (Aurora PostgreSQL system of record), ADR-0011 (Bedrock model strategy, classification)
+**Implements ADRs:** ADR-0005 (HTML first for text-heavy web documents), ADR-0006 (managed PostgreSQL system of record), ADR-0011 (Bedrock model strategy, classification), ADR-0013 (hybrid Cloudflare and AWS hosting)
 
 ---
 
@@ -24,7 +24,7 @@ The motivating gaps:
 
 ### Locked Scope Decisions
 
-1. **Inventory is a first-class, tenant-scoped data set in Aurora PostgreSQL**, independent of whether a document has ever been processed. Documents are joined to the pipeline's `documents` table by SHA-256 when bytes are fetched.
+1. **Inventory is a first-class, tenant-scoped data set in PostgreSQL**, independent of whether a document has ever been processed. Documents are joined to the pipeline's `documents` table by SHA-256 when bytes are fetched.
 2. **Sources are pluggable:** web crawler, WordPress plugin sync, Drupal module sync, LMS (LTI/Canvas API) listing, scanner CSV import (Siteimprove, DubBot, Pope Tech), sitemap, and analytics import (Google Analytics 4 export, server log CSV). The crawler and WordPress sync ship first.
 3. **Triage rules are explicit, versioned and explainable.** A rules engine produces a decision, a rationale string and the rule id; an LLM classifier (`BEDROCK_MODEL_CLASSIFY`, default `us.anthropic.claude-haiku-5-5` via Bedrock) only supplies features the rules consume (document type, currency signals, form detection), never the final decision.
 4. **Every decision is recorded append-only with who or what decided and why.** Overrides by staff are decisions too.
@@ -140,8 +140,8 @@ analytics_imports
 
 ## FEATURE 1 — WEB CRAWLER
 
-- Implementation: a Fargate task (`services/crawler/`) using an async HTTP client, `robots.txt` compliance, sitemap parsing, link extraction from `href`, `src`, `data` attributes and PDF-looking query URLs, canonicalization (scheme, host case, trailing slash, tracking params), depth and include/exclude patterns, optional basic-auth or cookie for staging sites. PDFs are fetched with `Range` requests for metadata when the server supports it, otherwise fully; the existing PHP analyzer's checks are ported to Python (`services/crawler/pdf_probe.py`) and validated against the same fixtures (`integrations/wordpress/tests/fixtures/pdf-builder.php` cases).
-- Scale: one Fargate task per crawl, frontier in DynamoDB (`crawl_frontier`), results streamed to Aurora in batches. Cap per plan: Team 20,000 pages, Campus 250,000, System unlimited.
+- Implementation: a Cloudflare Container (`services/crawler/`), driven by a `crawl` Workflow, using an async HTTP client, `robots.txt` compliance, sitemap parsing, link extraction from `href`, `src`, `data` attributes and PDF-looking query URLs, canonicalization (scheme, host case, trailing slash, tracking params), depth and include/exclude patterns, optional basic-auth or cookie for staging sites. PDFs are fetched with `Range` requests for metadata when the server supports it, otherwise fully; the existing PHP analyzer's checks are ported to Python (`services/crawler/pdf_probe.py`) and validated against the same fixtures (`integrations/wordpress/tests/fixtures/pdf-builder.php` cases).
+- Scale: one Container per crawl batch, frontier in Postgres (`crawl_frontier`), results written to Postgres in batches. Cap per plan: Team 20,000 pages, Campus 250,000, System unlimited.
 - Politeness: 4 rps default, respects `Crawl-delay`, exponential backoff on 429/503, user agent `MakePDFAccessibleBot/1.0 (+https://makepdfaccessible.com/bot)`.
 
 ## FEATURE 2 — SOURCE CONNECTORS
@@ -204,17 +204,16 @@ Scheduled re-crawls per site; drift detection (new, changed, removed); intake ho
 
 ## ENVIRONMENT VARIABLES
 
-| Var                                                  | Purpose                            | Example (placeholder)                                           |
-| ---------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------- |
-| `CRAWLER_TASK_DEFINITION_ARN`, `CRAWLER_CLUSTER_ARN` | Fargate crawler                    | ARNs from the platform stack outputs                            |
-| `CRAWL_FRONTIER_TABLE`                               | DynamoDB frontier                  | table name                                                      |
-| `CRAWLER_USER_AGENT`                                 | Bot identity                       | `MakePDFAccessibleBot/1.0 (+https://makepdfaccessible.com/bot)` |
-| `CRAWLER_DEFAULT_RPS`                                | Politeness                         | `4`                                                             |
-| `TRIAGE_RULES_VERSION`                               | Rules file version                 | `v1`                                                            |
-| `COMPLIANCE_DATE_DEFAULT`                            | Used by archive/pre-existing rules | `2027-04-26`                                                    |
-| `BEDROCK_MODEL_CLASSIFY`                             | Doc-type classification            | `us.anthropic.claude-haiku-5-5`                                 |
-| `SITE_REPORT_MAX_PDFS`, `SITE_REPORT_MAX_MINUTES`    | Free report caps                   | `5000`, `60`                                                    |
-| `CRM_WEBHOOK_URL`                                    | Lead creation                      | `https://...` (secret)                                          |
+| Var                                               | Purpose                            | Example (placeholder)                                           |
+| ------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------- |
+| `CRAWL_WORKFLOW`                                  | Crawl Workflow binding             | `CRAWL`                                                         |
+| `CRAWLER_USER_AGENT`                              | Bot identity                       | `MakePDFAccessibleBot/1.0 (+https://makepdfaccessible.com/bot)` |
+| `CRAWLER_DEFAULT_RPS`                             | Politeness                         | `4`                                                             |
+| `TRIAGE_RULES_VERSION`                            | Rules file version                 | `v1`                                                            |
+| `COMPLIANCE_DATE_DEFAULT`                         | Used by archive/pre-existing rules | `2027-04-26`                                                    |
+| `BEDROCK_MODEL_CLASSIFY`                          | Doc-type classification            | `us.anthropic.claude-haiku-5-5`                                 |
+| `SITE_REPORT_MAX_PDFS`, `SITE_REPORT_MAX_MINUTES` | Free report caps                   | `5000`, `60`                                                    |
+| `CRM_WEBHOOK_URL`                                 | Lead creation                      | `https://...` (secret)                                          |
 
 ## TESTING STRATEGY
 

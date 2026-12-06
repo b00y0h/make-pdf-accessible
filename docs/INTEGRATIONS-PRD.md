@@ -28,7 +28,7 @@ The motivating gaps:
 4. **LTI 1.3 with LTI Advantage (Deep Linking, Names and Roles, Assignment and Grade Services not required)**; certified against Canvas, Blackboard, D2L and Moodle in that order.
 5. **The public API is versioned under `/v1` only**; the legacy unprefixed routers are removed after a deprecation window; `openapi.yaml` is generated from the app and committed.
 6. **Webhooks are HMAC-SHA256 signed with a per-endpoint secret, include a timestamp, and are retried with backoff for 24 hours**; a signature verification snippet ships in each plugin. One format everywhere: header `X-MPA-Signature: t=<unix seconds>, v1=<hex HMAC-SHA256 of "<t>.<raw body>">`; receivers reject timestamps more than 5 minutes old. Every verifier we ship (plugins and the API's inbound webhook route) accepts this format.
-7. **Accessible Link is a product surface**, not a demo: custom domain support (`a11y.example.edu` CNAME to CloudFront), analytics on usage, and a "preparing" page that is itself accessible.
+7. **Accessible Link is a product surface**, not a demo: custom domain support (`a11y.example.edu` CNAME to our Cloudflare custom-hostname target), analytics on usage, and a "preparing" page that is itself accessible.
 
 ### What This Is NOT
 
@@ -47,7 +47,7 @@ The motivating gaps:
 4. Installing the LTI 1.3 tool in Canvas lets an instructor open "Accessible files" for a course, see the course's PDFs with inventory status, request remediation, and get the accessible version linked back into the course files or module item; the tool passes the IMS certification suite for Core and Deep Linking.
 5. `POST /v1/jobs`, `GET /v1/jobs/{id}`, `GET /v1/documents/{id}`, evidence and webhook endpoints are documented in a generated `openapi.yaml`, and an API key created in the dashboard with scope `jobs:write` can run the full flow from `curl` without a session.
 6. A webhook endpoint that returns 5xx receives retries with exponential backoff for 24 hours, and the dashboard shows delivery attempts and lets an admin replay.
-7. An Accessible Link `https://a11y.example.edu/d/{hash}` (the custom-domain form, which CloudFront forwards to the canonical `GET /v1/links/{tenant}/{hash}`) for an inventoried PDF returns the cached tagged PDF (or HTML if the profile is `html_first`) with a 302 to a 15-minute signed URL when the artifact exists, or a 202 "preparing" page that auto-refreshes and is screen-reader friendly when it does not; the custom domain is served by CloudFront with the tenant's certificate.
+7. An Accessible Link `https://a11y.example.edu/d/{hash}` (the custom-domain form, which the edge Worker maps to the canonical `GET /v1/links/{tenant}/{hash}`) for an inventoried PDF returns the cached tagged PDF (or HTML if the profile is `html_first`) streamed from R2 by the edge Worker when the artifact exists, or a 202 "preparing" page that auto-refreshes and is screen-reader friendly when it does not; the custom domain is a Cloudflare for SaaS custom hostname with a certificate Cloudflare issues and renews (ADR-0013).
 8. Scanner imports (Siteimprove, DubBot, Pope Tech) and analytics imports from the Inventory PRD are reachable from the dashboard and the API.
 9. The legacy unprefixed routers in `services/api/app/main.py` are removed and every client in the repo (dashboard, web, WordPress, Drupal, LTI) uses `/v1`.
 
@@ -125,7 +125,7 @@ lti_contexts: id, deployment_id, context_id (course), title, site_id
 
 ## FEATURE 5 — ACCESSIBLE LINK
 
-- Per-tenant slug and optional custom domain; CloudFront distribution with a Lambda@Edge or CloudFront Function that forwards to `GET /v1/links/{tenant}/{hash}`.
+- Per-tenant slug and optional custom domain; a Cloudflare for SaaS custom hostname per tenant domain, routed to the edge Worker, which forwards to `GET /v1/links/{tenant}/{hash}`.
 - Cache policy: artifact objects served with `Cache-Control: private, max-age=900` via signed URLs; the link resolver checks origin freshness at most once per hour.
 - Usage analytics: hits, first-request remediations, cache hit rate per tenant, surfaced in Reports.
 
@@ -145,14 +145,14 @@ lti_contexts: id, deployment_id, context_id (course), title, site_id
 
 ## ENVIRONMENT VARIABLES
 
-| Var                                 | Purpose                                                                       | Example (placeholder)               |
-| ----------------------------------- | ----------------------------------------------------------------------------- | ----------------------------------- |
-| `WEBHOOK_SECRET_KEY`                | Existing default signing key (per-endpoint secrets stored in Secrets Manager) | from SSM                            |
-| `LTI_TOOL_PRIVATE_KEY_ARN`          | Tool JWKS private key                                                         | `arn:aws:secretsmanager:...`        |
-| `LTI_TOOL_PUBLIC_URL`               | Tool base URL                                                                 | `https://lti.makepdfaccessible.com` |
-| `ACCESSIBLE_LINK_BASE_DOMAIN`       | Default link host                                                             | `a11y.makepdfaccessible.com`        |
-| `ACCESSIBLE_LINK_SIGNED_URL_TTL`    | Seconds                                                                       | `900`                               |
-| `MPA_API_BASE_URL` (plugin setting) | API base for plugins                                                          | `https://api.makepdfaccessible.com` |
+| Var                                 | Purpose                                                                     | Example (placeholder)               |
+| ----------------------------------- | --------------------------------------------------------------------------- | ----------------------------------- |
+| `WEBHOOK_SECRET_KEY`                | Existing default signing key (per-endpoint secrets stored in Secrets Store) | from Secrets Store                  |
+| `LTI_TOOL_PRIVATE_KEY_ARN`          | Tool JWKS private key                                                       | `arn:aws:secretsmanager:...`        |
+| `LTI_TOOL_PUBLIC_URL`               | Tool base URL                                                               | `https://lti.makepdfaccessible.com` |
+| `ACCESSIBLE_LINK_BASE_DOMAIN`       | Default link host                                                           | `a11y.makepdfaccessible.com`        |
+| `ACCESSIBLE_LINK_SIGNED_URL_TTL`    | Seconds                                                                     | `900`                               |
+| `MPA_API_BASE_URL` (plugin setting) | API base for plugins                                                        | `https://api.makepdfaccessible.com` |
 
 ## TESTING STRATEGY
 

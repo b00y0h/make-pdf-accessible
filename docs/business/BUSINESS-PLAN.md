@@ -129,16 +129,16 @@ Faculty and content authors are end users, not buyers. Procurement requires a VP
 
 ### 4.3 Product roadmap (slices, each independently shippable)
 
-| Slice                 | Target   | Scope                                                                                                                                     |
-| --------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| S0 Truth              | Oct 2026 | Remove hardcoded scores and mock outputs from the demo; README and STATUS reflect reality (a sales prerequisite)                          |
-| S1 Inventory & Triage | Nov 2026 | Crawler, WordPress plugin inventory sync, classification, plan + cost estimate, CSV/PDF export, free website report on the marketing site |
-| S2 Real remediation   | Dec 2026 | PDFix engine on Fargate, veraPDF validation, page-parallel Step Functions, evidence pack v1, on-demand Accessible Link with caching       |
-| S3 HTML-first publish | Jan 2027 | HTML conversion hardened, WordPress publish-back with redirects, Drupal module beta                                                       |
-| S4 Verified tier      | Feb 2027 | Human review workbench with confidence routing, reviewer sign-off in the evidence pack, service operations                                |
-| S5 Enterprise         | Mar 2027 | SAML SSO (InCommon, Entra ID), RBAC, quotas, metering and billing, audit log, SOC 2 Type I controls, HECVAT, ACR                          |
-| S6 LMS & STEM         | Q2 2027  | LTI 1.3 tool for Canvas/Blackboard/D2L/Moodle, MathML and PDF/UA-2, forms remediation                                                     |
-| S7 Scale              | H2 2027  | Multi-region, dedicated-account tier, marketplace listings, K-12 and local-government packaging                                           |
+| Slice                 | Target   | Scope                                                                                                                                        |
+| --------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| S0 Truth              | Oct 2026 | Remove hardcoded scores and mock outputs from the demo; README and STATUS reflect reality (a sales prerequisite)                             |
+| S1 Inventory & Triage | Nov 2026 | Crawler, WordPress plugin inventory sync, classification, plan + cost estimate, CSV/PDF export, free website report on the marketing site    |
+| S2 Real remediation   | Dec 2026 | PDFix engine in Cloudflare Containers, veraPDF validation, page-parallel Workflows, evidence pack v1, on-demand Accessible Link with caching |
+| S3 HTML-first publish | Jan 2027 | HTML conversion hardened, WordPress publish-back with redirects, Drupal module beta                                                          |
+| S4 Verified tier      | Feb 2027 | Human review workbench with confidence routing, reviewer sign-off in the evidence pack, service operations                                   |
+| S5 Enterprise         | Mar 2027 | SAML SSO (InCommon, Entra ID), RBAC, quotas, metering and billing, audit log, SOC 2 Type I controls, HECVAT, ACR                             |
+| S6 LMS & STEM         | Q2 2027  | LTI 1.3 tool for Canvas/Blackboard/D2L/Moodle, MathML and PDF/UA-2, forms remediation                                                        |
+| S7 Scale              | H2 2027  | Multi-region, dedicated-account tier, marketplace listings, K-12 and local-government packaging                                              |
 
 The deadline for large public entities is April 26, 2027. S1 through S5 land before it; S6 and S7 serve the after-deadline stream and the 2028 cohort.
 
@@ -148,14 +148,14 @@ The deadline for large public entities is April 26, 2027. S1 through S5 land bef
 
 All prices are public on the marketing site. Annual billing by default; monthly available on Team.
 
-| Plan                              | Annual price      | Included                                                                                                                                                          | Overage    | Notes                                              |
-| --------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------- |
-| **Free**                          | $0                | WordPress inventory plugin, 5 single-PDF checks per day on the website, one free website inventory report (up to 5,000 PDFs)                                      | n/a        | Lead generation; no credit card                    |
-| **Team**                          | $6,000            | 6,000 automated pages/year, 1 domain, 5 users, WordPress connector, evidence packs, email support                                                                 | $0.95/page | Departments, small districts, small towns          |
-| **Campus**                        | $30,000           | 50,000 automated pages/year, unlimited domains, SSO, Drupal + LTI connectors, API and webhooks, priority queue, 99.5% SLA                                         | $0.60/page | Single institution                                 |
-| **System / Enterprise**           | from $100,000     | 250,000+ automated pages/year, multi-institution tenancy, dedicated KMS keys or dedicated AWS account option, 99.9% SLA, custom DPA, cooperative-contract pricing | negotiated | Systems, states, large districts                   |
-| **Verified add-on**               | per page          | Human review of flagged elements: $2.50/page. Full human review: $4.00/page. STEM (MathML) and fillable forms: $6 to $8/page                                      |            | 5-business-day turnaround standard; rush available |
-| **Inventory & Triage engagement** | $2,500 per domain | Crawl, triage plan, cost estimate, quarterly re-crawl, for institutions not yet on a plan                                                                         |            | Converts to Campus credit                          |
+| Plan                              | Annual price      | Included                                                                                                                                                         | Overage    | Notes                                              |
+| --------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------- |
+| **Free**                          | $0                | WordPress inventory plugin, 5 single-PDF checks per day on the website, one free website inventory report (up to 5,000 PDFs)                                     | n/a        | Lead generation; no credit card                    |
+| **Team**                          | $6,000            | 6,000 automated pages/year, 1 domain, 5 users, WordPress connector, evidence packs, email support                                                                | $0.95/page | Departments, small districts, small towns          |
+| **Campus**                        | $30,000           | 50,000 automated pages/year, unlimited domains, SSO, Drupal + LTI connectors, API and webhooks, priority queue, 99.5% SLA                                        | $0.60/page | Single institution                                 |
+| **System / Enterprise**           | from $100,000     | 250,000+ automated pages/year, multi-institution tenancy, dedicated KMS keys or dedicated deployment option, 99.9% SLA, custom DPA, cooperative-contract pricing | negotiated | Systems, states, large districts                   |
+| **Verified add-on**               | per page          | Human review of flagged elements: $2.50/page. Full human review: $4.00/page. STEM (MathML) and fillable forms: $6 to $8/page                                     |            | 5-business-day turnaround standard; rush available |
+| **Inventory & Triage engagement** | $2,500 per domain | Crawl, triage plan, cost estimate, quarterly re-crawl, for institutions not yet on a plan                                                                        |            | Converts to Campus credit                          |
 
 Rationale: automated prices sit above commodity engine cost (pennies) and well below human rates ($2.50 to $12), with the verified tier priced at the low end of human rates for a better product (automation plus targeted review plus evidence). Transparency is itself a differentiator; incumbents quote privately.
 
@@ -165,7 +165,7 @@ Rationale: automated prices sit above commodity engine cost (pennies) and well b
 
 | Item                                                                                  | Automated page | Verified page (flagged review) |
 | ------------------------------------------------------------------------------------- | -------------- | ------------------------------ |
-| AWS compute, storage, orchestration                                                   | $0.020         | $0.020                         |
+| Cloud compute, storage, orchestration (Cloudflare and AWS)                            | $0.020         | $0.020                         |
 | LLM calls (alt text, semantic checks)                                                 | $0.015         | $0.015                         |
 | Engine license (PDFix SDK, amortized)                                                 | $0.010         | $0.010                         |
 | Human review labor (about 20 pages per reviewer-hour at $25/hour, flagged pages only) |                | $1.25                          |
@@ -217,13 +217,13 @@ ACR/VPAT for the dashboard and the marketing site; HECVAT Full; SOC 2 Type I wit
 - **Verified tier operations.** A reviewer pool (in-house lead plus contracted certified accessibility professionals) works from the review workbench, which shows only flagged elements. Throughput, accuracy and turnaround are tracked per reviewer. Reviewer identity and timestamp go into the evidence pack.
 - **Support.** Email and in-app for Team; named success manager for Campus and above; status page; 99.5%/99.9% SLAs with credits.
 - **Trust and compliance.** SOC 2 program from day one (access reviews, change management, vendor management, incident response), annual penetration test, FERPA and state data-privacy handling, no training of models on customer content, region pinning for data residency.
-- **Cost management.** Per-page cost metering by stage, budgets and anomaly alerts on AWS spend, engine license utilization tracking.
+- **Cost management.** Per-page cost metering by stage, budgets and anomaly alerts on Cloudflare and AWS spend, engine license utilization tracking.
 
 ---
 
 ## 9. Technology and intellectual property
 
-The platform runs on AWS: S3 for documents and evidence, Step Functions Distributed Map for page-parallel orchestration, Lambda and Fargate for compute, Amazon Bedrock (Anthropic Claude models) for alt text and semantic checks, Textract for OCR, Aurora PostgreSQL and DynamoDB for state, Cognito for identity with SAML federation, CloudFront and WAF at the edge, EventBridge for stage events. The marketing site is a static Next.js export on S3 and CloudFront. All infrastructure is Terraform in this repository. Architecture decisions are recorded in `docs/adr/`.
+The platform runs on Cloudflare with a small serverless AWS slice (ADR-0013): Cloudflare Workers, Workflows and Containers for the API and page-parallel pipeline, R2 for documents and outputs, Queues for stage events, and a managed PostgreSQL service for state; AWS keeps KMS signing keys, the Object-Locked evidence bucket, Amazon Bedrock (Anthropic Claude models) for alt text and semantic checks, and SES. OCR is open source (OCRmyPDF and Tesseract) in a container. Identity is Cognito with SAML federation if ADR-0007 is accepted. The marketing site is a static Next.js export served by Cloudflare. All infrastructure is Alchemy (TypeScript) in this repository. Architecture decisions are recorded in `docs/adr/`.
 
 Defensible assets are not the tagging engine (licensed, swappable) but: the inventory and triage rules engine, the evidence pack format and its signing chain, the CMS and LMS connectors, the eval set and published accuracy by document class, the confidence-routing model that decides what humans look at, and the customer data on what institutions actually have and use.
 

@@ -1,11 +1,11 @@
 # ADR-0007: Amazon Cognito is the identity layer, with per-tenant SAML and OIDC federation; BetterAuth is retired
 
 - **Status:** Proposed (on hold since 2026-10-10)
-- **Date:** 2026-09-28
+- **Date:** 2026-09-28 (amended 2026-12-06: hosting context for the hold)
 - **Hold:** The owner asked for research before deciding: identity has to be flexible and scalable, and workable for organizations of every size, from small companies without an identity provider to enterprises and universities that require SSO. The research (`docs/research/identity-options-2026-10.md`) recommends keeping Cognito, on the Essentials plan, as token issuer and federation broker, owning organizations, verified domains and SSO enforcement in our database, and buying SCIM per deal. It lists the changes this ADR would need and two prototypes (Shibboleth, Microsoft per-tenant OIDC) to pass before acceptance. Prototype 1 (`prototypes/shibboleth-cognito/RESULTS.md`): core campus sign-in through Cognito works if the campus issues us persistent NameIDs and releases `mail` and `eduPersonPrincipalName`, and our SP metadata requests persistent IDs and AES-CBC encryption; IdP-initiated sign-in, signed requests and certificate rollover are untested. Prototype 2 (Microsoft) is in progress.
 - **Deciders:** Founder (product and engineering)
 - **Scope:** Authentication and authorization for dashboard, API and LTI tool
-- **Related:** `docs/ENTERPRISE-READINESS-PRD.md`, ADR-0008
+- **Related:** `docs/ENTERPRISE-READINESS-PRD.md`, ADR-0008, ADR-0013
 
 ## Context
 
@@ -39,3 +39,7 @@ We will use one Cognito user pool per environment as the sole human identity pro
 
 - Test with an InCommon-style Shibboleth IdP and an Entra ID tenant before slice E2 is called done.
 - Document the pool-per-region strategy when the second region is added.
+
+## Amendments
+
+- 2026-12-06 (ADR-0013): Hosting moves to Cloudflare with a serverless AWS slice. This ADR stays on hold and its options are unchanged: Cognito needs no VPC and can stay in the AWS slice, with RS256 tokens validated from the pool's JWKS in the edge Worker and the API. Revisit Cloudflare-hosted alternatives only if the prototypes fail.
