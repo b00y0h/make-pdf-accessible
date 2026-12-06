@@ -1,10 +1,12 @@
-# Make PDF Accessible — AWS Deployment and Marketing Site Implementation Specs
+# Make PDF Accessible — Deployment (Cloudflare and AWS) and Marketing Site Implementation Specs
 
 These specs make the Terraform root deployable, add the marketing site on AWS, and set up per-environment delivery. Starting state: `infra/terraform` did not pass `terraform validate` (duplicate resources, undefined locals and data sources, provider-schema errors), a binary `tfplan` and `.bak` files were committed, state was local, and the marketing distribution in `domains.tf` pointed at the web app's bucket. They implement `docs/MARKETING-SITE-PRD.md`, ADR-0009 and ADR-0010, and the environment items of `docs/ENTERPRISE-READINESS-PRD.md`.
 
 Specs 1 to 5 were implemented in the same change that introduced this document; their status is marked. Specs 6 and 7 are follow-ups. Spec 8 puts staging in the dev account (decided 10 October 2026).
 
 Spec 10 (6 December 2026, ADR-0012) moved the infrastructure from Terraform to Alchemy. Specs 1 to 5, 8 and 9 describe the Terraform that was built at the time and are kept as history: their `infra/terraform` paths now live in `infra/alchemy` as Spec 10 lists. Specs 6 and 7 are rewritten for Alchemy.
+
+Spec 11 (6 December 2026, ADR-0013) moves the platform to Cloudflare with a serverless AWS slice for KMS, the Object-Locked evidence and audit buckets, Bedrock, SES and, if ADR-0007 is accepted, Cognito. It removes the account network (VPC and NAT) and replaces the CloudFront marketing site with a Worker. Where Specs 3, 5, 8, 9 and 10 describe S3, CloudFront, the VPC or NAT, they are history.
 
 ---
 
@@ -219,9 +221,9 @@ ADR-0010 requires SCPs and cross-account roles that do not exist yet.
 
 ### Files to touch
 
-| File                          | Action                                                                                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `infra/alchemy/stacks/org.ts` | Create: AWS Organizations OUs, SCPs (deny public S3, deny IAM users, region allow-list), CloudTrail organization trail; deployed from the management account |
+| File                          | Action                                                                                                                                                                                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `infra/alchemy/stacks/org.ts` | Create: AWS Organizations OUs, SCPs (deny public S3, deny IAM users, region allow-list), CloudTrail organization trail; deployed from the management account. Cloudflare's side of the guardrails (member roles, API token policies, audit logs to R2 through Logpush) is in Spec 11. |
 
 ### Acceptance criteria
 
@@ -232,7 +234,7 @@ ADR-0010 requires SCPs and cross-account roles that do not exist yet.
 
 ## Spec 8 — Staging in the dev account
 
-**Status:** Done in code. Bootstrap applied in the dev account on 10 October 2026 for dev and staging. The account layer has been applied there only partly: the GitHub OIDC provider exists, the network (VPC and NAT) does not, so the platform root cannot be applied yet.
+**Status:** Done in code. Bootstrap applied in the dev account on 10 October 2026 for dev and staging. The account layer has been applied there only partly: the GitHub OIDC provider exists, the network (VPC and NAT) does not. Since ADR-0013 the network is never applied (Spec 11 removes it).
 
 ### Problem
 
@@ -311,6 +313,52 @@ Not ported (rebuilt by the step that needs them, against the ratified ADRs): Lam
 
 ---
 
+## Spec 11 — Hybrid hosting: Cloudflare platform and the serverless AWS slice
+
+**Status:** In progress. The Alchemy groundwork is done (Cloudflare provider, offline Cloudflare plans, account stack without a network, Roles Anywhere trust anchor, workload roles and profiles, R2 buckets, the marketing Worker as `stacks/marketing.ts`); the Cloudflare accounts exist. Nothing is deployed on Cloudflare yet. Still open: the workflow changes for `marketing-site.yml`, retiring the CloudFront preview, the zone move, and custom hostnames for dev and staging (a custom domain must be in a zone of the Worker's own account, and the zone moves to the `prod` account).
+
+### Problem
+
+ADR-0013 moves compute, orchestration, storage, events, secrets and the web tier to Cloudflare and keeps AWS for KMS, the Object-Locked evidence and audit-export buckets, Bedrock, SES, IAM Roles Anywhere, CloudTrail and the Alchemy state tables. The Alchemy stacks declare only AWS, the account stack still builds a VPC and NAT, the marketing site deploys to S3 and CloudFront, and there are no Cloudflare accounts, tokens or GitHub secrets.
+
+### Files to touch
+
+| File                                                                                              | Action                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `infra/alchemy/package.json`                                                                      | Add `@alchemy.run/cloudflare`, pinned to the same exact version as `@alchemy.run/aws` (2.0.0-beta.88 today)                                                                                                                     |
+| `infra/alchemy/src/runtime.ts`                                                                    | Add the Cloudflare provider layer next to the AWS one: credentials from `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`; offline runs use local state and no Cloudflare calls; state stays in the AWS state table (ADR-0012) |
+| `infra/alchemy/src/config.ts`                                                                     | Add the Cloudflare account per AWS account (`nonprod`, `prod`), per-environment name prefixes, `pageConcurrencyByTier`, container instance types and max instances                                                              |
+| `infra/alchemy/stacks/account.ts`                                                                 | Remove the VPC, subnets, NAT gateways, EIPs, route tables and endpoints; add the IAM Roles Anywhere trust anchor (our CA certificate)                                                                                           |
+| `infra/alchemy/src/network.ts`                                                                    | Delete                                                                                                                                                                                                                          |
+| `infra/alchemy/src/platform/roles-anywhere.ts`                                                    | Create: Roles Anywhere profiles and roles per workload (`pipeline`, `api`, `edge`), each limited to its KMS keys, evidence and audit buckets, Bedrock models and SES identity                                                   |
+| `infra/alchemy/src/platform/r2.ts`                                                                | Create: buckets `incoming` (lifecycle: delete after 7 days), `originals`, `artifacts`, `pages` (delete after 7 days), per environment; CORS for browser uploads to `incoming`                                                   |
+| `infra/alchemy/src/platform/marketing.ts`                                                         | Create: the marketing Worker with static assets, custom domains (`www` and apex in prod, `dev.` and `staging.` otherwise) and the `www` redirect rule; replaces the `StaticSite` construct                                      |
+| `infra/alchemy/stacks/marketing-preview.ts`, `src/constructs/static-site.ts`, `viewer-request.ts` | Delete once the Worker serves dev, then delete the CloudFront preview distribution, its bucket and the web-deploy role by hand                                                                                                  |
+| `apps/marketing/public/_headers`                                                                  | Create: the security headers the CloudFront response headers policy set                                                                                                                                                         |
+| `.github/workflows/marketing-site.yml`                                                            | Deploy with the Cloudflare token from `<env>-web` instead of the AWS web-deploy role; pull requests upload a preview version                                                                                                    |
+| `.github/workflows/infra-ci.yml`                                                                  | Pass the Cloudflare token and account id from `<env>-infrastructure` to manual deploys                                                                                                                                          |
+| `infra/alchemy/README.md`, `infra/alchemy/GITHUB_OIDC_SETUP.md`                                   | Document the Cloudflare accounts, token scopes and rotation, the Roles Anywhere CA and its rotation, and local development with `alchemy dev`                                                                                   |
+| `docker-compose.yml`, `Makefile`                                                                  | Replace the floci emulator with `alchemy dev` for the Cloudflare side and a local Postgres                                                                                                                                      |
+
+The API, pipeline, database, keys and evidence resources are created by the specs that need them (Enterprise Spec 1, Pipeline Specs 3 to 5), in `infra/alchemy/src/platform/<area>.ts`.
+
+### Owner steps
+
+1. Create the Cloudflare `nonprod` and `prod` accounts (Workers Paid on each), enable two-factor sign-in for every member, and create one API token per GitHub environment scoped to that account's Workers, Containers, Workflows, R2, Queues, Hyperdrive, Secrets Store and DNS. Rotate every 90 days.
+2. Move the `makepdfaccessible.com` zone from DNSimple to the `prod` Cloudflare account (the registrar can stay); copy every existing record first. Dev and staging hostnames are records in the same zone.
+3. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to each `<env>-infrastructure` and `<env>-web` GitHub environment.
+4. Create the Roles Anywhere CA (an offline key pair; the certificate is the trust anchor) and store each workload's certificate and private key in Secrets Store.
+
+### Acceptance criteria
+
+1. `pnpm typecheck`, `pnpm test` and `pnpm plan:offline` pass with both providers and no cloud credentials.
+2. An offline plan of the account stack contains no VPC, subnet, NAT gateway, EIP or endpoint.
+3. The marketing site serves from the Worker in dev with the same routes, headers and redirects that the CloudFront preview served, and the axe and Lighthouse checks pass against it.
+4. A Container in dev obtains AWS credentials through Roles Anywhere and can sign with the evidence key, and cannot use any other key.
+5. No AWS IAM user or access key exists in any account.
+
+---
+
 ## Suggested execution order
 
 1. Spec 1 first — nothing else can be planned or applied until the root validates.
@@ -320,5 +368,6 @@ Not ported (rebuilt by the step that needs them, against the ratified ADRs): Lam
 5. Spec 5 — the app and workflow; depends on Spec 3's outputs for the deploy target.
 6. Spec 6 — only after the marketing site's free check is live, to avoid removing the only public demo.
 7. Spec 7 — when the second account is created; it hardens what Specs 4 and 5 assume.
+8. Spec 11 — before any platform resource is deployed: the Cloudflare accounts, tokens and zone move first, then the marketing Worker replaces the CloudFront preview, then the account stack drops its network.
 
-After Specs 1 to 5 the repository has a valid Terraform root, a marketing site that builds and deploys to S3 and CloudFront on AWS, per-environment state and variables, and a documented bootstrap for new accounts.
+After Specs 1 to 5 the repository had a valid Terraform root, a marketing site that built and deployed to S3 and CloudFront on AWS, per-environment state and variables, and a documented bootstrap for new accounts. After Spec 11 the marketing site and the platform's hosting are on Cloudflare, and AWS holds only the serverless slice that ADR-0013 keeps.

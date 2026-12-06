@@ -4,33 +4,22 @@ A comprehensive monorepo for PDF accessibility tools and services, providing mic
 
 ## 📊 Project Status
 
-**Current Version:** 2.0.0  
-**Overall Completion:** 95% Enterprise-Ready Platform Complete  
-**Last Updated:** 2025-09-11
+Early development. Nothing in this repository is deployed for customers, and the platform does not yet produce an accessible PDF. Today it extracts a PDF's content into HTML, plain text and CSV; the tagging engine, validator and alt text model that would remediate the PDF itself are planned, not built. [STATUS.md](STATUS.md) has the detail, and [`docs/REMEDIATION-PIPELINE-SPECS.md`](docs/REMEDIATION-PIPELINE-SPECS.md) is the build plan.
 
-### ✅ What's Working (Major Updates)
+| Capability                                      | State today                                                                                                                                                                                        |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Upload and processing (local)                   | Works with Docker Compose. The Celery worker extracts text, tables and images (pdfplumber, PyMuPDF) and stores the results in LocalStack S3 and MongoDB.                                           |
+| Exports                                         | HTML (built from heuristically inferred structure), plain text, CSV, a rendered first-page preview and an extraction report. None of them has been checked against WCAG.                           |
+| Accessible (tagged) PDF                         | Not available. No tagging engine is configured, so the pipeline produces no accessible PDF ([Spec 3](docs/REMEDIATION-PIPELINE-SPECS.md), PDFix behind the engine adapter).                        |
+| Accessibility score, WCAG or PDF/UA conformance | Not available. No validator runs, so documents carry no score ([Spec 4](docs/REMEDIATION-PIPELINE-SPECS.md), veraPDF and the evidence pack).                                                       |
+| Alt text                                        | Not generated. The alt text step is skipped until a model is configured ([Spec 6](docs/REMEDIATION-PIPELINE-SPECS.md)); the review UI shows only alt text that exists.                             |
+| Pipeline package (`services/pipeline`)          | The engine adapter contract, a licence-free `FakeEngine` (structurally valid, not PDF/UA conformant), the recipe fingerprint and the storage key layout, with tests. Not yet called by the worker. |
+| Web demo (3000) and dashboard (3001)            | Run locally: upload, status, downloads of the exports, document list and detail. Scores and conformance badges appear only when a validator has recorded them, which today is never.               |
+| Marketing site (`apps/marketing`)               | Static export with axe checks; a dev preview is live. Production is not deployed.                                                                                                                  |
+| WordPress plugin                                | Markdown responses for AI agents and a PDF inventory scan work. Sending PDFs to the API is off by default and needs an API key.                                                                    |
+| Infrastructure (`infra/alchemy`)                | Alchemy stacks that typecheck, unit-test and plan offline in CI. The hosting design is Cloudflare with a small AWS slice ([ADR-0013](docs/adr/)); the platform stack is not deployed.              |
 
-- **🚀 Full UI Applications**: Both web app (3000) and dashboard (3001) fully operational
-- **🤖 AI-Enhanced Processing**: Bedrock integration with confidence scoring and A2I review routing
-- **🔍 LLM Integration**: Public embeddings API is disabled (it had no auth or working rate limit); see [docs/LLM_INTEGRATION.md](docs/LLM_INTEGRATION.md)
-- **📊 RAG Capabilities**: Semantic search, Q&A generation, citation tracking
-- **🔐 Security**: Enhanced authentication, comprehensive validation, virus scanning ready
-- **🗑️ Document Management**: Two-stage deletion with complete artifact cleanup
-- **📈 Monitoring**: CloudWatch dashboards, alarms, comprehensive metrics
-- **🔧 Client Integration**: WordPress plugin and CDN script for easy website integration
-- **♿ Accessibility**: PDF/UA compliance, WCAG 2.1 AA validation, semantic exports
-
-### 🎯 New Enterprise Features (v2.0)
-
-- **Semantic HTML Builder**: WCAG-compliant exports using canonical schema
-- **Vector Embeddings**: Titan embeddings with similarity search
-- **AI Learning System**: Feedback loops for continuous improvement
-- **Public Discovery API**: Disabled until it has authentication and enforced rate limits
-- **Client Registration**: Domain-based auth for secure integrations
-
-📋 **For detailed status, see:** [STATUS.md](STATUS.md)  
-🔍 **For gap analysis, see:** [docs/gap-report.md](docs/gap-report.md)  
-🛣️ **For implementation roadmap, see:** [docs/implementation-plan.md](docs/implementation-plan.md)
+What the decisions require and how far each has got: [`docs/ADR-COMPLETION-PLAN.md`](docs/ADR-COMPLETION-PLAN.md).
 
 ## 📁 Repository Structure
 
@@ -41,6 +30,7 @@ A comprehensive monorepo for PDF accessibility tools and services, providing mic
 ├── services/
 │   ├── api/                 # Main API gateway service
 │   ├── worker/              # Background job processing
+│   ├── pipeline/            # Remediation pipeline package (engine adapter, recipe, keys)
 │   └── functions/           # Microservices for specific tasks
 │       ├── router/          # Request routing and load balancing
 │       ├── ocr/             # Optical Character Recognition
@@ -51,8 +41,7 @@ A comprehensive monorepo for PDF accessibility tools and services, providing mic
 │       └── notifier/        # Notification service
 ├── web/                     # Frontend web application
 ├── integrations/            # Third-party integrations
-│   ├── wordpress/           # WordPress plugin
-│   └── lti/                # Learning Tools Interoperability
+│   └── wordpress/           # WordPress plugin
 ├── packages/
 │   └── schemas/            # Shared data schemas and types
 ├── .github/
@@ -104,10 +93,10 @@ A comprehensive monorepo for PDF accessibility tools and services, providing mic
 - **Router** (`services/functions/router/`): Intelligent request routing and load balancing
 - **OCR** (`services/functions/ocr/`): Text extraction from PDF images and scanned documents
 - **Structure** (`services/functions/structure/`): Document structure analysis and semantic understanding
-- **Tagger** (`services/functions/tagger/`): Content classification and metadata tagging
-- **Exporter** (`services/functions/exporter/`): Export to accessible formats (HTML, EPUB, etc.)
-- **Validator** (`services/functions/validator/`): WCAG compliance and accessibility validation
-- **Notifier** (`services/functions/notifier/`): Email, webhook, and push notification service
+- **Tagger** (`services/functions/tagger/`): PDF tagging; returns `ENGINE_NOT_CONFIGURED` until a tagging engine is wired
+- **Exporter** (`services/functions/exporter/`): Lists the export formats; exports themselves are produced by the worker
+- **Validator** (`services/functions/validator/`): PDF validation; reports that no validator is configured until veraPDF is wired
+- **Notifier** (`services/functions/notifier/`): Health endpoints only
 
 ### Infrastructure
 
@@ -118,7 +107,6 @@ A comprehensive monorepo for PDF accessibility tools and services, providing mic
 ### Integrations
 
 - **WordPress Plugin** (`integrations/wordpress/`): WordPress integration for CMS users
-- **LTI Integration** (`integrations/lti/`): Learning Management System integration
 
 ## 🛠️ Development Commands
 

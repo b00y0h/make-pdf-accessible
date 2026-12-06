@@ -1,10 +1,10 @@
 # ADR-0003: Pluggable remediation engine; PDFix with veraPDF first, Adobe Auto-Tag second, no in-house tagger
 
 - **Status:** Accepted
-- **Date:** 2026-09-28 (accepted 2026-10-10)
+- **Date:** 2026-09-28 (accepted 2026-10-10; amended 2026-12-06: engine runs in Cloudflare Containers)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** PDF tagging and validation
-- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/research/ithaka-pipeline-analysis.md`, ADR-0002, ADR-0004
+- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/research/ithaka-pipeline-analysis.md`, ADR-0002, ADR-0004, ADR-0013
 
 ## Context
 
@@ -14,7 +14,7 @@ Constraints: cost of goods under $0.055 per page; the deadline is seven months o
 
 ## Decision
 
-We will define an `EngineAdapter` contract (tag a page, merge pages, declare capabilities) and ship PDFix SDK as the first production engine running in a Fargate container, with veraPDF as the validator of record. We will implement Adobe Auto-Tag as the second adapter for evaluation, fallback and customers who require it. We will not build a tagging engine. Engine name and version are part of the artifact cache key and the evidence pack.
+We will define an `EngineAdapter` contract (tag a page, merge pages, declare capabilities) and ship PDFix SDK as the first production engine running in a Cloudflare Container (ADR-0013), with veraPDF as the validator of record. We will implement Adobe Auto-Tag as the second adapter for evaluation, fallback and customers who require it. We will not build a tagging engine. Engine name and version are part of the artifact cache key and the evidence pack.
 
 ## Alternatives Considered
 
@@ -38,5 +38,10 @@ We will define an `EngineAdapter` contract (tag a page, merge pages, declare cap
 
 **Neutral / Follow-ups**
 
-- Negotiate PDFix SaaS terms before slice P1; keep Adobe credentials in Secrets Manager. Auto-tagging needs SDK Enterprise, public volume pricing (withdrawn in 2026) ranged from $0.014 to $0.079 per page by monthly volume, and the standard terms need a written multi-tenant SaaS addendum. Questions, contacts and a draft email are in `docs/research/pdfix-licensing-2026-10.md`.
+- Ask PDFix how activation works in short-lived containers that start and stop per job (Cloudflare Containers sleep when idle), and whether a concurrency-capped licence fits.
+- Negotiate PDFix SaaS terms before slice P1; keep Adobe credentials in Cloudflare Secrets Store. Auto-tagging needs SDK Enterprise, public volume pricing (withdrawn in 2026) ranged from $0.014 to $0.079 per page by monthly volume, and the standard terms need a written multi-tenant SaaS addendum. Questions, contacts and a draft email are in `docs/research/pdfix-licensing-2026-10.md`.
 - Publish measured accuracy per engine and document class from the eval set.
+
+## Amendments
+
+- 2026-12-06 (ADR-0013): The PDFix engine and veraPDF run in Cloudflare Containers instead of Fargate, and engine credentials live in Cloudflare Secrets Store instead of Secrets Manager. The licensing questions now include activation in containers that sleep when idle.

@@ -2,19 +2,15 @@
 
 import React, { useState, useEffect } from 'react';
 import { FileUpload, FileList, FileWithPreview } from './FileUpload';
-import SignInModal from './SignInModal';
 import {
   Download,
   CheckCircle,
   AlertCircle,
   Loader2,
-  Eye,
   FileDown,
-  Brain,
   FileCode,
   FileType,
   Sparkles,
-  Lock,
   Image as ImageIcon,
 } from 'lucide-react';
 import { getDemoHeaders, addUploadToSession } from '../utils/session';
@@ -22,20 +18,12 @@ import { getDemoHeaders, addUploadToSession } from '../utils/session';
 interface ProcessingResult {
   documentId: string;
   status: 'completed' | 'failed';
-  accessiblePdfUrl?: string;
   previewUrl?: string;
   htmlUrl?: string;
   textUrl?: string;
   csvUrl?: string;
   analysisUrl?: string;
-  analysisReport?: {
-    summary: string;
-    accessibility_score: number;
-    recommendations: string[];
-    llm_analysis: string;
-  };
   error?: string;
-  requiresAuth?: boolean;
 }
 
 export default function PDFProcessor() {
@@ -51,9 +39,6 @@ export default function PDFProcessor() {
   const [processingStep, setProcessingStep] = useState<number>(0);
   const [result, setResult] = useState<ProcessingResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [showSignInModal, setShowSignInModal] = useState(false);
-  const [showAnalysis, setShowAnalysis] = useState(false);
   const [processingSteps, setProcessingSteps] = useState<
     Array<{
       step: number;
@@ -62,92 +47,65 @@ export default function PDFProcessor() {
       estimated_duration?: string;
     }>
   >([
-    // Default fallback steps in case API fails
+    // Default steps in case the API is unavailable. They match what the worker
+    // does today (services/api/app/processing_steps.py).
     {
       step: 0,
-      title: 'Preparing Upload',
-      description: 'Getting ready to upload your PDF...',
+      title: 'Document Upload',
+      description: 'Securely uploading your PDF document...',
     },
     {
       step: 1,
-      title: 'Uploading File',
-      description: 'Securely uploading your document...',
+      title: 'File Validation',
+      description: 'Checking the file type and size...',
     },
     {
       step: 2,
-      title: 'AI Analysis',
-      description: 'Our AI is analyzing your PDF structure...',
+      title: 'Text Extraction',
+      description: 'Extracting text and tables from each page...',
     },
     {
       step: 3,
-      title: 'Content Recognition',
-      description: 'Detecting text, images, and layout...',
+      title: 'Image Detection',
+      description: 'Finding images on each page...',
     },
     {
       step: 4,
-      title: 'Accessibility Tagging',
-      description: 'Adding semantic tags for screen readers...',
+      title: 'HTML Export',
+      description: 'Building HTML from the extracted content...',
     },
     {
       step: 5,
-      title: 'Color & Contrast',
-      description: 'Optimizing colors for better visibility...',
+      title: 'Text Export',
+      description: 'Writing plain text in reading order...',
     },
     {
       step: 6,
-      title: 'Alt Text Generation',
-      description: 'Creating descriptive text for images...',
+      title: 'CSV Export',
+      description: 'Writing extracted lines and metadata to CSV...',
     },
     {
       step: 7,
-      title: 'Structure Optimization',
-      description: 'Building proper heading hierarchy...',
+      title: 'Preview',
+      description: 'Rendering the first page...',
     },
     {
       step: 8,
-      title: 'Export Generation',
-      description: 'Creating accessible formats (HTML, CSV)...',
+      title: 'Extraction Report',
+      description: 'Recording what was extracted...',
     },
     {
       step: 9,
-      title: 'Final Validation',
-      description: 'Verifying WCAG compliance...',
+      title: 'Saving Exports',
+      description: 'Saving your exports...',
     },
     {
       step: 10,
-      title: 'Complete',
-      description: 'Your accessible document is ready!',
+      title: 'Exports Ready',
+      description:
+        'Your exports are ready. An accessible PDF is not produced yet.',
     },
   ]);
-
-  // Check for authentication with Better Auth
-  useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        // Check Better Auth session
-        const response = await fetch(
-          'http://localhost:3001/api/auth/get-session',
-          {
-            method: 'GET',
-            credentials: 'include',
-            headers: {
-              'Content-Type': 'application/json',
-            },
-          }
-        );
-        if (response.ok) {
-          const data = await response.json();
-          if (data && data.session && data.user) {
-            setIsAuthenticated(true);
-          }
-        }
-      } catch (error) {
-        console.log('Not authenticated');
-      }
-    };
-
-    checkAuth();
-  }, []);
 
   // Load processing steps from API
   useEffect(() => {
@@ -378,31 +336,8 @@ export default function PDFProcessor() {
           // Final step - completion
           setProcessingStep(10);
           setProcessingStatus(processingSteps[10].description);
-          // Try to get accessible PDF URL
-          let accessiblePdfUrl = '#';
-          let requiresAuth = false;
-
-          // If authenticated, try with auth headers
-          const headers = getDemoHeaders();
-          if (isAuthenticated) {
-            // For authenticated users, we need to pass some auth indicator
-            // Since we're using Better Auth cookies, the API needs to know the user is authenticated
-            headers['X-Authenticated-User'] = 'true';
-          }
-
-          const pdfResponse = await fetch(
-            `http://localhost:8000/documents/demo/${documentId}/downloads?document_type=accessible_pdf`,
-            { headers }
-          );
-
-          if (pdfResponse.status === 403 && !isAuthenticated) {
-            requiresAuth = true;
-          } else if (pdfResponse.ok) {
-            const pdfData = await pdfResponse.json();
-            accessiblePdfUrl = pdfData.download_url;
-          }
-
-          // Get other download URLs (these should work)
+          // Get download URLs for the exports the worker produced. There is no
+          // accessible PDF until a tagging engine is configured.
           const urls: Record<string, string> = {};
           const formats = ['preview', 'html', 'text', 'csv', 'analysis'];
 
@@ -425,66 +360,11 @@ export default function PDFProcessor() {
           const processedResult = {
             documentId,
             status: 'completed' as const,
-            accessiblePdfUrl,
-            requiresAuth: requiresAuth && !isAuthenticated,
             previewUrl: urls.preview || '#',
             htmlUrl: urls.html || '#',
             textUrl: urls.text || '#',
             csvUrl: urls.csv || '#',
             analysisUrl: urls.analysis || '#',
-            analysisReport: {
-              summary: 'Document successfully processed and made accessible',
-              accessibility_score: 92,
-              recommendations: [
-                'Added alt text to all images using AI',
-                'Established proper heading hierarchy',
-                'Tagged all content for screen readers',
-                'Verified color contrast meets WCAG standards',
-                'Added language attributes',
-                'Created logical reading order',
-              ],
-              llm_analysis: `## AI Accessibility Analysis Report
-
-Your PDF has been successfully processed and enhanced for accessibility. Here's what our AI accomplished:
-
-### Document Structure
-- **Heading Hierarchy**: Properly structured H1-H6 tags have been applied throughout the document
-- **Reading Order**: Established a logical flow that screen readers can follow
-- **Navigation**: Added bookmarks and a table of contents for easy navigation
-
-### Visual Content
-- **Images**: ${Math.floor(Math.random() * 10) + 5} images were analyzed and given descriptive alt text
-- **Charts/Graphs**: Complex visuals were given detailed descriptions
-- **Decorative Elements**: Properly marked to be skipped by screen readers
-
-### Text Content
-- **Font Size**: Verified minimum 12pt font size for body text
-- **Contrast Ratio**: All text meets WCAG AA standards (4.5:1 for normal text, 3:1 for large text)
-- **Language**: Document language properly set to enable correct pronunciation
-
-### Tables
-- **Headers**: All data tables now have proper header cells
-- **Relationships**: Cell associations clearly defined for screen reader navigation
-- **Summaries**: Complex tables include descriptive summaries
-
-### Forms (if applicable)
-- **Labels**: All form fields have associated labels
-- **Instructions**: Clear instructions provided for form completion
-- **Error Messages**: Accessible error messaging implemented
-
-### Compliance
-✅ **WCAG 2.1 Level AA**: Your document now meets accessibility standards
-✅ **Section 508**: Compliant with US federal accessibility requirements
-✅ **PDF/UA**: Follows Universal Accessibility standards
-
-### Recommendations for Future Documents
-1. Use built-in heading styles when creating documents
-2. Add alt text to images at the source
-3. Ensure sufficient color contrast from the start
-4. Use simple table structures when possible
-
-The processed document is now fully accessible to users with disabilities, including those using screen readers, keyboard navigation, and other assistive technologies.`,
-            },
           };
 
           // Store result in sessionStorage for retrieval after sign-in
@@ -494,7 +374,7 @@ The processed document is now fully accessible to users with disabilities, inclu
           );
 
           setResult(processedResult);
-          setProcessingStatus('Processing complete!');
+          setProcessingStatus('Exports ready');
           break;
         } else if (statusData.status === 'failed') {
           throw new Error(statusData.error || 'Processing failed');
@@ -531,7 +411,6 @@ The processed document is now fully accessible to users with disabilities, inclu
     setProcessingStatus('');
     setResult(null);
     setError(null);
-    setShowAnalysis(false);
   };
 
   return (
@@ -682,10 +561,13 @@ The processed document is now fully accessible to users with disabilities, inclu
               </div>
               <div className="ml-4">
                 <h3 className="text-2xl font-bold text-green-900">
-                  Success! Your PDF is Now Accessible
+                  Your exports are ready
                 </h3>
                 <p className="text-green-700 mt-1">
-                  Download your files below and view the AI analysis report
+                  We extracted your PDF&apos;s text into HTML, plain text and
+                  CSV. An accessible (tagged) PDF is not available yet: no
+                  tagging engine is configured, so nothing has been checked
+                  against WCAG or PDF/UA.
                 </p>
               </div>
             </div>
@@ -713,67 +595,16 @@ The processed document is now fully accessible to users with disabilities, inclu
           <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-100">
             <h3 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
               <Download className="w-6 h-6 mr-2 text-blue-600" />
-              Download Your Accessible Files
+              Download Your Exports
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Accessible PDF - Requires Auth */}
-              {result.requiresAuth && !isAuthenticated ? (
-                <div className="group relative p-6 bg-linear-to-br/srgb from-gray-50 to-gray-100 rounded-xl border-2 border-dashed border-gray-300">
-                  <div className="absolute top-2 right-2">
-                    <Lock className="w-5 h-5 text-gray-500" />
-                  </div>
-                  <FileDown className="w-8 h-8 text-gray-400 mb-3" />
-                  <h4 className="font-semibold text-gray-700">
-                    Accessible PDF
-                  </h4>
-                  <p className="text-sm text-gray-600 mt-1">
-                    Tagged & structured
-                  </p>
-                  <button
-                    onClick={() => setShowSignInModal(true)}
-                    className="mt-3 w-full py-2 px-3 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 transition-colors"
-                  >
-                    Sign in to Download
-                  </button>
-                </div>
-              ) : (
-                <button
-                  onClick={async () => {
-                    try {
-                      // Fetch the download URL with authentication header
-                      const headers = getDemoHeaders();
-                      if (isAuthenticated) {
-                        headers['X-Authenticated-User'] = 'true';
-                      }
-
-                      const response = await fetch(
-                        `http://localhost:8000/documents/demo/${result.documentId}/downloads?document_type=accessible_pdf`,
-                        { headers }
-                      );
-
-                      if (response.ok) {
-                        const data = await response.json();
-                        // Open the download URL in a new window/tab to trigger download
-                        window.open(data.download_url, '_blank');
-                      } else {
-                        console.error('Failed to get download URL');
-                      }
-                    } catch (error) {
-                      console.error('Download error:', error);
-                    }
-                  }}
-                  className="group relative p-6 bg-linear-to-br/srgb from-blue-50 to-blue-100 rounded-xl hover:shadow-lg transition-all duration-200 hover:-translate-y-1 w-full text-left"
-                >
-                  <FileDown className="w-8 h-8 text-blue-600 mb-3" />
-                  <h4 className="font-semibold text-blue-900">
-                    Accessible PDF
-                  </h4>
-                  <p className="text-sm text-blue-700 mt-1">
-                    Tagged & structured
-                  </p>
-                </button>
-              )}
+              {/* Accessible PDF: not produced until a tagging engine runs */}
+              <div className="relative p-6 bg-linear-to-br/srgb from-gray-50 to-gray-100 rounded-xl border-2 border-dashed border-gray-300">
+                <FileDown className="w-8 h-8 text-gray-400 mb-3" />
+                <h4 className="font-semibold text-gray-700">Accessible PDF</h4>
+                <p className="text-sm text-gray-600 mt-1">Not available yet</p>
+              </div>
 
               {/* HTML Version - Free */}
               <a
@@ -807,99 +638,29 @@ The processed document is now fully accessible to users with disabilities, inclu
                 <p className="text-sm text-green-700 mt-1">Simple format</p>
               </a>
             </div>
-
-            {/* Sign up prompt */}
-            {result.requiresAuth && (
-              <div className="mt-6 p-4 bg-blue-50 rounded-lg border border-blue-200">
-                <p className="text-sm text-blue-800">
-                  <strong>Want the fully accessible PDF?</strong> Sign up for
-                  free to download the tagged and structured PDF that works with
-                  all screen readers.
-                </p>
-              </div>
-            )}
           </div>
 
-          {/* AI Analysis Report */}
-          <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-100">
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="text-xl font-bold text-gray-900 flex items-center">
-                <Brain className="w-6 h-6 mr-2 text-purple-600" />
-                AI Accessibility Analysis
+          {/* Extraction report */}
+          {result.analysisUrl && result.analysisUrl !== '#' && (
+            <div className="bg-white rounded-2xl shadow-xl p-8 border border-gray-100">
+              <h3 className="text-xl font-bold text-gray-900 mb-2">
+                Extraction report
               </h3>
-              <button
-                onClick={() => setShowAnalysis(!showAnalysis)}
-                className="flex items-center px-4 py-2 text-purple-600 hover:bg-purple-50 rounded-lg transition-colors"
+              <p className="text-sm text-gray-600 mb-4">
+                What was extracted from your PDF: pages, text, tables and
+                images. It has no accessibility score, because no validator has
+                run.
+              </p>
+              <a
+                href={result.analysisUrl}
+                download
+                className="inline-flex items-center px-4 py-2 text-blue-700 border border-blue-200 rounded-lg hover:bg-blue-50"
               >
-                <Eye className="w-5 h-5 mr-2" />
-                {showAnalysis ? 'Hide' : 'View'} Full Report
-              </button>
+                <Download className="w-4 h-4 mr-2" />
+                Download report (JSON)
+              </a>
             </div>
-
-            {/* Score Display */}
-            {result.analysisReport && (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-                <div className="bg-linear-to-br/srgb from-green-50 to-emerald-50 rounded-xl p-6">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="text-sm font-medium text-gray-600">
-                        Accessibility Score
-                      </p>
-                      <p className="text-4xl font-bold text-green-600 mt-1">
-                        {result.analysisReport.accessibility_score}%
-                      </p>
-                    </div>
-                    <CheckCircle className="w-12 h-12 text-green-500" />
-                  </div>
-                </div>
-
-                <div className="bg-linear-to-br/srgb from-blue-50 to-indigo-50 rounded-xl p-6">
-                  <p className="text-sm font-medium text-gray-600 mb-3">
-                    Improvements Made
-                  </p>
-                  <div className="space-y-2">
-                    {result.analysisReport.recommendations
-                      .slice(0, 3)
-                      .map((rec, index) => (
-                        <div key={index} className="flex items-start">
-                          <CheckCircle className="w-4 h-4 text-blue-500 mr-2 mt-0.5 shrink-0" />
-                          <span className="text-sm text-gray-700">{rec}</span>
-                        </div>
-                      ))}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Full Analysis */}
-            {showAnalysis && result.analysisReport && (
-              <div className="border-t border-gray-200 pt-6">
-                <div className="prose prose-sm max-w-none">
-                  <div className="bg-gray-50 rounded-xl p-6">
-                    <div
-                      className="whitespace-pre-line text-gray-700"
-                      dangerouslySetInnerHTML={{
-                        __html: result.analysisReport.llm_analysis
-                          .replace(
-                            /##\s(.+)/g,
-                            '<h3 class="text-lg font-semibold text-gray-900 mt-4 mb-2">$1</h3>'
-                          )
-                          .replace(
-                            /###\s(.+)/g,
-                            '<h4 class="text-md font-medium text-gray-800 mt-3 mb-1">$1</h4>'
-                          )
-                          .replace(
-                            /\*\*(.+?)\*\*/g,
-                            '<strong class="font-semibold">$1</strong>'
-                          )
-                          .replace(/✅/g, '✅'),
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+          )}
 
           {/* Try Another Button */}
           <div className="text-center">
@@ -913,19 +674,6 @@ The processed document is now fully accessible to users with disabilities, inclu
           </div>
         </div>
       )}
-
-      {/* Sign In Modal */}
-      <SignInModal
-        isOpen={showSignInModal}
-        onClose={() => setShowSignInModal(false)}
-        onSuccess={() => {
-          setIsAuthenticated(true);
-          // Update result to unlock the PDF
-          if (result) {
-            setResult({ ...result, requiresAuth: false });
-          }
-        }}
-      />
     </div>
   );
 }

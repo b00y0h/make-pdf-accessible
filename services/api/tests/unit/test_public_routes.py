@@ -697,8 +697,15 @@ class TestNoAuthNeeded:
         paths = app.openapi()["paths"]
         public_paths = {p for p in paths if p.startswith("/v1/public/")}
 
-        assert public_paths == {SITE_REPORT, LEADS}
+        assert public_paths == {
+            SITE_REPORT,
+            LEADS,
+            "/v1/public/pdf-check/presign",
+            "/v1/public/pdf-check",
+            "/v1/public/pdf-check/{check_id}",
+        }
         for path in public_paths:
-            assert "security" not in paths[path]["post"]
+            for operation in paths[path].values():
+                assert "security" not in operation
         for route in public.router.routes:
             assert route.dependencies == []

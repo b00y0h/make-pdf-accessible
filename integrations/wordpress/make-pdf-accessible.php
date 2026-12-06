@@ -56,7 +56,7 @@ class Make_PDF_Accessible_Plugin {
     public function init() {
         // Register settings
         add_option('make_pdf_accessible_api_key', '');
-        add_option('make_pdf_accessible_auto_process', true);
+        add_option('make_pdf_accessible_auto_process', false);
         add_option('make_pdf_accessible_serve_markdown', true);
     }
 
@@ -92,7 +92,7 @@ class Make_PDF_Accessible_Plugin {
         }
         
         // Skip if auto-processing is disabled
-        if (!get_option('make_pdf_accessible_auto_process', true)) {
+        if (!get_option('make_pdf_accessible_auto_process', false)) {
             return $upload;
         }
         
@@ -191,7 +191,7 @@ class Make_PDF_Accessible_Plugin {
                         <th scope="row">Auto-Process PDFs</th>
                         <td>
                             <label for="make_pdf_accessible_auto_process">
-                                <input type="checkbox" id="make_pdf_accessible_auto_process" name="make_pdf_accessible_auto_process" value="1" <?php checked(get_option('make_pdf_accessible_auto_process', true)); ?> />
+                                <input type="checkbox" id="make_pdf_accessible_auto_process" name="make_pdf_accessible_auto_process" value="1" <?php checked(get_option('make_pdf_accessible_auto_process', false)); ?> />
                                 Automatically process PDFs when uploaded
                             </label>
                         </td>

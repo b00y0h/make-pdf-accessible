@@ -9,10 +9,15 @@ Nothing here is ever deployed and no AWS account is contacted.
 Usage: python offline_aws.py [port]   (scripts/plan-offline.sh starts it)
 """
 
+import json
 import sys
+from collections.abc import Callable, Iterable
+from typing import Any
 
 from moto.cloudfront.responses import CloudFrontResponse
 from moto.core.responses import ActionResult
+from moto.moto_server import threaded_moto_server
+from moto.moto_server.werkzeug_app import DomainDispatcherApplication
 from moto.server import ThreadedMotoServer
 
 
@@ -24,6 +29,39 @@ def _empty_response_headers_policies(self: CloudFrontResponse) -> ActionResult:
 
 # CloudFront ListResponseHeadersPolicies (static-site security headers).
 CloudFrontResponse.list_response_headers_policies = _empty_response_headers_policies
+
+
+# IAM Roles Anywhere (account stack trust anchor, platform stack profiles): moto has no backend
+# for it. Answer its list calls with nothing and every read with "not found".
+_ROLES_ANYWHERE_LISTS = {
+    "/trustanchors": "trustAnchors",
+    "/profiles": "profiles",
+    "/crls": "crls",
+}
+
+
+class _OfflineDispatcher(DomainDispatcherApplication):
+    def __call__(
+        self, environ: dict[str, Any], start_response: Callable[..., Any]
+    ) -> Iterable[bytes]:
+        if "/rolesanywhere/aws4_request" in environ.get("HTTP_AUTHORIZATION", ""):
+            path = environ.get("PATH_INFO", "")
+            if environ.get("REQUEST_METHOD") == "GET" and path in _ROLES_ANYWHERE_LISTS:
+                status, body = "200 OK", {_ROLES_ANYWHERE_LISTS[path]: []}
+                headers = [("Content-Type", "application/json")]
+            else:
+                status = "404 Not Found"
+                body = {"message": "Not found (offline plan: the account is empty)"}
+                headers = [
+                    ("Content-Type", "application/json"),
+                    ("x-amzn-ErrorType", "ResourceNotFoundException"),
+                ]
+            start_response(status, headers)
+            return [json.dumps(body).encode()]
+        return super().__call__(environ, start_response)
+
+
+threaded_moto_server.DomainDispatcherApplication = _OfflineDispatcher  # type: ignore[misc]
 
 
 def main() -> None:

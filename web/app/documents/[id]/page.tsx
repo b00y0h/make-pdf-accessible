@@ -288,85 +288,33 @@ export default function DocumentDetailPage() {
             {/* Alt-text review */}
             {isCompleted && <AltTextReview documentId={docId} />}
 
-            {/* AI Accessibility Analysis */}
-            {isCompleted && document.scores && (
+            {/* Validation score: shown only when a validator recorded one */}
+            {isCompleted && typeof document.scores?.overall === 'number' && (
               <div className="bg-white rounded-lg border border-gray-200 p-6">
                 <h3 className="text-lg font-medium text-gray-900 mb-4">
-                  🤖 AI Accessibility Analysis
+                  Validation score
                 </h3>
-
-                {/* Overall Score */}
-                <div className="mb-6">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-gray-700">
-                      Overall Accessibility Score
-                    </span>
-                    <span className="text-lg font-bold text-green-600">
-                      {document.scores.overall || 92}%
-                    </span>
-                  </div>
-                  <div className="w-full bg-gray-200 rounded-full h-3">
-                    <div
-                      className="bg-linear-to-r/srgb from-green-400 to-green-600 h-3 rounded-full"
-                      style={{ width: `${document.scores.overall || 92}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between text-xs text-gray-500 mt-1">
-                    <span>WCAG 2.1 AA Compliant</span>
-                    <span>PDF/UA Compatible</span>
-                  </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-gray-700">
+                    Overall
+                  </span>
+                  <span className="text-lg font-bold text-gray-900">
+                    {document.scores.overall}%
+                  </span>
                 </div>
+              </div>
+            )}
 
-                {/* Individual Scores */}
-                <div className="grid grid-cols-2 gap-4 text-sm">
-                  <div className="text-center p-3 bg-blue-50 rounded-lg">
-                    <div className="text-lg font-bold text-blue-600">
-                      {document.scores.structure || 90}%
-                    </div>
-                    <div className="text-gray-600">Structure</div>
-                  </div>
-                  <div className="text-center p-3 bg-green-50 rounded-lg">
-                    <div className="text-lg font-bold text-green-600">
-                      {document.scores.alt_text || 88}%
-                    </div>
-                    <div className="text-gray-600">Alt Text</div>
-                  </div>
-                  <div className="text-center p-3 bg-purple-50 rounded-lg">
-                    <div className="text-lg font-bold text-purple-600">
-                      {document.scores.color_contrast || 95}%
-                    </div>
-                    <div className="text-gray-600">Contrast</div>
-                  </div>
-                  <div className="text-center p-3 bg-indigo-50 rounded-lg">
-                    <div className="text-lg font-bold text-indigo-600">
-                      {document.scores.navigation || 94}%
-                    </div>
-                    <div className="text-gray-600">Navigation</div>
-                  </div>
-                </div>
-
-                {/* AI Confidence Indicator */}
-                <div className="mt-4 p-3 bg-gray-50 rounded-lg">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm text-gray-600">
-                      AI Confidence Level
-                    </span>
-                    <div className="flex items-center space-x-2">
-                      <div className="w-16 bg-gray-200 rounded-full h-2">
-                        <div
-                          className="bg-blue-500 h-2 rounded-full"
-                          style={{ width: '85%' }}
-                        />
-                      </div>
-                      <span className="text-sm font-medium text-gray-700">
-                        85%
-                      </span>
-                    </div>
-                  </div>
-                  <p className="text-xs text-gray-500 mt-2">
-                    High confidence - automated improvements applied
-                  </p>
-                </div>
+            {isCompleted && !document.artifacts?.accessible_pdf && (
+              <div className="bg-white rounded-lg border border-gray-200 p-6">
+                <h3 className="text-lg font-medium text-gray-900 mb-2">
+                  Accessible PDF: not available for this job
+                </h3>
+                <p className="text-sm text-gray-600">
+                  No tagging engine or validator has run on this document, so
+                  there is no accessible PDF and no accessibility score. The
+                  exports below were produced from the extracted text.
+                </p>
               </div>
             )}
 
@@ -374,7 +322,7 @@ export default function DocumentDetailPage() {
             {isCompleted && Object.keys(document.artifacts).length > 0 && (
               <div className="bg-white rounded-lg border border-gray-200 p-6">
                 <h3 className="text-lg font-medium text-gray-900 mb-4">
-                  📥 Download Accessible Formats
+                  Downloads
                 </h3>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   {Object.entries(document.artifacts).map(([type, url]) => (
@@ -389,7 +337,7 @@ export default function DocumentDetailPage() {
                             {type.replace('_', ' ')}
                           </p>
                           <p className="text-xs text-gray-500">
-                            Accessible format
+                            Produced by this job
                           </p>
                         </div>
                       </div>

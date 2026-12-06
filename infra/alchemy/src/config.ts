@@ -2,9 +2,10 @@
 // *.backend.hcl files: every value here is committed to git, so never put a secret in it
 // (secrets come from AWS Secrets Manager or the GitHub environment).
 //
-// Layout (ADR-0010): an AWS Organization with a dev account, which hosts the dev and staging
-// environments, and a prod account. Each account has one account-layer stack (GitHub OIDC
-// provider and network); each environment has one platform stack.
+// Layout (ADR-0010, ADR-0013): an AWS Organization with a dev account, which hosts the dev and
+// staging environments, and a prod account, each paired with a Cloudflare account (`nonprod`,
+// `prod`). Each AWS account has one account-layer stack (GitHub OIDC provider and the IAM Roles
+// Anywhere trust anchor); each environment has one platform stack and one marketing stack.
 
 export const PROJECT = "pdf-accessibility";
 export const GITHUB_REPO = "b00y0h/make-pdf-accessible";
@@ -19,62 +20,89 @@ export interface AccountConfig {
   readonly accountId: string;
   readonly region: string;
   readonly costCenter: string;
-  /** Use a different range per account so the VPCs can be peered later. */
-  readonly vpcCidr: string;
-  /** Availability zones for the platform subnets, in order (2 or 3). */
-  readonly availabilityZones: readonly string[];
-  /** 1 is cheapest (non-prod); one per AZ survives an AZ outage (prod). */
-  readonly natGatewayCount: number;
   /**
-   * AWS services reached through interface endpoints instead of the NAT gateway
-   * (each costs about $7 a month per AZ).
+   * The Cloudflare account paired with this AWS account (ADR-0013): `nonprod` holds dev and
+   * staging, `prod` holds prod. The id is not a secret; record it here once the account exists so
+   * every stack refuses credentials for another Cloudflare account. Until then it is undefined
+   * and the check is skipped.
    */
-  readonly interfaceEndpoints: readonly string[];
+  readonly cloudflare: {
+    readonly accountName: string;
+    readonly accountId: string | undefined;
+  };
 }
+
+export type Tier = "free" | "team" | "campus" | "system";
+
+/** A Cloudflare Container class: one per heavy or Python step (ADR-0013). */
+export interface ContainerSizing {
+  /** Cloudflare instance type: lite, basic, standard-1 to standard-4. */
+  readonly instanceType: "lite" | "basic" | "standard-1" | "standard-2" | "standard-3" | "standard-4";
+  readonly maxInstances: number;
+}
+
+export type ContainerName =
+  | "api"
+  | "engine-pdfix"
+  | "validator-verapdf"
+  | "validator-html"
+  | "ocr"
+  | "pipeline";
 
 export interface EnvironmentConfig {
   readonly name: EnvironmentName;
   readonly account: AccountName;
   readonly costCenter: string;
   readonly dataSensitivity: "internal" | "confidential";
-  readonly enableWaf: boolean;
-  readonly logRetentionDays: number;
   /** Extra CSP origins for the marketing site (analytics collector, CAPTCHA). */
   readonly marketingCsp: {
     readonly connectSrc: readonly string[];
     readonly frameSrc: readonly string[];
     readonly scriptSrc: readonly string[];
   };
+  /**
+   * Default page steps in flight per job, by tenant tier, until `plan_limits.page_concurrency`
+   * exists (Pipeline specs, ADR-0002). Free jobs run small documents only.
+   */
+  readonly pageConcurrencyByTier: Readonly<Record<Tier, number>>;
+  /** Instance size and ceiling for each Container class. */
+  readonly containers: Readonly<Record<ContainerName, ContainerSizing>>;
 }
 
 export const ACCOUNTS: Record<AccountName, AccountConfig> = {
-  // Dev account (pdf-accessibility-dev): dev and staging share this network. One NAT gateway
-  // and no interface endpoints keep the fixed cost low.
+  // Dev account (pdf-accessibility-dev): dev and staging.
   nonprod: {
     name: "nonprod",
     accountId: "403030570295",
     region: "us-east-1",
     costCenter: "CC-DEV-001",
-    vpcCidr: "10.0.0.0/16",
-    availabilityZones: ["us-east-1a", "us-east-1b"],
-    natGatewayCount: 1,
-    interfaceEndpoints: [],
+    cloudflare: { accountName: "nonprod", accountId: "8bdf17844823b3a670768deba26d5021" },
   },
-  // Prod account (pdf-accessibility-prod): a NAT gateway per AZ, and interface endpoints so
-  // calls to AWS APIs stay inside the VPC.
+  // Prod account (pdf-accessibility-prod).
   prod: {
     name: "prod",
     accountId: "774697187580",
     region: "us-east-1",
     costCenter: "CC-PRD-001",
-    vpcCidr: "10.1.0.0/16",
-    availabilityZones: ["us-east-1a", "us-east-1b"],
-    natGatewayCount: 2,
-    interfaceEndpoints: ["sts", "logs", "bedrock-runtime", "textract", "ecr.api", "ecr.dkr"],
+    cloudflare: { accountName: "prod", accountId: "d752af9db393a2e9fac43f60af3edcf8" },
   },
 };
 
 const noExtraCsp = { connectSrc: [], frameSrc: [], scriptSrc: [] } as const;
+
+// The defaults the remediation PRD gives (50 Team, 200 Campus, 500 System).
+const pageConcurrency = { free: 10, team: 50, campus: 200, system: 500 } as const;
+
+// Small ceilings outside prod keep a runaway test from costing money. The engine and validators
+// need the most memory (PDFix and veraPDF on large documents); the API stays small.
+const containersFor = (scale: number): Record<ContainerName, ContainerSizing> => ({
+  api: { instanceType: "basic", maxInstances: 2 * scale },
+  "engine-pdfix": { instanceType: "standard-2", maxInstances: 10 * scale },
+  "validator-verapdf": { instanceType: "standard-2", maxInstances: 5 * scale },
+  "validator-html": { instanceType: "basic", maxInstances: 5 * scale },
+  ocr: { instanceType: "standard-1", maxInstances: 10 * scale },
+  pipeline: { instanceType: "standard-1", maxInstances: 10 * scale },
+});
 
 export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
   dev: {
@@ -82,27 +110,27 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     account: "nonprod",
     costCenter: "CC-DEV-001",
     dataSensitivity: "internal",
-    enableWaf: false,
-    logRetentionDays: 14,
     marketingCsp: noExtraCsp,
+    pageConcurrencyByTier: pageConcurrency,
+    containers: containersFor(1),
   },
   staging: {
     name: "staging",
     account: "nonprod",
     costCenter: "CC-STG-001",
     dataSensitivity: "confidential",
-    enableWaf: true,
-    logRetentionDays: 30,
     marketingCsp: noExtraCsp,
+    pageConcurrencyByTier: pageConcurrency,
+    containers: containersFor(1),
   },
   prod: {
     name: "prod",
     account: "prod",
     costCenter: "CC-PRD-001",
     dataSensitivity: "confidential",
-    enableWaf: true,
-    logRetentionDays: 90,
     marketingCsp: noExtraCsp,
+    pageConcurrencyByTier: pageConcurrency,
+    containers: containersFor(10),
   },
 };
 
@@ -135,9 +163,9 @@ export const namePrefix = (env: EnvironmentConfig | AccountConfig): string =>
   `${PROJECT}-${env.name}`;
 
 /**
- * Environment-aware host names (AWS deployment Spec 3). Production serves the root domain;
- * other environments use <env>.<root>, dashboard-<env>. and api-<env>. so each account can hold
- * its own CloudFront aliases (aliases are globally unique).
+ * Environment-aware host names (Deployment Spec 3). Production serves the root domain; other
+ * environments use <env>.<root>, dashboard-<env>. and api-<env>. All are names in the one
+ * makepdfaccessible.com zone.
  */
 export const domainsFor = (env: EnvironmentConfig) => {
   const isProduction = env.name === "prod";
@@ -152,3 +180,50 @@ export const domainsFor = (env: EnvironmentConfig) => {
     marketingRedirectHosts: isProduction ? [www] : [],
   };
 };
+
+/**
+ * Names of the AWS slice's resources for one environment (ADR-0013). The specs that need them
+ * create the keys and buckets (Enterprise Spec 1, Pipeline Specs 3 to 5); the Roles Anywhere
+ * roles are scoped to these names now, so a workload can never reach another environment's.
+ */
+export const awsSliceNames = (env: EnvironmentConfig) => {
+  const prefix = namePrefix(env);
+  const account = accountOf(env);
+  return {
+    /** Object Lock evidence bucket (compliance mode in prod, governance elsewhere). */
+    evidenceBucket: `${prefix}-evidence-${account.accountId}`,
+    /** Object Lock bucket for the monthly audit exports (Enterprise Spec 4). */
+    auditExportBucket: `${prefix}-audit-exports-${account.accountId}`,
+    /** Asymmetric key that signs evidence packs. */
+    evidenceSigningKeyAlias: `alias/${prefix}-evidence-signing`,
+    /** Prefix of the tier keys (`-team`, `-campus`) and System tenants' keys (`-tenant-<id>`). */
+    dataKeyAliasPrefix: `alias/${prefix}-data-`,
+    /** SES sending identity. */
+    sesIdentity: ROOT_DOMAIN,
+  };
+};
+
+/** R2 bucket names for one environment (ADR-0013). Lowercase, at most 63 characters. */
+export const r2BucketNames = (env: EnvironmentConfig) => {
+  const prefix = namePrefix(env);
+  return {
+    incoming: `${prefix}-incoming`,
+    originals: `${prefix}-originals`,
+    artifacts: `${prefix}-artifacts`,
+    pages: `${prefix}-pages`,
+  } as const;
+};
+
+/**
+ * The IAM Roles Anywhere CA for an AWS account (ADR-0013): an offline key pair whose certificate
+ * is the account's trust anchor. Workload roles trust only certificates whose issuer CN is this.
+ */
+export const rolesAnywhereCaCommonName = (account: AccountConfig) =>
+  `${PROJECT}-${account.name} roles-anywhere-ca`;
+
+/**
+ * Where the CA certificate (public, PEM) is committed: certs/roles-anywhere-ca-<account>.pem.
+ * MPA_ROLES_ANYWHERE_CA_DIR points elsewhere (offline plans use a throwaway certificate).
+ */
+export const rolesAnywhereCaFile = (account: AccountConfig, root: string) =>
+  `${process.env.MPA_ROLES_ANYWHERE_CA_DIR || `${root}/certs`}/roles-anywhere-ca-${account.name}.pem`;

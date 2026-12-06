@@ -4,7 +4,7 @@
 
 **Status:** Draft v1.0 (2026-09-28)
 **Parent:** `docs/PLATFORM-PRD.md` (stage Operate)
-**Implements ADRs:** ADR-0006 (Aurora PostgreSQL + DynamoDB), ADR-0007 (Cognito identity), ADR-0008 (tenant isolation), ADR-0010 (multi-account environments), ADR-0004 (evidence immutability)
+**Implements ADRs:** ADR-0006 (managed PostgreSQL), ADR-0007 (Cognito identity), ADR-0008 (tenant isolation), ADR-0010 (multi-account environments), ADR-0004 (evidence immutability), ADR-0013 (hybrid Cloudflare and AWS hosting)
 
 ---
 
@@ -26,12 +26,12 @@ The motivating gaps:
 
 1. **Identity is not locked yet.** ADR-0007 (Cognito with per-tenant SAML/OIDC federation) is Proposed and on hold until it is revised to the research model and Prototype 2 passes. The Cognito design in Feature 1 is the working direction, not a decision; BetterAuth stays until ADR-0007 is accepted. Until then the API resolves the tenant from `memberships` and API keys, so row-level security does not wait on identity. (ADR-0007)
 2. **API keys and connector keys remain our own**, stored hashed, scoped, and tenant-bound (`services/api/app/routes/api_keys.py` is kept and extended).
-3. **Aurora PostgreSQL Serverless v2 is the system of record**; DynamoDB holds pipeline state and the artifact index; MongoDB, DocumentDB, dual-write and OpenSearch Serverless are removed. Row-level security enforces `tenant_id` on every table. Lambda functions, including the API (deployed on Lambda through Mangum), reach Aurora through the RDS Data API; only Fargate tasks use connection pools. (ADR-0006)
-4. **Pooled multi-tenancy with tenant-scoped encryption**: one platform, S3 prefixes per tenant, one KMS key per tier (one for Team, one for Campus) and a dedicated key per System tenant, every use carrying a `tenant_id` encryption context; a System-tier customer may also buy a dedicated AWS account. (ADR-0008)
-5. **Two workload accounts (dev and prod) under AWS Organizations, with staging in the dev account** on its own infrastructure state, data, keys and deploy roles; GitHub OIDC roles per environment; no long-lived credentials anywhere. Staging moves to its own account only if a customer or auditor requires it. (ADR-0010)
+3. **A managed PostgreSQL service is the system of record**, pipeline state and the artifact index included; MongoDB, DocumentDB, dual-write and OpenSearch Serverless are removed. Row-level security enforces `tenant_id` on every table. Workers reach it through Hyperdrive; the API and pipeline Containers use connection pools over TLS. (ADR-0006, ADR-0013)
+4. **Pooled multi-tenancy with tenant-scoped encryption**: one platform, R2 prefixes per tenant reached by Containers only through prefix-scoped temporary credentials, one KMS key per tier (one for Team, one for Campus) and a dedicated key per System tenant wrapping per-object SSE-C data keys, every use carrying a `tenant_id` encryption context; a System-tier customer may also buy a dedicated deployment (its own Cloudflare and AWS accounts). (ADR-0008)
+5. **Two workload accounts (dev and prod) under AWS Organizations, mirrored by `nonprod` and `prod` Cloudflare accounts, with staging in the nonprod pair** on its own infrastructure state, data, keys and deploy roles; GitHub OIDC roles per environment for AWS; no long-lived AWS credentials anywhere; Cloudflare API tokens scoped per environment and rotated every 90 days. Staging moves to its own account only if a customer or auditor requires it. (ADR-0010)
 6. **Metering is the source of truth for invoices.** Every page processed writes a usage record; Stripe Billing handles subscriptions, invoices, and tax; overages are usage-based line items.
 7. **Roles are fixed for v1**: `owner`, `admin`, `editor`, `reviewer`, `viewer`, `billing`. Custom roles are out of scope.
-8. **Evidence is immutable**: S3 Object Lock in compliance mode in prod (governance mode in dev and staging), KMS-signed manifests, retention 3 years by default and extendable per tenant up to 7 years, never shortened. (ADR-0004)
+8. **Evidence is immutable**: evidence stays in AWS (ADR-0013), with S3 Object Lock in compliance mode in prod (governance mode in dev and staging), KMS-signed manifests, retention 3 years by default and extendable per tenant up to 7 years, never shortened. (ADR-0004)
 9. **We define SLOs before we sell an SLA**; error budgets gate releases.
 
 ### What This Is NOT
@@ -54,9 +54,9 @@ The motivating gaps:
 6. Plans (Free, Team, Campus, System) and the Verified add-on are configured in Stripe; upgrades, downgrades, proration, failed payments and dunning work end to end in Stripe's test clock scenarios; invoices are downloadable in `/settings/billing`.
 7. Dev and prod are separate AWS accounts and staging is isolated inside the dev account (own state, data, keys and roles); `alchemy plan` for prod runs only from `main` or the `prod-infrastructure` environment through the GitHub OIDC plan role; production applies require an environment approval; no IAM user access keys exist in any account.
 8. SLOs are defined and measured: API availability 99.9% (30-day), dashboard availability 99.9%, job success rate 99% (excluding customer-caused failures), upload-to-evidence p95 10 minutes for 50-page born-digital documents; dashboards and burn-rate alerts exist; the status page reflects them.
-9. Backups: Aurora point-in-time recovery (35 days) and daily snapshots copied cross-region; S3 versioning with cross-region replication for originals, accessible outputs and evidence; a documented, tested restore achieves RPO 1 hour and RTO 4 hours in a staging game day each quarter.
+9. Backups: the database's point-in-time recovery (35 days in prod) and cross-region backups; R2 originals and outputs copied daily to a second bucket in another location; S3 cross-region replication for evidence and audit exports; a documented, tested restore achieves RPO 1 hour and RTO 4 hours in a staging game day each quarter.
 10. Compliance artifacts exist and are current: ACR/VPAT for the dashboard and marketing site, HECVAT Full, security whitepaper, FERPA DPA template, subprocessors list, accessibility statement, incident response plan; SOC 2 Type I report within 9 months of launch and Type II within 18.
-11. Data deletion: a tenant admin can delete a document, a site or the tenant; deletion removes rows, S3 objects (except evidence under retention, which is tombstoned and expires at retention end) and search indexes within 24 hours, and a deletion certificate is issued.
+11. Data deletion: a tenant admin can delete a document, a site or the tenant; deletion removes rows, R2 objects (except evidence under retention in S3, which is tombstoned and expires at retention end) and search indexes within 24 hours, and a deletion certificate is issued.
 12. Security controls verified in CI and periodically: dependency scanning (existing), container scanning (existing `ecr-security-scan.yml.disabled` re-enabled), secret scanning, IaC scanning (`.checkov.yaml`, `.tflint.hcl`), annual third-party penetration test, quarterly access reviews.
 
 ---
@@ -116,7 +116,7 @@ _Working direction only: ADR-0007 is on hold, so this feature is not built until
 
 ## FEATURE 2 — TENANCY, RBAC AND AUDIT
 
-- `tenant_id` on every row; Postgres RLS with `SET LOCAL app.tenant_id` as the first statement of every transaction (never per connection or per request), issued by one shared Data API helper; S3 keys laid out as `{tenant_id}/{kind}/...` by one shared key-builder; ABAC through role chaining: a Lambda function or ECS task assumes a tenant-scoped role with `sts:TagSession` allowed in its trust policy, passing the `tenant_id` session tag, and S3 and KMS policies condition on that tag.
+- `tenant_id` on every row; Postgres RLS with `SET LOCAL app.tenant_id` as the first statement of every transaction (never per connection or per request), issued by one shared transaction helper; object keys laid out as `{tenant_id}/{kind}/...` by one shared key-builder; Containers get R2 temporary credentials scoped to the job's `{tenant_id}/` prefix; KMS key policies condition on the `tenant_id` encryption context.
 - Role permissions matrix (v1):
 
 | Capability                                   | owner | admin | editor | reviewer | viewer | billing |
@@ -128,7 +128,7 @@ _Working direction only: ADR-0007 is on hold, so this feature is not built until
 | View inventory, documents, evidence, reports | ✓     | ✓     | ✓      | ✓        | ✓      | ✓       |
 | Billing and invoices                         | ✓     |       |        |          |        | ✓       |
 
-- Audit log writer as a shared middleware plus DB triggers for defense in depth; export to S3 monthly; dashboard viewer at `/settings/audit`.
+- Audit log writer as a shared middleware plus DB triggers for defense in depth; export monthly to an Object-Locked S3 bucket; dashboard viewer at `/settings/audit`.
 
 ## FEATURE 3 — METERING, QUOTAS AND BILLING
 
@@ -139,24 +139,24 @@ _Working direction only: ADR-0007 is on hold, so this feature is not built until
 
 ## FEATURE 4 — ENVIRONMENTS, DELIVERY AND SECRETS
 
-- AWS Organizations with `dev` and `prod` member accounts (staging runs in dev); SCPs deny public S3, deny IAM users, restrict regions.
+- AWS Organizations with `dev` and `prod` member accounts (staging runs in dev); SCPs deny public S3, deny IAM users, restrict regions. Cloudflare `nonprod` and `prod` accounts with two-factor sign-in for every member and audit logs pushed to R2.
 - Infrastructure as code: Alchemy in TypeScript (`infra/alchemy`, ADR-0012); each environment's state in its own DynamoDB table (`alchemy-state-pdf-accessibility-<env>`) in its own account, encrypted with a KMS key and protected from deletion; per-environment settings in `src/config.ts`; no shared state.
-- GitHub Actions: OIDC provider per account (`infra/alchemy/stacks/account.ts`) and deploy, plan and web-deploy roles per environment (`stacks/platform.ts`); `infra-ci.yml` plans every stack offline on each PR and deploys by hand from `main` through the `<env>-infrastructure` environment, with required reviewers for `prod`.
-- Secrets in AWS Secrets Manager only (engine licenses, Adobe, Stripe, CRM, LTI keys); rotation for database credentials via Aurora managed rotation.
+- GitHub Actions: OIDC provider per account (`infra/alchemy/stacks/account.ts`) and deploy and plan roles per environment (`stacks/platform.ts`), plus a Cloudflare API token per GitHub environment (ADR-0013); `infra-ci.yml` plans every stack offline on each PR and deploys by hand from `main` through the `<env>-infrastructure` environment, with required reviewers for `prod`.
+- Secrets in Cloudflare Secrets Store only (engine licences, Adobe, Stripe, CRM, LTI keys, database credentials, Roles Anywhere certificates); database credentials rotated on a schedule through the provider's API.
 
 ## FEATURE 5 — RELIABILITY
 
-- SLOs as above; CloudWatch composite alarms and burn-rate alerts to the existing `alerts` SNS topic (`infra/alchemy/src/platform/sns.ts`) and PagerDuty; status page (Statuspage or Instatus) fed by synthetic checks.
-- Capacity: Step Functions concurrency per tenant tier; Fargate service auto-scaling on queue depth; Aurora Serverless v2 min/max ACU per environment.
-- DR: cross-region replication (us-west-2) for S3 and Aurora snapshots; the Alchemy stacks can rebuild the platform in the secondary region; quarterly game day.
-- Change management: PR review required, CI gates (lint, tests, IaC scan, container scan), blue/green for the API Lambda (existing alias pattern), canary for the dashboard.
+- SLOs as above; metrics in Workers Analytics Engine and burn-rate alerts through Cloudflare notifications to PagerDuty; status page (Statuspage or Instatus) fed by synthetic checks.
+- Capacity: Workflow page concurrency per tenant tier; Container max instances per environment; the database plan per environment.
+- DR: evidence replicated to us-west-2; database backups in a second region; R2 copies in a second location; Cloudflare runs Workers and Containers across many locations, so DR is about data, not compute; quarterly game day.
+- Change management: PR review required, CI gates (lint, tests, IaC scan, container scan), gradual deployments for Workers and the API Container, canary for the dashboard.
 
 ## FEATURE 6 — COMPLIANCE PROGRAM
 
-- SOC 2 (Security, Availability, Confidentiality) with a compliance automation platform collecting evidence from AWS, GitHub and the HR system; policies (access control, change management, incident response, vendor management, data classification, business continuity) authored in `docs/policies/`.
+- SOC 2 (Security, Availability, Confidentiality) with a compliance automation platform collecting evidence from Cloudflare, AWS, the database provider, GitHub and the HR system; policies (access control, change management, incident response, vendor management, data classification, business continuity) authored in `docs/policies/`.
 - HECVAT Full and the security whitepaper maintained alongside.
 - ACR (VPAT 2.5) for the dashboard, marketing site and evidence PDFs, updated each major release; accessibility statement page.
-- FERPA: DPA template; course data minimization in the LTI tool; no model training on customer content; subprocessors list (AWS, Anthropic via Bedrock, Stripe, email provider, CRM).
+- FERPA: DPA template; course data minimization in the LTI tool; no model training on customer content; subprocessors list (Cloudflare, AWS, the database provider, Anthropic via Bedrock, Stripe, CRM). The data-residency statement says where Workers, Containers and R2 process and store data, after the placement check ADR-0013 calls for.
 - Privacy: retention schedule, deletion procedure and certificate, cookie policy for the marketing site.
 
 ---
@@ -175,42 +175,42 @@ _Working direction only: ADR-0007 is on hold, so this feature is not built until
 
 ## ENVIRONMENT VARIABLES
 
-| Var                                                              | Purpose                               | Example (placeholder)                                                      |
-| ---------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------- |
-| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_REGION`    | Identity (platform stack outputs)     | pool id, client id, region                                                 |
-| `COGNITO_JWKS_URL`                                               | JWT validation                        | `https://cognito-idp.us-east-1.amazonaws.com/<pool>/.well-known/jwks.json` |
-| `DATABASE_URL`                                                   | Aurora (from Secrets Manager)         | `postgresql://...`                                                         |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                     | Billing (Secrets Manager)             | `sk_live_...` placeholder                                                  |
-| `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_CAMPUS`, `STRIPE_METER_PAGES` | Price and meter ids                   | `price_...`, `mtr_...`                                                     |
-| `AUDIT_EXPORT_BUCKET`                                            | Monthly audit exports                 | bucket name                                                                |
-| `TENANT_KMS_KEY_ALIAS_PREFIX`                                    | Tier/tenant keys                      | `alias/mpa-tenant-`                                                        |
-| `STATUS_PAGE_API_KEY`                                            | Status page updates (Secrets Manager) | placeholder                                                                |
+| Var                                                              | Purpose                             | Example (placeholder)                                                      |
+| ---------------------------------------------------------------- | ----------------------------------- | -------------------------------------------------------------------------- |
+| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_REGION`    | Identity (platform stack outputs)   | pool id, client id, region                                                 |
+| `COGNITO_JWKS_URL`                                               | JWT validation                      | `https://cognito-idp.us-east-1.amazonaws.com/<pool>/.well-known/jwks.json` |
+| `DATABASE_URL`                                                   | PostgreSQL (from Secrets Store)     | `postgresql://...`                                                         |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                     | Billing (Secrets Store)             | `sk_live_...` placeholder                                                  |
+| `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_CAMPUS`, `STRIPE_METER_PAGES` | Price and meter ids                 | `price_...`, `mtr_...`                                                     |
+| `AUDIT_EXPORT_BUCKET`                                            | Monthly audit exports               | bucket name                                                                |
+| `TENANT_KMS_KEY_ALIAS_PREFIX`                                    | Tier/tenant keys                    | `alias/mpa-tenant-`                                                        |
+| `STATUS_PAGE_API_KEY`                                            | Status page updates (Secrets Store) | placeholder                                                                |
 
 ## TESTING STRATEGY
 
 - **Tenant isolation suite:** parametrized tests over every route with two tenants; object-level checks on signed URLs; RLS policy presence check in migrations.
 - **Auth:** JWKS validation, token expiry, role matrix tests, SSO login flow e2e against a SAML test IdP (SimpleSAMLphp in Docker) and an Entra ID test tenant.
 - **Billing:** Stripe test clocks for upgrade, downgrade, overage, failed payment, cancellation; invoice/meter reconciliation test.
-- **Reliability:** load test to 2× expected peak; chaos test killing Fargate tasks mid-page; quarterly restore drill with timing recorded.
+- **Reliability:** load test to 2× expected peak; chaos test killing Containers mid-page; quarterly restore drill with timing recorded.
 - **Compliance:** automated evidence collection; CI gates for IaC and container scanning; annual pen test remediation tracked.
 
 ## MILESTONES / ROLLOUT PLAN
 
-| Slice                                      | Scope                                                                                                                | Value delivered alone             |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| E1 — Data consolidation                    | Aurora schema, RLS, DynamoDB pipeline tables; Mongo and dual-write removed (nothing deployed, so nothing to migrate) | One database to reason about      |
-| E2 — Identity (after ADR-0007 is accepted) | Cognito everywhere, SAML/OIDC per tenant, RS256 in the API, BetterAuth removed, role matrix                          | Campus SSO works                  |
-| E3 — Audit + metering + quotas             | audit_log, usage_meters, plan enforcement                                                                            | Trust and invoiceable usage       |
-| E4 — Billing                               | Stripe products, checkout, invoicing, overage meters, `/settings/billing`                                            | Revenue                           |
-| E5 — Environments + reliability            | Two accounts (staging in dev), backends, SLOs, alarms, DR replication, status page                                   | Operable and sellable with an SLA |
-| E6 — Compliance                            | Policies, SOC 2 Type I, HECVAT, ACR, DPA                                                                             | Procurement can say yes           |
+| Slice                                      | Scope                                                                                                         | Value delivered alone             |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| E1 — Data consolidation                    | Postgres schema, RLS, pipeline tables; Mongo and dual-write removed (nothing deployed, so nothing to migrate) | One database to reason about      |
+| E2 — Identity (after ADR-0007 is accepted) | Cognito everywhere, SAML/OIDC per tenant, RS256 in the API, BetterAuth removed, role matrix                   | Campus SSO works                  |
+| E3 — Audit + metering + quotas             | audit_log, usage_meters, plan enforcement                                                                     | Trust and invoiceable usage       |
+| E4 — Billing                               | Stripe products, checkout, invoicing, overage meters, `/settings/billing`                                     | Revenue                           |
+| E5 — Environments + reliability            | Two accounts (staging in dev), backends, SLOs, alarms, DR replication, status page                            | Operable and sellable with an SLA |
+| E6 — Compliance                            | Policies, SOC 2 Type I, HECVAT, ACR, DPA                                                                      | Procurement can say yes           |
 
 ## OPEN QUESTIONS
 
-1. **Compliance automation vendor** (Vanta, Drata, Secureframe): choose by cost and AWS/GitHub integrations before E6.
+1. **Compliance automation vendor** (Vanta, Drata, Secureframe): choose by cost and Cloudflare, AWS and GitHub integrations before E6.
 2. **Status page vendor** and whether to expose per-tenant status.
 3. **Second region** for data residency (Canada: ca-central-1?) and its timing (S7).
-4. **Do System-tier dedicated accounts run our Alchemy stacks in the customer's AWS Organization or ours?** Ours is simpler to operate; theirs may be required by some state policies. Decide when the first System deal asks.
+4. **Do System-tier dedicated deployments run our Alchemy stacks in the customer's AWS and Cloudflare accounts or ours?** Ours is simpler to operate; theirs may be required by some state policies. Decide when the first System deal asks.
 
 ## RISKS
 

@@ -2,7 +2,7 @@ import os
 import sys
 from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 
 # Add shared services to path
 sys.path.append(os.path.join(os.path.dirname(__file__), "../../shared"))
@@ -26,23 +26,25 @@ def health_check():
     return {"status": "healthy"}
 
 
+# This service has no export implementation. Exports (HTML, plain text, CSV and
+# a first-page preview) are produced by the worker and listed through the API's
+# document downloads. These endpoints used to return example URLs, file sizes and
+# accessibility claims for files that did not exist.
+EXPORTER_NOT_IMPLEMENTED = {
+    "error_code": "EXPORTER_NOT_IMPLEMENTED",
+    "message": "This service does not produce exports; use the document downloads API",
+}
+
+
 @app.post("/export")
 def export_document(
     export_request: dict[str, Any], current_user: UserInfo = Depends(get_current_user)
 ) -> dict[str, Any]:
     """
-    Export an accessible PDF document
+    Export an accessible document
     Requires authentication
     """
-    return {
-        "message": "Document export initiated",
-        "user_id": current_user.sub,
-        "user_role": current_user.role,
-        "document_id": export_request.get("doc_id"),
-        "export_format": export_request.get("format", "pdf"),
-        "export_status": "in_progress",
-        "estimated_completion": "1-3 minutes",
-    }
+    raise HTTPException(status_code=501, detail=EXPORTER_NOT_IMPLEMENTED)
 
 
 @app.get("/export/{doc_id}/status")
@@ -53,72 +55,48 @@ def get_export_status(
     Get export status for a document
     Requires authentication
     """
-    return {
-        "doc_id": doc_id,
-        "status": "completed",
-        "export_url": f"https://s3.example.com/exports/{doc_id}/accessible.pdf",
-        "accessibility_features": [
-            "Tagged PDF structure",
-            "Alt text for images",
-            "Proper heading hierarchy",
-            "Accessible form fields",
-        ],
-        "user_id": current_user.sub,
-        "expires_at": "2024-01-15T10:00:00Z",
-    }
+    raise HTTPException(status_code=501, detail=EXPORTER_NOT_IMPLEMENTED)
 
 
 @app.get("/export/formats")
 def get_supported_formats() -> dict[str, Any]:
     """
-    Get supported export formats
+    Get the export formats the pipeline produces today
     Public endpoint - no authentication required
     """
     return {
         "supported_formats": [
             {
-                "format": "pdf",
-                "name": "Accessible PDF",
-                "description": "Tagged PDF with accessibility features",
-                "mime_type": "application/pdf",
-            },
-            {
                 "format": "html",
-                "name": "Accessible HTML",
-                "description": "Semantic HTML with ARIA labels",
+                "name": "HTML",
+                "description": "HTML built from the extracted text and tables",
                 "mime_type": "text/html",
             },
             {
-                "format": "epub",
-                "name": "EPUB",
-                "description": "Accessible eBook format",
-                "mime_type": "application/epub+zip",
+                "format": "text",
+                "name": "Plain text",
+                "description": "Text in reading order",
+                "mime_type": "text/plain",
             },
-        ]
+            {
+                "format": "csv",
+                "name": "CSV",
+                "description": "Extracted text lines and document metadata",
+                "mime_type": "text/csv",
+            },
+        ],
+        "accessible_pdf": "not available: no tagging engine is configured",
     }
 
 
 @app.get("/export/{doc_id}/download")
 def download_export(
     doc_id: str,
-    format: str = "pdf",
+    format: str = "html",
     current_user: UserInfo = Depends(require_user_or_admin),
 ) -> dict[str, Any]:
     """
     Get download link for exported document
     Requires user or admin role
     """
-    # In a real implementation, you would:
-    # 1. Check if user owns the document or is admin
-    # 2. Generate a signed download URL
-    # 3. Return the download link
-
-    return {
-        "doc_id": doc_id,
-        "format": format,
-        "download_url": f"https://s3.example.com/exports/{doc_id}/accessible.{format}",
-        "content_type": "application/pdf" if format == "pdf" else "text/html",
-        "file_size_bytes": 2845673,
-        "requested_by": current_user.sub,
-        "expires_in_minutes": 60,
-    }
+    raise HTTPException(status_code=501, detail=EXPORTER_NOT_IMPLEMENTED)
