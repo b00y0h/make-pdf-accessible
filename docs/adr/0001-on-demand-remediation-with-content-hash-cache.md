@@ -1,10 +1,10 @@
 # ADR-0001: Remediate on demand and cache artifacts by content hash
 
 - **Status:** Accepted
-- **Date:** 2026-09-28 (accepted 2026-10-10 with the cache key widened to a recipe fingerprint)
+- **Date:** 2026-09-28 (accepted 2026-10-10 with the cache key widened to a recipe fingerprint; amended 2026-12-06: artifact index in Postgres, artifacts in R2)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** Remediation pipeline, storage layout, API job model
-- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/REMEDIATION-PIPELINE-SPECS.md` (recipe fingerprint and Spec 5), `docs/INTEGRATIONS-PRD.md` (Accessible Link), ADR-0002, ADR-0003, ADR-0004, ADR-0008, ADR-0011
+- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/REMEDIATION-PIPELINE-SPECS.md` (recipe fingerprint and Spec 5), `docs/INTEGRATIONS-PRD.md` (Accessible Link), ADR-0002, ADR-0003, ADR-0004, ADR-0008, ADR-0011, ADR-0013
 
 ## Context
 
@@ -14,7 +14,7 @@ Constraints: per-page cost of goods must stay under $0.055; customers need predi
 
 ## Decision
 
-We will identify every document by the SHA-256 of its bytes within a tenant, key all artifacts and evidence by `(tenant, sha256, recipe)`, and serve cached artifacts whenever that key already exists. `recipe` is a fingerprint of everything that changes the output: the output profile, the engine name and version (ADR-0003), and the model IDs and prompt versions used (ADR-0011). Upgrading any of them produces fresh output instead of a stale cached file. Remediation is started by demand (upload, API, connector, or the first request to an Accessible Link) and by explicit scheduling for backlogs, never by a blanket "process everything" default. An `artifact_index` table in DynamoDB provides the lookup; S3 holds the artifacts under a content-addressed prefix.
+We will identify every document by the SHA-256 of its bytes within a tenant, key all artifacts and evidence by `(tenant, sha256, recipe)`, and serve cached artifacts whenever that key already exists. `recipe` is a fingerprint of everything that changes the output: the output profile, the engine name and version (ADR-0003), and the model IDs and prompt versions used (ADR-0011). Upgrading any of them produces fresh output instead of a stale cached file. Remediation is started by demand (upload, API, connector, or the first request to an Accessible Link) and by explicit scheduling for backlogs, never by a blanket "process everything" default. An `artifact_index` table in Postgres provides the lookup; R2 holds the artifacts under a content-addressed prefix (ADR-0013).
 
 ## Alternatives Considered
 
@@ -42,3 +42,7 @@ We will identify every document by the SHA-256 of its bytes within a tenant, key
 - Cache-hit jobs are not metered or billed.
 - Decide artifact delete semantics under shared content-addressed keys: a document delete decrements references and removes an artifact only when nothing references it, and never touches evidence under retention.
 - Revisit if per-tenant deduplication across tenants (shared public documents) becomes valuable.
+
+## Amendments
+
+- 2026-12-06 (ADR-0013): The `artifact_index` lookup moved from DynamoDB to a Postgres table, and artifacts from S3 to R2. Keys, the recipe and the cache semantics are unchanged.

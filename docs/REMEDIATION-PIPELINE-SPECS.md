@@ -2,16 +2,17 @@
 
 These specs replace the mock tagging, hardcoded scores and whole-document worker with the page-parallel, engine-pluggable, validated pipeline defined in `docs/REMEDIATION-PIPELINE-PRD.md` (ADR-0001 to ADR-0005, ADR-0011). Starting state: `services/functions/tag_pdf/main.py`, `alt_text/main.py` and `validate/main.py` return canned values; `services/worker/worker.py` stores the original file as the accessible PDF and writes literal scores; `infra/step-functions/pdf-processing-workflow.json` chains seven Lambdas with no fan-out, and nothing starts it (the Celery worker is the only live path); artifacts are keyed by document id.
 
-Infrastructure paths follow ADR-0012 (Alchemy): an `infra/alchemy/src/platform/<name>.ts` row is a module the platform stack (`infra/alchemy/stacks/platform.ts`) composes, created when its step needs it; per-environment settings live in `infra/alchemy/src/config.ts`. Terraform resource names in these specs (`aws_*`) mean the equivalent Alchemy resource (`AWS.*`). The legacy Terraform platform root was removed unapplied, so rows that delete or edit its files (DocumentDB, OpenSearch, Lambda layers, v1 Step Functions) are done; recreate only what a spec still needs. CI checks every stack with an offline `alchemy plan`; see `infra/alchemy/README.md` for what runs locally and what needs AWS.
+Hosting follows ADR-0013: the pipeline runs on Cloudflare (a Workflow per job, Containers for every Python, engine and validator step, R2 for files, Queues for events, Postgres for job and page state), and AWS keeps only KMS, the Object-Locked evidence bucket and Bedrock, reached with IAM Roles Anywhere credentials. Where an older passage in these specs still says Lambda, Fargate, Step Functions, DynamoDB, EventBridge, Secrets Manager or S3 (other than the evidence bucket), read Container, Container, Workflow, Postgres, Queues, Secrets Store and R2. Infrastructure paths follow ADR-0012 (Alchemy): an `infra/alchemy/src/platform/<name>.ts` row is a module the platform stack (`infra/alchemy/stacks/platform.ts`) composes, created when its step needs it; per-environment settings live in `infra/alchemy/src/config.ts`. Terraform resource names in these specs (`aws_*`) mean the equivalent Alchemy resource (`AWS.*`), and Cloudflare resources come from `@alchemy.run/cloudflare`. The legacy Terraform platform root was removed unapplied, so rows that delete or edit its files (DocumentDB, OpenSearch, Lambda layers, v1 Step Functions) are done; recreate only what a spec still needs. CI checks every stack with an offline `alchemy plan`; see `infra/alchemy/README.md` for what runs locally and what needs AWS.
 
 Design decisions these specs follow (ratified in the ADRs or taken in the ADR completion plan, `docs/ADR-COMPLETION-PLAN.md` section 2.1):
 
 - **Recipe fingerprint (ADR-0001).** `recipe` is the lowercase hex SHA-256 of the canonical JSON (keys sorted, no insignificant whitespace, UTF-8) of `{profile, engine.name, engine.version, validator.name, validator.version, BEDROCK_MODEL_ALT_TEXT, BEDROCK_MODEL_SEMANTIC_QA, BEDROCK_MODEL_CLASSIFY, prompt_versions, guardrail_version}`, plus `HTML_BUILDER_VERSION` for the `html_first` profile (which has no tagging engine, so `engine` is `null` there). It is the `artifact_index` sort key, `jobs.cache_key`, part of the artifact and evidence prefixes, and recorded in `evidence.json.job`.
-- **Ingest runs before `StartExecution` (ADR-0001, ADR-0002).** The ingest step hashes the bytes and looks up `artifact_index`; a cache hit returns without starting an execution. The state machine begins at split.
-- **Canonical S3 key layout (ADR-0008).** Every bucket keys objects as `{tenant_id}/{kind}/...`: `{tenant_id}/incoming/...`, `{tenant_id}/originals/{sha256}.pdf`, `{tenant_id}/artifacts/{sha256}/{recipe}/...`, `{tenant_id}/evidence/{sha256}/{recipe}/{job_id}/`, and `{tenant_id}/pages/{job_id}/...` for split pages. One shared key-builder module (`services/pipeline/src/mpa_pipeline/storage/keys.py`) produces every key.
+- **Ingest runs before the Workflow starts (ADR-0001, ADR-0002).** The API's ingest step hashes the bytes and looks up `artifact_index`; a cache hit returns without creating a `remediate` Workflow instance. The Workflow begins at split.
+- **Canonical key layout (ADR-0008).** Every R2 bucket and the S3 evidence bucket key objects as `{tenant_id}/{kind}/...`: `{tenant_id}/incoming/...`, `{tenant_id}/originals/{sha256}.pdf`, `{tenant_id}/artifacts/{sha256}/{recipe}/...`, `{tenant_id}/evidence/{sha256}/{recipe}/{job_id}/`, and `{tenant_id}/pages/{job_id}/...` for split pages. One shared key-builder module (`services/pipeline/src/mpa_pipeline/storage/keys.py`) produces every key.
 - **Evidence signing and lock (ADR-0004).** A separate `manifest.json` lists `evidence.json` and every report with its SHA-256; `manifest.sig` is the KMS signature over `sha256(manifest.json)`. Object Lock mode is per environment (`COMPLIANCE` in prod, `GOVERNANCE` in dev and staging); retention defaults to 1,095 days (3 years).
 - **Bedrock client (ADR-0011).** `AnthropicBedrock` over bedrock-runtime; defaults `us.anthropic.claude-opus-5-5` for alt text and semantic QA and `us.anthropic.claude-haiku-5-5` for classification, with `us.anthropic.claude-sonnet-5-5` as the eval-gated step-down; structured outputs through `output_config.format`.
-- **Per-tenant concurrency (ADR-0002, ADR-0008).** `plan_limits`, keyed on the tiers `free`, `team`, `campus` and `system`, is the single source for both concurrent jobs (enforced at submission) and the page Map's concurrency (passed to the Map through `MaxConcurrencyPath`). `var.map_concurrency_by_tier` supplies the defaults until `plan_limits` exists.
+- **Per-tenant concurrency (ADR-0002, ADR-0008).** `plan_limits`, keyed on the tiers `free`, `team`, `campus` and `system`, is the single source for both concurrent jobs (enforced at submission) and page concurrency (`page_concurrency`, the Workflow's batch size). `config.pageConcurrencyByTier` supplies the defaults until `plan_limits` exists.
+- **Tenant-scoped storage access (ADR-0008, ADR-0013).** Containers never get bucket-wide R2 credentials: the Workflow mints R2 temporary credentials scoped to `{tenant_id}/` for each job and passes them to the step. Originals and artifacts are written with SSE-C using a per-object data key from KMS (tier or System key, `tenant_id` in the encryption context); the wrapped key is stored on the object's row.
 
 Every file path below was verified against the repository at the time of writing. New directories are marked _Create_.
 
@@ -62,12 +63,12 @@ Engine calls are scattered and there is no contract: `tag_pdf` returns a literal
 
 ### Locked decisions
 
-- **Layout and import name.** `services/pipeline/` is a project with a `src` layout; the import package is `mpa_pipeline` (`from mpa_pipeline.engines.base import EngineAdapter`). `services/` is not a Python package, so `services.pipeline` imports would only work from the repository root and never inside a Lambda or Fargate image. Every image installs the package with `pip install ./services/pipeline`.
+- **Layout and import name.** `services/pipeline/` is a project with a `src` layout; the import package is `mpa_pipeline` (`from mpa_pipeline.engines.base import EngineAdapter`). `services/` is not a Python package, so `services.pipeline` imports would only work from the repository root and never inside a container image. Every image installs the package with `pip install ./services/pipeline`.
 - **Python 3.11, strict.** The package's own `pyproject.toml` sets `requires-python = ">=3.11"`, mypy `strict = true` with `python_version = "3.11"`, and Ruff `target-version = "py311"`. The root `pyproject.toml` (3.9 targets, not strict) is not changed here.
-- **Synchronous, bytes in and bytes out.** Adapters take and return bytes and models; they never touch S3, DynamoDB or the network. Task entrypoints (Spec 3) own I/O. This keeps contract tests fast and identical for every engine.
+- **Synchronous, bytes in and bytes out.** Adapters take and return bytes and models; they never touch R2, S3, the database or the network. Task entrypoints (Spec 3) own I/O. This keeps contract tests fast and identical for every engine.
 - **Models are frozen.** Every model sets `model_config = ConfigDict(frozen=True, extra="forbid")`, so evidence data cannot be mutated after it is computed and unknown fields fail loudly.
 - **The fake engine is honest.** `FakeEngine` reports `name = "fake"` and its own version; the recipe includes them, so fake output can never be served from the cache as if a real engine had produced it.
-- **Fixtures are generated, then committed.** A deterministic generator writes the 40-page and scanned fixtures; the files are committed so Spec 5's Step Functions Local test can read them without the generator, and a test checks the committed bytes match the generator's output.
+- **Fixtures are generated, then committed.** A deterministic generator writes the 40-page and scanned fixtures; the files are committed so Spec 5's local Workflow test can read them without the generator, and a test checks the committed bytes match the generator's output.
 
 ### Files to touch
 
@@ -166,38 +167,38 @@ Contract rules the tests enforce: `tag_page` input must be exactly one page (els
 
 ### Out of scope
 
-The PDFix and Adobe adapters (Spec 3 and step 9 of the ADR completion plan's build order), task entrypoints and Dockerfiles (Spec 3), the evidence assembler and signing (Spec 4: this spec only defines `EvidenceManifest` and its canonical bytes), S3 or DynamoDB clients, and moving worker modules into the package (Spec 9).
+The PDFix and Adobe adapters (Spec 3 and step 9 of the ADR completion plan's build order), task entrypoints and Dockerfiles (Spec 3), the evidence assembler and signing (Spec 4: this spec only defines `EvidenceManifest` and its canonical bytes), R2, S3 or database clients, and moving worker modules into the package (Spec 9).
 
 ---
 
-## Spec 3 — PDFix engine container and Fargate task
+## Spec 3 — PDFix engine container
 
 ### Problem
 
-No real tagging engine exists. Target: an `engine-pdfix` container image that implements the adapter over the PDFix SDK, runs as a Fargate task invoked by Step Functions, reads its license from Secrets Manager, and writes outputs to S3.
+No real tagging engine exists. Target: an `engine-pdfix` container image that implements the adapter over the PDFix SDK, runs as a Cloudflare Container called by the `remediate` Workflow, receives its licence from Secrets Store, and reads and writes R2 with tenant-scoped temporary credentials.
 
 ### Files to touch
 
-| File                                                                                | Action                                                                                                                                      |
-| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services/pipeline/engines/pdfix.py`                                                | Create: adapter over the PDFix Python SDK                                                                                                   |
-| `services/pipeline/tasks/tag_page_task.py`, `services/pipeline/tasks/merge_task.py` | Create: Fargate entrypoints (read S3 input from env/args, write output, emit stage event)                                                   |
-| `services/pipeline/Dockerfile.engine-pdfix`                                         | Create                                                                                                                                      |
-| `infra/alchemy/src/platform/ecs.ts`                                                 | Create: ECS cluster, task definitions (`engine-pdfix`, `validator-verapdf`), task role with S3 prefix ABAC, security group, log groups      |
-| `infra/alchemy/src/platform/ecr.ts`                                                 | Add `engine-pdfix`, `validator-verapdf`, `crawler` to `service_repositories`                                                                |
-| `infra/alchemy/src/platform/secrets.ts`                                             | Add `pdfix_license` secret (value supplied out of band)                                                                                     |
-| `.github/workflows/build-and-deploy-lambda.yml`                                     | Add the two engine images to the build matrix (they are ECS images; rename the workflow to `build-and-deploy-services.yml` in a later spec) |
+| File                                                                                | Action                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/pipeline/engines/pdfix.py`                                                | Create: adapter over the PDFix Python SDK                                                                                                                                    |
+| `services/pipeline/tasks/tag_page_task.py`, `services/pipeline/tasks/merge_task.py` | Create: container entrypoints behind a small HTTP server (read the R2 input key, write the output key, return a small JSON result)                                           |
+| `services/pipeline/Dockerfile.engine-pdfix`                                         | Create (linux/amd64)                                                                                                                                                         |
+| `infra/alchemy/src/platform/containers.ts`                                          | Create: Container applications `engine-pdfix` and `validator-verapdf` (instance type, max instances, `sleepAfter`), the Durable Object classes that front them, log settings |
+| `infra/alchemy/src/platform/secrets.ts`                                             | Add the `pdfix_license` Secrets Store secret (value supplied out of band), bound to the `engine-pdfix` Container's Worker                                                    |
+| `.github/workflows/build-and-deploy-lambda.yml`                                     | Add the engine images to the build matrix, pushed to Cloudflare's container registry (rename the workflow to `build-and-deploy-services.yml` in a later spec)                |
 
 ### Acceptance criteria
 
-1. `docker run engine-pdfix tag-page --input s3://.../pages/1.pdf` writes a tagged page whose structure tree has headings and paragraphs on the fixture `e2e/fixtures/test-document-with-rich.pdf` page 1.
-2. The Fargate task completes in under 120 s per page on the eval set p95.
-3. The license is never logged or written to the image.
+1. `docker run engine-pdfix tag-page --input r2://.../pages/1.pdf` (or a local file) writes a tagged page whose structure tree has headings and paragraphs on the fixture `e2e/fixtures/test-document-with-rich.pdf` page 1.
+2. The Container completes a page in under 120 s at the eval set's p95, including a cold start.
+3. A Container started with credentials for tenant A cannot read or write any key under tenant B's prefix.
+4. The licence is never logged or written to the image; activation in a container that sleeps when idle follows PDFix's answer to the licensing questions (ADR-0003).
 
 ### Implementation
 
 3A. Adapter maps PDFix's tagging API to `tag_page`; `capabilities()` reports tables, lists, languages from the SDK; `merge` uses the SDK's document assembly, then sets `/Lang`, `/Title`, XMP `pdfuaid:part` per profile.
-3B. Task entrypoints accept `--job-id --page --profile --input-key --output-key`, publish `page.tagged` to EventBridge and update `page_tasks` in DynamoDB.
+3B. Entrypoints accept `job_id`, `page`, `profile`, `input_key`, `output_key` and the scoped R2 credentials; they return `{status, duration_ms, engine}` to the Workflow step, which updates `page_tasks` in Postgres and sends `page.tagged` to the `job-events` queue.
 
 ---
 
@@ -205,22 +206,23 @@ No real tagging engine exists. Target: an `engine-pdfix` container image that im
 
 ### Problem
 
-Nothing validates the produced file; nothing durable records the result. Target: a `validator-verapdf` container that runs veraPDF CLI against the merged PDF, plus an Evidence Lambda that assembles `evidence.json`, the reports and the timeline, writes a `manifest.json` listing each of them with its SHA-256, signs the manifest with KMS and writes everything to the evidence bucket with Object Lock.
+Nothing validates the produced file; nothing durable records the result. Target: a `validator-verapdf` Container that runs veraPDF CLI against the merged PDF, plus an evidence step in the `pipeline` Container that assembles `evidence.json`, the reports and the timeline, writes a `manifest.json` listing each of them with its SHA-256, signs the manifest with KMS and writes everything to the S3 evidence bucket with Object Lock (ADR-0004: evidence stays on AWS).
 
 ### Files to touch
 
-| File                                                                    | Action                                                                                                                                               |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services/pipeline/Dockerfile.validator-verapdf`                        | Create (veraPDF CLI, Java runtime)                                                                                                                   |
-| `services/pipeline/tasks/validate_task.py`                              | Create: runs `verapdf --format json --flavour ua1` (or `ua2`), uploads `validator/verapdf.json`                                                      |
-| `services/functions/validate/main.py`                                   | Rewrite: dispatcher Lambda that starts the `validator-verapdf` Fargate task for PDF profiles, or the `validator-html` task (Spec 8) for `html_first` |
-| `services/functions/evidence/main.py`, `Dockerfile`, `requirements.txt` | Create: evidence assembler                                                                                                                           |
-| `services/pipeline/evidence/schema/evidence.v1.json`                    | Create: JSON Schema                                                                                                                                  |
-| `infra/alchemy/src/platform/s3.ts`                                      | Add `pdf_evidence` bucket with Object Lock in `config.evidenceObjectLockMode` and default retention `config.evidenceRetentionDays`                   |
-| `infra/alchemy/src/config.ts`                                           | Add `evidenceObjectLockMode` (`COMPLIANCE` in prod, `GOVERNANCE` in dev and staging) and `evidenceRetentionDays` (default 1095)                      |
-| `infra/alchemy/src/platform/kms.ts`                                     | Create: asymmetric signing key `evidence` (RSA-3072, SIGN_VERIFY)                                                                                    |
-| `infra/alchemy/src/platform/processing-lambdas.ts`                      | Add `evidence` function; grant `kms:Sign` on the evidence key and `s3:PutObject` with Object Lock headers on the evidence bucket                     |
-| `docs/eval/README.md`                                                   | Create: eval set description and how to run it                                                                                                       |
+| File                                                      | Action                                                                                                                                                           |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/pipeline/Dockerfile.validator-verapdf`          | Create (veraPDF CLI, Java runtime)                                                                                                                               |
+| `services/pipeline/tasks/validate_task.py`                | Create: runs `verapdf --format json --flavour ua1` (or `ua2`), writes `validator/verapdf.json`                                                                   |
+| `workers/pipeline/src/remediate.ts` (validate step)       | The Workflow's validate step calls `validator-verapdf` for PDF profiles or `validator-html` (Spec 8) for `html_first`; `services/functions/validate/` is deleted |
+| `services/pipeline/src/mpa_pipeline/evidence/assemble.py` | Create: evidence assembler, run by the `pipeline` Container's `evidence` entrypoint                                                                              |
+| `services/pipeline/evidence/schema/evidence.v1.json`      | Create: JSON Schema                                                                                                                                              |
+| `services/pipeline/src/mpa_pipeline/aws.py`               | Create: boto3 session from IAM Roles Anywhere (`credential_process` with AWS's signing helper)                                                                   |
+| `infra/alchemy/src/platform/evidence.ts`                  | Create: `pdf_evidence` S3 bucket with Object Lock in `config.evidenceObjectLockMode` and default retention `config.evidenceRetentionDays`, SSE-KMS               |
+| `infra/alchemy/src/config.ts`                             | Add `evidenceObjectLockMode` (`COMPLIANCE` in prod, `GOVERNANCE` in dev and staging) and `evidenceRetentionDays` (default 1095)                                  |
+| `infra/alchemy/src/platform/kms.ts`                       | Create: asymmetric signing key `evidence` (RSA-3072, SIGN_VERIFY)                                                                                                |
+| `infra/alchemy/src/platform/roles-anywhere.ts`            | Create: the `pipeline` profile and role; grant `kms:Sign` on the evidence key and `s3:PutObject` with Object Lock headers on the evidence bucket                 |
+| `docs/eval/README.md`                                     | Create: eval set description and how to run it                                                                                                                   |
 
 ### Acceptance criteria
 
@@ -230,45 +232,46 @@ Nothing validates the produced file; nothing durable records the result. Target:
 
 ### Implementation
 
-4A. Evidence assembler input: job id; it lists artifacts, reads validator and QA outputs, computes SHA-256 per artifact, writes `evidence.json` and `timeline.jsonl` (from `job_events`), then writes `manifest.json` listing every file in the pack with its SHA-256, signs `sha256(manifest.json)` with `kms:Sign` (RSASSA_PKCS1_V1_5_SHA_256) and writes `manifest.sig`. The pack lives under `{tenant_id}/evidence/{sha256}/{recipe}/{job_id}/`.
+4A. Evidence assembler input: job id; it lists artifacts in R2, reads validator and QA outputs, computes SHA-256 per artifact, writes `evidence.json` and `timeline.jsonl` (from `job_events`), then writes `manifest.json` listing every file in the pack with its SHA-256, signs `sha256(manifest.json)` with `kms:Sign` (RSASSA_PKCS1_V1_5_SHA_256) and writes `manifest.sig`. The pack lives under `{tenant_id}/evidence/{sha256}/{recipe}/{job_id}/` in the S3 evidence bucket; the API serves it through presigned GET URLs valid 15 minutes.
 4B. Object Lock: bucket created with `object_lock_enabled = true` and `aws_s3_bucket_object_lock_configuration` in `config.evidenceObjectLockMode`; per-tenant retention (`tenants.evidence_retention_years`, default 3, increase-only) passed as `ObjectLockRetainUntilDate` on put.
 
 ---
 
-## Spec 5 — Split, Distributed Map, merge, and the v2 state machine
+## Spec 5 — Split, page fan-out, merge, and the `remediate` Workflow
 
 ### Problem
 
-`infra/step-functions/pdf-processing-workflow.json` runs whole-document Lambdas serially. Target: an ingest step that runs before `StartExecution`, then `pdf-remediation-v2` with split → Distributed Map (OCR?, tag, describe) → merge → validate → QA → exports → evidence → notify, page state in DynamoDB, and per-tier concurrency.
+`infra/step-functions/pdf-processing-workflow.json` runs whole-document Lambdas serially. Target: an ingest step in the API that runs before the Workflow starts, then a `remediate` Cloudflare Workflow with split → page fan-out (OCR?, tag, describe) → merge → validate → QA → exports → evidence → notify, page state in Postgres, and per-tier concurrency.
 
 ### Files to touch
 
-| File                                                                                                                 | Action                                                                                                                                                                                                                               |
-| -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `infra/step-functions/pdf-remediation-v2.asl.json`                                                                   | Create                                                                                                                                                                                                                               |
-| `infra/alchemy/src/platform/step-functions.ts`                                                                       | Add `aws_sfn_state_machine.pdf_remediation_v2` (keep v1 until Spec 9 removes it)                                                                                                                                                     |
-| `infra/alchemy/src/platform/dynamodb.ts`                                                                             | Add `page_tasks` (pk `job_id`, sk `page_number`, TTL) and `artifact_index` (pk `tenant_sha`, sk `recipe`)                                                                                                                            |
-| `services/pipeline/src/mpa_pipeline/recipe.py`                                                                       | Create: the recipe fingerprint (canonical JSON and SHA-256, as defined at the top of this document), with golden-value tests                                                                                                         |
-| `services/pipeline/src/mpa_pipeline/storage/keys.py`                                                                 | Create: the shared tenant-prefixed key-builder every writer uses                                                                                                                                                                     |
-| `services/functions/ingest/main.py`                                                                                  | Create: runs before `StartExecution` (streamed SHA-256, encrypted-PDF rejection, `artifact_index` lookup, quota check after the lookup); on a hit records `cache_hit = true` and emits `job.completed` without starting an execution |
-| `services/functions/split/main.py`, `services/functions/merge/main.py` (Lambda that launches the merge Fargate task) | Create                                                                                                                                                                                                                               |
-| `services/functions/ocr/main.py`                                                                                     | Adapt to per-page input (`pageKey`) and write `page_tasks.textract_confidence`                                                                                                                                                       |
-| `services/functions/router/main.py`                                                                                  | Start `pdf_remediation_v2` instead of v1; pass `profile` and `tenant_id`                                                                                                                                                             |
-| `infra/alchemy/src/platform/iam.ts`                                                                                  | Extend the Step Functions role: `ecs:RunTask`, `iam:PassRole` for task roles, `events:PutEvents`, `dynamodb:*Item` on the two tables, Distributed Map child execution permissions                                                    |
-| `infra/alchemy/src/config.ts`                                                                                        | Add `map_concurrency_by_tier` (map of number, keyed `free`, `team`, `campus`, `system`): defaults until `plan_limits` exists                                                                                                         |
-| `tests/test_pipeline_integration.py`                                                                                 | Extend with a Step Functions Local run of v2 using the fake engine                                                                                                                                                                   |
+| File                                                                             | Action                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workers/pipeline/src/remediate.ts`                                              | Create: the `remediate` Workflow (TypeScript): steps, per-page batches of `page_concurrency`, retries with backoff, per-page failure capture, R2 temporary-credential minting per job                                                  |
+| `workers/pipeline/src/events.ts`                                                 | Create: the `job-events` Queue consumer, writing `job_events` and sending webhooks                                                                                                                                                     |
+| `infra/alchemy/src/platform/pipeline.ts`                                         | Create: the Workflow, the `job-events` Queue, the `pipeline` and `ocr` Container applications, R2 buckets `pages` (lifecycle: delete after 7 days) and `artifacts`, the Hyperdrive binding                                             |
+| `services/api/migrations/` (next migration)                                      | Add `page_tasks` (`job_id`, `page_number`, `status`, `attempts`, `ocr_confidence`, timestamps; primary key `(job_id, page_number)`) and `artifact_index` (`tenant_id`, `sha256`, `recipe`, unique on all three), both with RLS         |
+| `services/pipeline/src/mpa_pipeline/recipe.py`                                   | Create: the recipe fingerprint (canonical JSON and SHA-256, as defined at the top of this document), with golden-value tests                                                                                                           |
+| `services/pipeline/src/mpa_pipeline/storage/keys.py`                             | Create: the shared tenant-prefixed key-builder every writer uses                                                                                                                                                                       |
+| `services/api/app/services/ingest.py`                                            | Create: runs before the Workflow starts (streamed SHA-256, encrypted-PDF rejection, `artifact_index` lookup, quota check after the lookup); on a hit records `cache_hit = true` and emits `job.completed` without creating an instance |
+| `services/pipeline/tasks/split_task.py`, `services/pipeline/tasks/merge_task.py` | Create: `pipeline` Container entrypoints                                                                                                                                                                                               |
+| `services/pipeline/tasks/ocr_task.py`, `services/pipeline/Dockerfile.ocr`        | Create: OCRmyPDF and Tesseract per page, writing `page_tasks.ocr_confidence`; replaces `services/functions/ocr` and Textract; rename the `PageText.source` value `textract` to `ocr` in `mpa_pipeline.models`                          |
+| `services/functions/router/main.py`                                              | Delete; the API creates the Workflow instance with `profile` and `tenant_id`                                                                                                                                                           |
+| `infra/alchemy/src/config.ts`                                                    | Add `pageConcurrencyByTier` (keyed `free`, `team`, `campus`, `system`): defaults until `plan_limits` exists                                                                                                                            |
+| `tests/test_pipeline_integration.py`                                             | Extend with a local run of the Workflow under `alchemy dev` using the fake engine                                                                                                                                                      |
 
 ### Acceptance criteria
 
-1. A 40-page fixture completes with 40 `page_tasks` rows in `succeeded`; killing one page task mid-run yields a `partial` document listing that page.
-2. Two submissions of the same bytes with the same recipe produce one `artifact_index` row; the second job reports `cache_hit = true` and starts no execution.
-3. Execution history shows the Map's `MaxConcurrencyPath` resolving to the tenant tier's value.
+1. A 40-page fixture completes with 40 `page_tasks` rows in `succeeded`; making one page's container fail on every attempt yields a `partial` document listing that page.
+2. Two submissions of the same bytes with the same recipe produce one `artifact_index` row; the second job reports `cache_hit = true` and creates no Workflow instance.
+3. The number of page steps in flight never exceeds the tenant tier's `page_concurrency`.
+4. No step result exceeds 1 MiB: steps pass R2 keys and small JSON only.
 
 ### Implementation
 
-5A. Split (Lambda, pikepdf): writes `{tenant_id}/pages/{job_id}/{n:05d}.pdf` in the `pdf_temp` bucket, returns `{ "pages": n }` and a manifest object in S3 that the Distributed Map reads (`ItemReader` over S3 JSON).
-5B. Map item: `Choice` on `has_text_layer` → OCR task; then `ecs:runTask.sync` for tag; then Lambda `describe_figures`; `Catch` writes `page_tasks.status = failed` and continues (`ResultPath` isolates errors).
-5C. After the Map, `Choice`: if any page failed → `status = partial` but proceed to merge with the successful pages so the customer still gets output and evidence marks the gaps.
+5A. Split (`pipeline` Container, pikepdf): writes `{tenant_id}/pages/{job_id}/{n:05d}.pdf` in the `pages` bucket and returns `{ "pages": n, "has_text_layer": [...] }` to the Workflow.
+5B. Per page, as one batch member: OCR step when the page has no text layer; then the tag step (`engine-pdfix`); then the describe step (`pipeline` Container, Spec 6). A page whose step exhausts its retries is caught in the Workflow code, which writes `page_tasks.status = failed` and lets the batch continue. For documents beyond about 8,000 pages (the 25,000-step limit), the Workflow processes page ranges instead of single pages.
+5C. After the fan-out: if any page failed → `status = partial` but proceed to merge with the successful pages so the customer still gets output and evidence marks the gaps.
 
 ---
 
@@ -276,21 +279,21 @@ Nothing validates the produced file; nothing durable records the result. Target:
 
 ### Problem
 
-`services/functions/alt_text/main.py` is a mock; `services/worker/src/pdf_worker/aws/bedrock.py` has a real client but no confidence or structured output; no review model. Target: one Bedrock service used by the Map's describe step and the post-merge QA step, writing `qa/elements.jsonl` and `review_items`.
+`services/functions/alt_text/main.py` is a mock; `services/worker/src/pdf_worker/aws/bedrock.py` has a real client but no confidence or structured output; no review model. Target: one Bedrock service used by the per-page describe step and the post-merge QA step, writing `qa/elements.jsonl` and `review_items`.
 
 ### Files to touch
 
-| File                                                                                 | Action                                                                                                                                                                                                                                                                                        |
-| ------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services/pipeline/llm/bedrock_client.py`                                            | Create: wrapper over the Anthropic SDK's `AnthropicBedrock` client (bedrock-runtime) reading `BEDROCK_MODEL_*` and `BEDROCK_REGION`; asserts a US inference-profile id; structured outputs through `output_config.format`; per-role effort; retries; token metering including thinking tokens |
-| `services/pipeline/prompts/alt_text.v1.md`, `services/pipeline/prompts/qa.v1.md`     | Create: versioned prompts                                                                                                                                                                                                                                                                     |
-| `services/functions/alt_text/main.py`                                                | Rewrite: per-page figure crops (PyMuPDF) → descriptions with `confidence`, `decorative`, `long_description`                                                                                                                                                                                   |
-| `services/functions/qa/main.py`, `Dockerfile`, `requirements.txt`                    | Create: semantic QA sampler and scorer                                                                                                                                                                                                                                                        |
-| `services/api/app/routes/review.py`                                                  | Create: `GET /v1/review/items`, `POST /v1/review/items/{id}`                                                                                                                                                                                                                                  |
-| `services/api/app/main.py`                                                           | Mount `review.router` under `/v1`                                                                                                                                                                                                                                                             |
-| `dashboard/src/app/(dashboard)/review/page.tsx`, `dashboard/src/components/review/*` | Create: workbench (queue, viewer, approve/edit/reject, keyboard shortcuts)                                                                                                                                                                                                                    |
-| `dashboard/src/app/(dashboard)/alt-text/page.tsx`                                    | Redirect to `/review?kind=alt_text`                                                                                                                                                                                                                                                           |
-| `infra/alchemy/src/platform/processing-lambdas.ts`                                   | Bedrock IAM: allow `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the US inference-profile ARNs for the configured models and on the foundation-model ARNs in every region those profiles route to, scoped per function; Guardrails ARN variable                        |
+| File                                                                                 | Action                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/pipeline/llm/bedrock_client.py`                                            | Create: wrapper over the Anthropic SDK's `AnthropicBedrock` client (bedrock-runtime, credentials from IAM Roles Anywhere, optionally through AI Gateway with `cf-aig-collect-log-payload: false`) reading `BEDROCK_MODEL_*` and `BEDROCK_REGION`; asserts a US inference-profile id; structured outputs through `output_config.format`; per-role effort; retries; token metering including thinking tokens |
+| `services/pipeline/prompts/alt_text.v1.md`, `services/pipeline/prompts/qa.v1.md`     | Create: versioned prompts                                                                                                                                                                                                                                                                                                                                                                                  |
+| `services/pipeline/tasks/describe_task.py` (replaces `services/functions/alt_text/`) | Create: per-page figure crops (PyMuPDF) → descriptions with `confidence`, `decorative`, `long_description`                                                                                                                                                                                                                                                                                                 |
+| `services/pipeline/tasks/qa_task.py`                                                 | Create: semantic QA sampler and scorer, a `pipeline` Container entrypoint                                                                                                                                                                                                                                                                                                                                  |
+| `services/api/app/routes/review.py`                                                  | Create: `GET /v1/review/items`, `POST /v1/review/items/{id}`                                                                                                                                                                                                                                                                                                                                               |
+| `services/api/app/main.py`                                                           | Mount `review.router` under `/v1`                                                                                                                                                                                                                                                                                                                                                                          |
+| `dashboard/src/app/(dashboard)/review/page.tsx`, `dashboard/src/components/review/*` | Create: workbench (queue, viewer, approve/edit/reject, keyboard shortcuts)                                                                                                                                                                                                                                                                                                                                 |
+| `dashboard/src/app/(dashboard)/alt-text/page.tsx`                                    | Redirect to `/review?kind=alt_text`                                                                                                                                                                                                                                                                                                                                                                        |
+| `infra/alchemy/src/platform/roles-anywhere.ts`                                       | Bedrock IAM on the `pipeline` role: allow `bedrock:InvokeModel` and `bedrock:InvokeModelWithResponseStream` on the US inference-profile ARNs for the configured models and on the foundation-model ARNs in every region those profiles route to; Guardrails ARN variable                                                                                                                                   |
 
 ### Acceptance criteria
 
@@ -309,7 +312,7 @@ Nothing validates the produced file; nothing durable records the result. Target:
 
 ### Problem
 
-No on-demand entry point. Target: `GET /v1/links/{tenant}/{hash}` plus the CloudFront behavior for custom link domains.
+No on-demand entry point. Target: `GET /v1/links/{tenant}/{hash}`, served by the edge Worker on the `a11y.` custom domain and backed by the API.
 
 ### Files to touch
 
@@ -319,12 +322,12 @@ No on-demand entry point. Target: `GET /v1/links/{tenant}/{hash}` plus the Cloud
 | `services/api/app/main.py`                   | Mount under `/v1`; exclude from the API-key middleware `excluded_paths` (public, rate limited)                       |
 | `services/api/app/services/link_resolver.py` | Create: hash → source URL (from inventory), freshness check (ETag/Last-Modified), `artifact_index` lookup, job start |
 | `services/api/app/templates/preparing.html`  | Create: accessible "preparing" page (no auto-refresh faster than 10 s; `aria-live` status)                           |
-| `infra/alchemy/src/platform/api-gateway.ts`  | Add a throttled route for `/v1/links/*`                                                                              |
-| `infra/alchemy/src/platform/domains.ts`      | Add `a11y.` subdomain alias to the API domain (or a dedicated CloudFront distribution in a later slice)              |
+| `workers/edge/src/links.ts`                  | Create: the edge Worker route for `/v1/links/*` with a rate limit binding                                            |
+| `infra/alchemy/src/platform/domains.ts`      | Add the `a11y.` custom domain to the edge Worker                                                                     |
 
 ### Acceptance criteria
 
-1. First request for an inventoried PDF returns 202 with the preparing page; after completion, requests return 302 to a signed URL valid 15 minutes; p50 under 300 ms on cache hit.
+1. First request for an inventoried PDF returns 202 with the preparing page; after completion, requests stream the artifact from R2 through the edge Worker (SSE-C key unwrapped for the request only); p50 under 300 ms on cache hit.
 2. Changing the source bytes triggers a new job on the next request while the old artifacts stay served until the new evidence exists.
 
 ---
@@ -337,13 +340,13 @@ No on-demand entry point. Target: `GET /v1/links/{tenant}/{hash}` plus the Cloud
 
 ### Files to touch
 
-| File                                                     | Action                                                                  |
-| -------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `services/pipeline/exports/html_builder.py`              | Move from `services/worker/src/semantic_html_builder.py` (keep tests)   |
-| `services/pipeline/exports/templates/accessible_html.py` | Move from `services/worker/src/pdf_worker/templates/accessible_html.py` |
-| `services/functions/exports/main.py`                     | Rewrite: builds HTML, Markdown, CSV zip; calls validation               |
-| `services/pipeline/Dockerfile.validator-html`            | Create: Node + axe-core (Playwright) + `vnu.jar`                        |
-| `services/pipeline/tasks/validate_html_task.py`          | Create                                                                  |
+| File                                                     | Action                                                                                            |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `services/pipeline/exports/html_builder.py`              | Move from `services/worker/src/semantic_html_builder.py` (keep tests)                             |
+| `services/pipeline/exports/templates/accessible_html.py` | Move from `services/worker/src/pdf_worker/templates/accessible_html.py`                           |
+| `services/pipeline/tasks/exports_task.py`                | Create (replaces `services/functions/exports/`): builds HTML, Markdown, CSV zip; calls validation |
+| `services/pipeline/Dockerfile.validator-html`            | Create: Node + axe-core (Playwright) + `vnu.jar`                                                  |
+| `services/pipeline/tasks/validate_html_task.py`          | Create                                                                                            |
 
 ### Acceptance criteria
 
@@ -356,27 +359,28 @@ No on-demand entry point. Target: `GET /v1/links/{tenant}/{hash}` plus the Cloud
 
 ### Problem
 
-Two pipelines. Target: one.
+Two pipelines. Target: one, the `remediate` Workflow.
 
 ### Files to touch
 
-| File                                                                                                                                             | Action                                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `services/worker/worker.py`, `services/worker/celeryconfig.py`, `services/api/app/celery_app.py`                                                 | Delete                                                                                                             |
-| `services/worker/src/pdf_worker/**`                                                                                                              | Move reusable modules (`aws/*`, `utils/pdf.py`, `quota/*`, `timeout/*`) into `services/pipeline/`; delete the rest |
-| `docker-compose.yml`                                                                                                                             | Remove `worker` and Redis-as-broker; keep Redis only if the API still uses it for rate limiting                    |
-| `infra/step-functions/pdf-processing-workflow.json`, `infra/alchemy/src/platform/step-functions.ts` (v1 resource)                                | Delete v1                                                                                                          |
-| `infra/alchemy/src/platform/monitoring.ts`                                                                                                       | Point alarms at v2 and the ECS tasks; remove the `/aws/ecs/*-worker` log group                                     |
-| `infra/alchemy/src/platform/ecr.ts`, `Makefile`, `.github/workflows/ci.yml`, `release.yml`, `required-checks.yml`, `build-and-deploy-lambda.yml` | Remove the worker image repository, build targets, test jobs and required-check entries                            |
-| `services/timeout-monitor/`                                                                                                                      | Delete; Step Functions state and execution timeouts replace the heartbeat monitor                                  |
-| `services/worker/src/embeddings_service.py`, `chunking_service.py`                                                                               | Either give the corpus task and Titan embeddings a fourth model role (ADR-0011) or delete them; record which       |
-| `services/functions/structure/`                                                                                                                  | Fold into the per-page describe step or delete with v1                                                             |
-| `PDF_PROCESSING_PIPELINE.md`                                                                                                                     | Replace with a pointer to the PRD and this spec                                                                    |
+| File                                                                                                        | Action                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/worker/worker.py`, `services/worker/celeryconfig.py`, `services/api/app/celery_app.py`            | Delete                                                                                                                                                     |
+| `services/worker/src/pdf_worker/**`                                                                         | Move reusable modules (`utils/pdf.py`, `quota/*`) into `services/pipeline/`; delete the rest, including the `aws/*` S3, SQS, DynamoDB and Textract clients |
+| `docker-compose.yml`                                                                                        | Remove `worker` and Redis-as-broker; keep Redis only if the API still uses it for rate limiting                                                            |
+| `infra/step-functions/`, `services/functions/` (every Lambda the Workflow's Containers replaced)            | Delete                                                                                                                                                     |
+| `infra/alchemy/src/platform/monitoring.ts`                                                                  | Alerts on Workflow failures, Container errors and queue backlog (Cloudflare notifications)                                                                 |
+| `Makefile`, `.github/workflows/ci.yml`, `release.yml`, `required-checks.yml`, `build-and-deploy-lambda.yml` | Remove the worker image, build targets, test jobs and required-check entries                                                                               |
+| `services/timeout-monitor/`                                                                                 | Delete; Workflow step timeouts and retries replace the heartbeat monitor                                                                                   |
+| `services/worker/src/embeddings_service.py`, `chunking_service.py`                                          | Either give the corpus task and Titan embeddings a fourth model role (ADR-0011) or delete them; record which                                               |
+| `services/functions/structure/`                                                                             | Fold into the per-page describe step or delete with v1                                                                                                     |
+| `PDF_PROCESSING_PIPELINE.md`                                                                                | Replace with a pointer to the PRD and this spec                                                                                                            |
 
 ### Acceptance criteria
 
 1. `grep -rn celery services/ | wc -l` is 0; `make up` starts without a worker container.
-2. All entry points (dashboard upload, `/v1/jobs`, connectors, Accessible Link, scheduler) start `pdf_remediation_v2`.
+2. All entry points (dashboard upload, `/v1/jobs`, connectors, Accessible Link, scheduler) start the `remediate` Workflow.
+3. `grep -rn boto3 services/` finds only the evidence, KMS and Bedrock clients in `services/pipeline`.
 
 ---
 
@@ -387,9 +391,9 @@ Two pipelines. Target: one.
 3. Spec 4 before Spec 3 in calendar time if the PDFix license is not yet signed: validation and evidence work with the fake engine and are the moat.
 4. Spec 3 — the real engine; can land whole-document first, then per page.
 5. Spec 5 — page parallelism and cache; depends on Specs 2 to 4.
-6. Spec 6 — alt text, QA and the workbench; depends on Spec 5's Map for per-page describe and on Spec 4 for evidence updates.
+6. Spec 6 — alt text, QA and the workbench; depends on Spec 5's fan-out for per-page describe and on Spec 4 for evidence updates.
 7. Spec 8 — HTML profile; independent of 6, depends on 5's Exports step.
 8. Spec 7 — Accessible Link; depends on 5's cache and on the Inventory spec for hash → URL mapping.
-9. Spec 9 last — only after every entry point uses v2.
+9. Spec 9 last — only after every entry point uses the Workflow.
 
-Net effect: one Step Functions pipeline that produces validated, evidenced outputs from a licensed engine, with page-level resilience, content-hash caching, an on-demand link, and a review workbench.
+Net effect: one Cloudflare Workflow pipeline that produces validated, evidenced outputs from a licensed engine, with page-level resilience, content-hash caching, an on-demand link, and a review workbench.

@@ -1,10 +1,10 @@
 # ADR-0004: The signed, immutable evidence pack is the unit of delivery
 
 - **Status:** Accepted
-- **Date:** 2026-09-28 (accepted 2026-10-10 with Object Lock mode per environment and a 3-year default retention)
+- **Date:** 2026-09-28 (accepted 2026-10-10 with Object Lock mode per environment and a 3-year default retention; amended 2026-12-06: evidence stays in S3 and KMS while the pipeline runs on Cloudflare)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** Outputs, storage, compliance posture
-- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/ENTERPRISE-READINESS-PRD.md`, ADR-0001, ADR-0003
+- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/ENTERPRISE-READINESS-PRD.md`, ADR-0001, ADR-0003, ADR-0013
 
 ## Context
 
@@ -14,7 +14,7 @@ Constraints: storage cost; retention obligations vary (1 to 7 years); packs must
 
 ## Decision
 
-We will produce, for every completed job, an evidence pack: `evidence.json` (versioned schema), the raw validator reports (veraPDF, axe, HTML validator), per-element semantic QA scores, the stage timeline, tool and model versions, and reviewer sign-off where applicable, plus a manifest signed with an asymmetric KMS key. Packs are written to an S3 bucket with Object Lock for the tenant's retention period and are exportable as JSON and as a tagged PDF. Prod uses compliance mode; dev and staging use governance mode so test packs can be removed. Retention defaults to 3 years and is extended per tenant by contract: compliance-mode retention can be extended but never shortened, so a short default is the reversible choice. A document's status (`remediated`, `verified`) is derived from its pack, never set by hand.
+We will produce, for every completed job, an evidence pack: `evidence.json` (versioned schema), the raw validator reports (veraPDF, axe, HTML validator), per-element semantic QA scores, the stage timeline, tool and model versions, and reviewer sign-off where applicable, plus a manifest signed with an asymmetric KMS key. Packs are written to an S3 bucket with Object Lock for the tenant's retention period and are exportable as JSON and as a tagged PDF. Prod uses compliance mode; dev and staging use governance mode so test packs can be removed. Retention defaults to 3 years and is extended per tenant by contract: compliance-mode retention can be extended but never shortened, so a short default is the reversible choice. A document's status (`remediated`, `verified`) is derived from its pack, never set by hand. The pipeline runs on Cloudflare (ADR-0013), but the evidence bucket and the signing key stay in AWS, because R2 bucket locks can be removed by an account administrator and Cloudflare has no hardware-backed signing keys. The evidence step writes to S3 and calls KMS with short-lived credentials from IAM Roles Anywhere; customers download packs through the API with short-lived presigned URLs.
 
 ## Alternatives Considered
 
@@ -39,3 +39,7 @@ We will produce, for every completed job, an evidence pack: `evidence.json` (ver
 
 - Publish the schema and a verification script so customers can validate packs offline.
 - Default retention is 3 years, extendable per tenant (decided 2026-10-10). Confirm with legal counsel before the first customer pack is written.
+
+## Amendments
+
+- 2026-12-06 (ADR-0013): The Decision now says why evidence stays on AWS while everything around it moves to Cloudflare: Object Lock compliance mode and KMS have no Cloudflare equivalent. The evidence step reaches AWS through IAM Roles Anywhere. Mode, retention and signature design are unchanged.

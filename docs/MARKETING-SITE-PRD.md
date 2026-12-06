@@ -4,7 +4,7 @@
 
 **Status:** Draft v1.0 (2026-09-28)
 **Parent:** `docs/PLATFORM-PRD.md` (stage Acquire); `docs/business/BUSINESS-PLAN.md` §7 (go-to-market)
-**Implements ADRs:** ADR-0009 (static Next.js export on S3 + CloudFront), ADR-0010 (multi-account environments)
+**Implements ADRs:** ADR-0009 (static Next.js export on Cloudflare Workers static assets), ADR-0010 (multi-account environments), ADR-0013 (hybrid Cloudflare and AWS hosting)
 
 ---
 
@@ -23,7 +23,7 @@ The motivating gaps:
 
 ### Locked Scope Decisions
 
-1. **Static export of a Next.js app (`output: 'export'`) deployed to S3 behind CloudFront**, in its own bucket and distribution, in the same infrastructure stack as the platform (the `StaticSite` construct, `infra/alchemy/src/constructs/static-site.ts`; ADR-0012). No server runtime for the site itself. (ADR-0009)
+1. **Static export of a Next.js app (`output: 'export'`) served by a Cloudflare Worker with static assets**, declared in the same Alchemy stack as the platform (`infra/alchemy/src/platform/marketing.ts`; ADR-0012, ADR-0013). No server runtime for the site itself. The S3 and CloudFront `StaticSite` construct that serves the dev preview today is retired when the Worker serves dev. (ADR-0009)
 2. **Separate app `apps/marketing` in the pnpm workspace**, not a rewrite of `web/`. `web/` is retired once the marketing site and the dashboard cover its functions.
 3. **Forms post to the platform API** (`POST /v1/public/site-report`, `POST /v1/public/leads`, `POST /v1/public/pdf-check`), not to a third-party form service; the API forwards leads to the CRM.
 4. **Content lives in the repo as MDX** for v1; a headless CMS is an open question, not a requirement.
@@ -44,14 +44,14 @@ The motivating gaps:
 
 ## SUCCESS CRITERIA
 
-1. `https://makepdfaccessible.com` and `https://www.makepdfaccessible.com` (301 to the apex) serve the site from CloudFront with an ACM certificate, HTTP/2 and HTTP/3, Brotli or gzip, security headers (HSTS with preload, CSP, X-Content-Type-Options, Referrer-Policy, Permissions-Policy) and a WAF; the S3 bucket is private with Origin Access Control.
+1. `https://makepdfaccessible.com` and `https://www.makepdfaccessible.com` (301 to the apex) serve the site from Cloudflare with an edge certificate, HTTP/2 and HTTP/3, Brotli or gzip, security headers (HSTS with preload, CSP, X-Content-Type-Options, Referrer-Policy, Permissions-Policy) from a `_headers` file, and the Cloudflare WAF managed rules.
 2. Every page scores ≥ 95 on Lighthouse Performance, Accessibility, Best Practices and SEO on mobile, and Core Web Vitals in the field meet LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1.
 3. Every page passes axe-core with zero violations in CI, is fully keyboard operable with visible focus, respects `prefers-reduced-motion` and `prefers-color-scheme`, has a skip link, landmarks, one `h1`, descriptive titles, and 4.5:1 text contrast; a manual audit against WCAG 2.2 AA is recorded and the ACR is published at `/accessibility`.
 4. The free website report form (domain + email + consent) submits to the API, shows an accessible confirmation, and the visitor receives the report email within 2 hours; the lead appears in the CRM with source `site-report`.
-5. The free PDF check (one PDF up to 25 MB, 5 per day per IP) uploads directly to S3 through a presigned URL from the API, returns within 60 seconds a summary (tagged, text layer, title, language, page count, form, PDF/UA claim, estimated cost by path) and offers the report by email; it never claims the file is or is not compliant.
+5. The free PDF check (one PDF up to 25 MB, 5 per day per IP) uploads directly to R2 through a presigned URL from the API, returns within 60 seconds a summary (tagged, text layer, title, language, page count, form, PDF/UA claim, estimated cost by path) and offers the report by email; it never claims the file is or is not compliant.
 6. The pricing page shows Free, Team ($6,000/year), Campus ($30,000/year), System (from $100,000/year), the Verified add-on ($2.50 to $8 per page), and the Inventory & Triage engagement ($2,500 per domain), with a page calculator and an FAQ, matching `docs/business/BUSINESS-PLAN.md` §5.
 7. The trust center (`/trust`) links the accessibility statement and ACR, security overview, subprocessors, privacy policy, terms, SLA, and a status page link; the SOC 2 and HECVAT status is stated honestly (in progress with a date until complete).
-8. The site builds and deploys from GitHub Actions on merge to `main` through the OIDC role, syncs to S3 with correct cache headers (immutable for hashed assets, short for HTML), invalidates CloudFront, and posts the deployed URL; a preview build runs on pull requests.
+8. The site builds and deploys from GitHub Actions on merge to `main` with the environment's scoped Cloudflare API token, serves hashed assets as immutable and HTML with short caching, and posts the deployed URL; each pull request gets a preview version URL.
 9. Structured data (Organization, Product, FAQPage, Article) validates; `sitemap.xml`, `robots.txt`, canonical URLs, Open Graph and Twitter cards exist; the "Title II countdown" and state guides are indexable.
 10. A banned-phrase check in CI fails the build if copy contains "automatic compliance", "guaranteed compliant", "100% compliant", "ADA compliant PDF" (as a product claim) or "overlay".
 11. The `/bot` page documents the crawler's user agent and how to allow or block it.
@@ -108,7 +108,7 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 ## FEATURE 3 — FREE PDF CHECK
 
 - Drag-and-drop or file input (keyboard accessible), 25 MB cap, PDF only.
-- Flow: `POST /v1/public/pdf-check/presign` → PUT to S3 → `POST /v1/public/pdf-check` → poll `GET /v1/public/pdf-check/{id}` → results table; optional email capture for the PDF report.
+- Flow: `POST /v1/public/pdf-check/presign` → PUT to R2 → `POST /v1/public/pdf-check` → poll `GET /v1/public/pdf-check/{id}` → results table; optional email capture for the PDF report.
 - Results copy explains what each check means and what it does not prove.
 
 ## FEATURE 4 — PRICING PAGE
@@ -127,27 +127,27 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 
 ## TECHNICAL DESIGN
 
-- **App:** `apps/marketing` (Next.js 16, React 19, TypeScript, Tailwind CSS 4, `output: 'export'`, `trailingSlash: true` so S3 keys map to `index.html`, `images.unoptimized: true`). MDX via `@next/mdx` in a later slice; v1 pages are TSX with content constants.
+- **App:** `apps/marketing` (Next.js 16, React 19, TypeScript, Tailwind CSS 4, `output: 'export'`, `trailingSlash: true` so paths map to `index.html`, `images.unoptimized: true`). MDX via `@next/mdx` in a later slice; v1 pages are TSX with content constants.
 - **Design system:** tokens in `apps/marketing/src/styles/tokens.css` (color, type scale, spacing, motion), dark mode via `prefers-color-scheme`, focus ring token, minimum 44×44 px targets, system font stack (no third-party font requests) with an optional self-hosted variable font.
-- **Infrastructure:** the `StaticSite` construct (`infra/alchemy/src/constructs/static-site.ts`) creates the private S3 bucket (SSE-S3, versioning, OAC-only bucket policy), CloudFront distribution (HTTP/3, TLS 1.2_2021, compression, response headers policy with CSP/HSTS, CloudFront Function that rewrites `/path` → `/path/index.html` and redirects `www` → apex, WAF association, standard logging to the existing logs bucket), and outputs bucket name and distribution id. The platform stack (`infra/alchemy/stacks/platform.ts`) instantiates it with the environment's ACM certificate.
-- **DNS:** DNSimple (existing runbook): ALIAS apex → distribution, CNAME `www` → distribution.
-- **CI/CD:** `.github/workflows/marketing-site.yml`: lint, typecheck, build, axe over every exported page (Playwright + `@axe-core/playwright` against a local static server), banned-phrase check, Lighthouse CI budgets; on `main`, assume `AWS_WEB_DEPLOY_ROLE_ARN` via OIDC, `aws s3 sync` with cache headers, CloudFront invalidation of `/*`, deployment summary.
-- **Environments:** dev and staging run in the dev account (ADR-0010; dev is previewed today on its CloudFront address through the `infra/alchemy/stacks/marketing-preview.ts` stack) and production in the prod account; `staging.makepdfaccessible.com` once its DNS exists; preview builds as artifacts on pull requests.
-- **Analytics:** CloudFront standard logs to the logs bucket plus a cookieless analytics script (self-hosted or a privacy-focused vendor) loaded only after consent-free evaluation; no PII in analytics.
+- **Infrastructure:** `infra/alchemy/src/platform/marketing.ts` declares the Worker with static assets (directory-index handling, 404 page), its custom domains, a redirect rule for `www` → apex, and the WAF managed rules; security headers come from `apps/marketing/public/_headers` (`docs/AWS-DEPLOYMENT-SPECS.md` Spec 11). Until then, the `StaticSite` construct (S3, CloudFront, a CloudFront Function and response headers policy) serves the dev preview.
+- **DNS:** the `makepdfaccessible.com` zone moves from DNSimple to Cloudflare (ADR-0013); the apex and `www` are Worker custom domains, and `dev.` and `staging.` are records in the same zone.
+- **CI/CD:** `.github/workflows/marketing-site.yml`: lint, typecheck, build, axe over every exported page (Playwright + `@axe-core/playwright` against a local static server), banned-phrase check, Lighthouse CI budgets; on `main`, deploy the Worker with `CLOUDFLARE_API_TOKEN` from the `<env>-web` environment, then post a deployment summary; on pull requests, upload a preview version.
+- **Environments:** dev and staging run in the nonprod Cloudflare account and production in the prod account (ADR-0010, ADR-0013; dev is previewed today on its CloudFront address through the `infra/alchemy/stacks/marketing-preview.ts` stack until the Worker replaces it); `staging.makepdfaccessible.com` once its DNS exists; preview builds as artifacts on pull requests.
+- **Analytics:** Cloudflare Web Analytics (cookieless) or a privacy-focused vendor (self-hosted or a privacy-focused vendor) loaded only after consent-free evaluation; no PII in analytics.
 - **Forms security:** rate limits in the API, honeypot, CAPTCHA with accessible alternative, CSP `connect-src` limited to the API host.
 
 ## ENVIRONMENT VARIABLES
 
-| Var                                                  | Purpose                              | Example (placeholder)                               |
-| ---------------------------------------------------- | ------------------------------------ | --------------------------------------------------- |
-| `NEXT_PUBLIC_API_BASE_URL`                           | Platform API for forms and PDF check | `https://api.makepdfaccessible.com`                 |
-| `NEXT_PUBLIC_APP_URL`                                | Dashboard link                       | `https://dashboard.makepdfaccessible.com`           |
-| `NEXT_PUBLIC_SITE_URL`                               | Canonical base for sitemap and OG    | `https://makepdfaccessible.com`                     |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                     | CAPTCHA site key (public)            | `0x...`                                             |
-| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`                     | Cookieless analytics collector       | `https://...`                                       |
-| `MARKETING_S3_BUCKET` (CI variable)                  | Deploy target                        | Platform stack output `marketingSiteBucket`         |
-| `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` (CI variable) | Invalidation target                  | Platform stack output `marketingSiteDistributionId` |
-| `AWS_WEB_DEPLOY_ROLE_ARN` (CI secret)                | OIDC role (exists)                   | `arn:aws:iam::...:role/...-github-web-deploy-role`  |
+| Var                                                                                      | Purpose                                                  | Example (placeholder)                     |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------- |
+| `NEXT_PUBLIC_API_BASE_URL`                                                               | Platform API for forms and PDF check                     | `https://api.makepdfaccessible.com`       |
+| `NEXT_PUBLIC_APP_URL`                                                                    | Dashboard link                                           | `https://dashboard.makepdfaccessible.com` |
+| `NEXT_PUBLIC_SITE_URL`                                                                   | Canonical base for sitemap and OG                        | `https://makepdfaccessible.com`           |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                                                         | CAPTCHA site key (public)                                | `0x...`                                   |
+| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`                                                         | Cookieless analytics collector                           | `https://...`                             |
+| `CLOUDFLARE_API_TOKEN` (CI secret)                                                       | Deploy token scoped to the site's Worker                 | set per `<env>-web` environment           |
+| `CLOUDFLARE_ACCOUNT_ID` (CI variable)                                                    | Target account                                           | the `nonprod` or `prod` account id        |
+| `MARKETING_S3_BUCKET`, `MARKETING_CLOUDFRONT_DISTRIBUTION_ID`, `AWS_WEB_DEPLOY_ROLE_ARN` | The CloudFront dev preview, until the Worker replaces it | platform and preview stack outputs        |
 
 ## TESTING STRATEGY
 
@@ -172,7 +172,7 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 1. **CRM.** HubSpot (free tier is enough to start) vs Pipedrive; decide before M2.
 2. **CAPTCHA vendor.** Cloudflare Turnstile has an accessible mode; confirm it works with screen readers in our tests, otherwise fall back to email verification only.
 3. **Headless CMS for resources** once non-engineers write content; candidates: Keystatic (git-based), Contentful. Decide at M3.
-4. **Staging domain** in the dev account (where staging runs): `staging.makepdfaccessible.com` needs an ACM certificate there and DNSimple validation records.
+4. **Staging domain:** `staging.makepdfaccessible.com` becomes a Worker custom domain in the nonprod Cloudflare account once the zone is on Cloudflare (ADR-0013); no ACM certificate is needed.
 
 ## RISKS
 
@@ -186,5 +186,5 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 - `docs/business/BUSINESS-PLAN.md` — pricing and go-to-market the site expresses
 - `docs/INVENTORY-TRIAGE-PRD.md` — free website report backend
 - `docs/adr/0009-marketing-site-static-export-on-s3-cloudfront.md`
-- `docs/AWS-DEPLOYMENT-SPECS.md` — infrastructure and workflow specs (Specs 3 to 5)
+- `docs/AWS-DEPLOYMENT-SPECS.md` — infrastructure and workflow specs (Specs 3 to 5, and Spec 11 for the move to a Worker)
 - `infra/alchemy/README.md` (DNS) — DNS runbook
