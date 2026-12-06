@@ -2,6 +2,7 @@
 Client Integration API - For WordPress plugins and other client-side integrations
 """
 
+import hashlib
 import uuid
 from datetime import datetime
 from typing import Any, Optional
@@ -119,7 +120,7 @@ async def upload_from_client(
         )
 
         # Create document record with client metadata
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         doc_repo = get_document_repository()
 
@@ -128,6 +129,8 @@ async def upload_from_client(
             "ownerId": current_user.sub,
             "status": "pending",
             "filename": request.filename,
+            "fileSize": len(pdf_content),
+            "sha256": hashlib.sha256(pdf_content).hexdigest(),
             "createdAt": datetime.utcnow(),
             "updatedAt": datetime.utcnow(),
             "metadata": {
@@ -142,12 +145,17 @@ async def upload_from_client(
             },
         }
 
-        doc_repo.create_document(document_data)
+        created = doc_repo.create_document(document_data)
 
         # Trigger processing pipeline
         from services.worker.worker import process_pdf
 
-        process_pdf.delay(doc_id=accesspdf_id, s3_key=s3_key, user_id=current_user.sub)
+        process_pdf.delay(
+            doc_id=accesspdf_id,
+            s3_key=s3_key,
+            user_id=current_user.sub,
+            tenant_id=created["tenantId"],
+        )
 
         # Prepare response with discovery endpoints
         discovery_endpoints = {
@@ -184,7 +192,7 @@ async def get_client_document_status(
     Allows client sites to check processing progress and retrieve results.
     """
     try:
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         doc_repo = get_document_repository()
 
@@ -248,7 +256,7 @@ async def send_client_webhook(accesspdf_id: str, webhook_data: dict[str, Any]):
     client sites when their PDFs are ready.
     """
     try:
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         doc_repo = get_document_repository()
 

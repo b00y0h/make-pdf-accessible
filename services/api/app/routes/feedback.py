@@ -72,7 +72,7 @@ async def submit_document_feedback(
     """
     try:
         # Validate document access
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         doc_repo = get_document_repository()
 
@@ -106,11 +106,9 @@ async def submit_document_feedback(
         }
 
         # Store in feedback collection for ML training
-        from services.shared.mongo.connection import get_database
+        from services.shared.repositories.records import RecordStore
 
-        db = get_database()
-        feedback_collection = db["ai_feedback"]
-        result = feedback_collection.insert_one(feedback_data)
+        feedback_id = RecordStore("ai_feedback").insert(feedback_data)
 
         # Analyze feedback patterns for immediate improvements
         improvement_suggestions = await _analyze_feedback_patterns(
@@ -122,7 +120,7 @@ async def submit_document_feedback(
 
         return {
             "success": True,
-            "feedback_id": str(result.inserted_id),
+            "feedback_id": feedback_id,
             "message": "Feedback submitted successfully for AI learning",
             "immediate_improvements": improvement_suggestions,
             "ai_learning_impact": {
@@ -154,80 +152,54 @@ async def get_ai_learning_metrics(current_user: UserInfo = Depends(get_current_u
     Requires authentication to view metrics.
     """
     try:
-        from services.shared.mongo.connection import get_database
+        from collections import defaultdict
 
-        db = get_database()
-        feedback_collection = db["ai_feedback"]
+        from services.shared.repositories.records import RecordStore
 
-        # Calculate improvement metrics
-        total_feedback = feedback_collection.count_documents({})
+        feedback_docs = RecordStore("ai_feedback").find(limit=10000)
+        total_feedback = len(feedback_docs)
 
-        # Analyze improvement areas
-        improvement_pipeline = [
-            {"$unwind": "$feedbackItems"},
-            {
-                "$group": {
-                    "_id": "$feedbackItems.item_type",
-                    "avg_confidence": {"$avg": "$feedbackItems.confidence_score"},
-                    "feedback_count": {"$sum": 1},
-                    "improvement_rate": {
-                        "$avg": {
-                            "$cond": [
-                                {"$in": ["$overallRating", ["excellent", "good"]]},
-                                1,
-                                0,
-                            ]
-                        }
-                    },
-                }
-            },
-        ]
+        # Improvement by feedback item type
+        by_type: dict = defaultdict(lambda: {"conf": [], "good": []})
+        for doc in feedback_docs:
+            good = doc.get("overallRating") in ("excellent", "good")
+            for item in doc.get("feedbackItems", []):
+                bucket = by_type[item.get("item_type")]
+                if item.get("confidence_score") is not None:
+                    bucket["conf"].append(item["confidence_score"])
+                bucket["good"].append(1 if good else 0)
 
         improvement_areas = {}
-        for result in feedback_collection.aggregate(improvement_pipeline):
-            improvement_areas[result["_id"]] = {
-                "average_confidence": result["avg_confidence"],
-                "feedback_count": result["feedback_count"],
-                "improvement_rate": result["improvement_rate"],
-                "trend": (
-                    "improving"
-                    if result["improvement_rate"] > 0.7
-                    else "needs_attention"
+        for item_type, bucket in by_type.items():
+            rate = sum(bucket["good"]) / len(bucket["good"]) if bucket["good"] else 0
+            improvement_areas[item_type] = {
+                "average_confidence": (
+                    sum(bucket["conf"]) / len(bucket["conf"])
+                    if bucket["conf"]
+                    else None
                 ),
+                "feedback_count": len(bucket["good"]),
+                "improvement_rate": rate,
+                "trend": "improving" if rate > 0.7 else "needs_attention",
             }
 
-        # Get satisfaction trends
-        satisfaction_pipeline = [
-            {
-                "$group": {
-                    "_id": {
-                        "$dateToString": {"format": "%Y-%m-%d", "date": "$submittedAt"}
-                    },
-                    "excellent": {
-                        "$sum": {
-                            "$cond": [{"$eq": ["$overallRating", "excellent"]}, 1, 0]
-                        }
-                    },
-                    "good": {
-                        "$sum": {"$cond": [{"$eq": ["$overallRating", "good"]}, 1, 0]}
-                    },
-                    "fair": {
-                        "$sum": {"$cond": [{"$eq": ["$overallRating", "fair"]}, 1, 0]}
-                    },
-                    "poor": {
-                        "$sum": {"$cond": [{"$eq": ["$overallRating", "poor"]}, 1, 0]}
-                    },
-                    "total": {"$sum": 1},
-                }
-            },
-            {"$sort": {"_id": 1}},
-        ]
+        # Satisfaction by day
+        by_day: dict = defaultdict(
+            lambda: {"excellent": 0, "good": 0, "fair": 0, "poor": 0, "total": 0}
+        )
+        for doc in feedback_docs:
+            day = str(doc.get("submittedAt", ""))[:10]
+            rating = doc.get("overallRating")
+            if rating in ("excellent", "good", "fair", "poor"):
+                by_day[day][rating] += 1
+            by_day[day]["total"] += 1
 
         satisfaction_trends = []
-        for result in feedback_collection.aggregate(satisfaction_pipeline):
+        for day in sorted(by_day):
+            result = by_day[day]
             satisfaction_trends.append(
                 {
-                    "date": result["_id"],
+                    "date": day,
                     "ratings": {
                         "excellent": result["excellent"],
                         "good": result["good"],
@@ -313,10 +285,9 @@ async def _update_confidence_calibration(
     """Update AI confidence calibration based on user feedback."""
 
     try:
-        from services.shared.mongo.connection import get_database
+        from services.shared.repositories.records import RecordStore
 
-        db = get_database()
-        calibration_collection = db["ai_calibration"]
+        calibration = RecordStore("ai_calibration")
 
         # Store calibration data for each feedback item
         for item in feedback_items:
@@ -334,7 +305,7 @@ async def _update_confidence_calibration(
                 "itemId": item.item_id,
             }
 
-            calibration_collection.insert_one(calibration_data)
+            calibration.insert(calibration_data)
 
         # Calculate updated confidence thresholds (simplified)
         # In production, would use more sophisticated ML algorithms
@@ -354,13 +325,10 @@ async def get_improvement_suggestions(
     Get AI improvement suggestions for a specific document.
     """
     try:
-        from services.shared.mongo.connection import get_database
+        from services.shared.repositories.records import RecordStore
 
-        db = get_database()
-
-        # Get feedback history for this document
-        feedback_collection = db["ai_feedback"]
-        feedback_history = list(feedback_collection.find({"docId": doc_id}))
+        # Feedback history for this document, oldest first
+        feedback_history = RecordStore("ai_feedback").find({"docId": doc_id})[::-1]
 
         suggestions = []
 

@@ -2,7 +2,9 @@ import logging
 import os
 import re
 import sys
+from contextlib import nullcontext
 from datetime import datetime
+from uuid import UUID
 
 from celery import Celery
 
@@ -40,14 +42,40 @@ def _render_first_page_preview(pdf_content: bytes, max_width: int = 800):
         return None
 
 
+def _tenant_scope(tenant_id: str | None, user_id: str | None = None):
+    """Run a task as the tenant that owns its document.
+
+    Every query goes through row-level security, so a task queued without a
+    tenant (from before the Postgres cutover) can't see its document.
+    """
+    if not tenant_id:
+        logger.warning("Task has no tenant_id; document queries will fail")
+        return nullcontext()
+    from services.shared.tenancy import use_tenant
+
+    try:
+        UUID(str(user_id))
+    except (TypeError, ValueError):
+        user_id = None  # dashboard subjects are not user UUIDs
+    return use_tenant(tenant_id, user_id)
+
+
 @app.task(bind=True, max_retries=3)
-def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
+def process_pdf(
+    self, doc_id: str, s3_key: str, user_id: str, tenant_id: str | None = None
+):
+    """Process PDF file for accessibility, as the document's tenant."""
+    with _tenant_scope(tenant_id, user_id):
+        return _process_pdf(self, doc_id, s3_key, user_id, tenant_id)
+
+
+def _process_pdf(self, doc_id: str, s3_key: str, user_id: str, tenant_id=None):
     """Process PDF file for accessibility"""
     try:
         logger.info(f"Starting processing for document {doc_id} (S3: {s3_key})")
 
         # Import here to avoid circular imports
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         doc_repo = get_document_repository()
 
@@ -641,6 +669,7 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
                 doc_id=doc_id,
                 document_structure_s3_key=f"structure/{doc_id}/document_structure.json",  # Mock path
                 alt_text_s3_key=None,  # Would come from alt-text service
+                tenant_id=tenant_id,
             )
         except Exception as e:
             logger.warning(f"Failed to trigger corpus preparation for {doc_id}: {e}")
@@ -657,7 +686,7 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
 
         # Update status to failed
         try:
-            from services.shared.mongo.documents import get_document_repository
+            from services.shared.repositories.documents import get_document_repository
 
             doc_repo = get_document_repository()
             doc_repo.update_document_status(
@@ -681,7 +710,25 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
 
 @app.task(bind=True, max_retries=2)
 def prepare_document_corpus(
-    self, doc_id: str, document_structure_s3_key: str, alt_text_s3_key: str = None
+    self,
+    doc_id: str,
+    document_structure_s3_key: str,
+    alt_text_s3_key: str = None,
+    tenant_id: str | None = None,
+):
+    """Prepare document for LLM consumption, as the document's tenant."""
+    with _tenant_scope(tenant_id):
+        return _prepare_document_corpus(
+            self, doc_id, document_structure_s3_key, alt_text_s3_key, tenant_id
+        )
+
+
+def _prepare_document_corpus(
+    self,
+    doc_id: str,
+    document_structure_s3_key: str,
+    alt_text_s3_key: str = None,
+    tenant_id: str | None = None,
 ):
     """Prepare document for LLM consumption with chunking and embeddings"""
     try:
@@ -691,7 +738,7 @@ def prepare_document_corpus(
         import json
 
         import boto3
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         # Import chunking and embeddings services
         from src.chunking_service import ChunkingService

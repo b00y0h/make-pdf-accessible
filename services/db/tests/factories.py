@@ -39,6 +39,8 @@ TENANT_TABLES = (
     "evidence_packs",
     "document_locations",
     "idempotency_keys",
+    "demo_sessions",
+    "api_records",
 )
 
 
@@ -141,5 +143,17 @@ def build_tenant(engine: Engine, label: str) -> TenantGraph:
             "INSERT INTO idempotency_keys (tenant_id, key, scope, request_sha256)"
             " VALUES (:t, 'client-key-1', 'POST /v1/jobs', :h)",
             h=sha(f"request-{label}"),
+        )
+        run(
+            conn,
+            "INSERT INTO demo_sessions (tenant_id, session_id, ip_address)"
+            " VALUES (:t, :sid, '203.0.113.7')",
+            sid=f"session-{label}",
+        )
+        run(
+            conn,
+            "INSERT INTO api_records (tenant_id, collection, id, data)"
+            " VALUES (:t, 'ai_feedback', :rid, '{}')",
+            rid=f"feedback-{label}",
         )
     return TenantGraph(tenant_id, user_id, document_id, job_id, api_key)

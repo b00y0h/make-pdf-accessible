@@ -3,41 +3,6 @@ services:
   # INFRASTRUCTURE SERVICES
   # =============================================================================
 
-  # MongoDB - Primary database for documents and jobs
-  mongo:
-    image: mongo:7.0
-    container_name: pdf-accessibility-mongo
-    ports:
-      - '27017:27017'
-    environment:
-      - MONGO_INITDB_DATABASE=pdf_accessibility
-    volumes:
-      - mongo_data:/data/db
-      - ./scripts/mongo-init:/docker-entrypoint-initdb.d
-    command: mongod --replSet rs0 --bind_ip_all
-    healthcheck:
-      test: mongosh --eval "db.runCommand('ping').ok" --quiet
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  # Mongo Express - MongoDB web interface
-  mongo-express:
-    image: mongo-express:1.0.2
-    container_name: pdf-accessibility-mongo-express
-    ports:
-      - '8081:8081'
-    environment:
-      - ME_CONFIG_MONGODB_SERVER=mongo
-      - ME_CONFIG_MONGODB_PORT=27017
-      - ME_CONFIG_MONGODB_ENABLE_ADMIN=true
-      - ME_CONFIG_BASICAUTH_USERNAME=admin
-      - ME_CONFIG_BASICAUTH_PASSWORD=admin123
-    depends_on:
-      mongo:
-        condition: service_healthy
-    restart: unless-stopped
-
   # LocalStack - Local AWS services (S3, SQS, SNS, etc.)
   localstack:
     image: localstack/localstack:3.0
@@ -172,11 +137,8 @@ services:
       # Postgres as app_rw (row-level security applies); see services/db
       - DATABASE_URL=postgresql://app_rw:app_rw_dev@postgres:5432/mpa
       - REDIS_URL=redis://redis:6379
-      # MongoDB configuration
-      - PERSISTENCE_PROVIDER=mongo
-      - MONGODB_HOST=mongo
-      - MONGODB_URI=mongodb://mongo:27017/pdf_accessibility
-      - MONGODB_DATABASE=pdf_accessibility
+      # Signed-in dashboard calls run as the demo tenant seeded by db-setup
+      - DASHBOARD_TENANT_ID=00000000-0000-4000-8000-000000000001
       - ENABLE_QUERY_LOGGING=true
       - DEBUG_MODE=true
       # AWS Local configuration
@@ -198,7 +160,6 @@ services:
       # Signed webhooks are queued here; created by scripts/localstack-init
       - CALLBACK_QUEUE_URL=http://localstack:4566/000000000000/pdf-accessibility-callbacks
       # Feature flags
-      - ENABLE_DUAL_WRITE=false
       - ENABLE_PERFORMANCE_METRICS=true
       # Security configuration
       - CLAMAV_HOST=clamav
@@ -218,8 +179,6 @@ services:
       # CORS configuration
       - CORS_ORIGINS=http://localhost:3000,https://localhost:3000,http://localhost:3001,https://localhost:3001
     depends_on:
-      mongo:
-        condition: service_healthy
       localstack:
         condition: service_healthy
       redis:
@@ -240,17 +199,12 @@ services:
   # Worker Service - Background job processor
   worker:
     build:
-      context: ./services/worker
-      dockerfile: Dockerfile
+      context: ./services
+      dockerfile: worker/Dockerfile
     container_name: pdf-accessibility-worker
     environment:
       - DATABASE_URL=postgresql://app_rw:app_rw_dev@postgres:5432/mpa
       - REDIS_URL=redis://redis:6379
-      # MongoDB configuration
-      - PERSISTENCE_PROVIDER=mongo
-      - MONGODB_HOST=mongo
-      - MONGODB_URI=mongodb://mongo:27017/pdf_accessibility
-      - MONGODB_DATABASE=pdf_accessibility
       # AWS Local configuration
       - AWS_ENDPOINT_URL=http://localstack:4566
       - AWS_DEFAULT_REGION=us-east-1
@@ -262,12 +216,12 @@ services:
       - JWT_ISSUER=accesspdf-dashboard
       - JWT_AUDIENCE=accesspdf-api
     depends_on:
-      mongo:
-        condition: service_healthy
       localstack:
         condition: service_healthy
       redis:
         condition: service_healthy
+      db-setup:
+        condition: service_completed_successfully
     volumes:
       - ./services/worker:/app
       - ./services/shared:/app/services/shared
@@ -486,8 +440,6 @@ volumes:
     name: pdf_accessibility_postgres_auth_data
   redis_data:
     name: pdf_accessibility_redis_data
-  mongo_data:
-    name: pdf_accessibility_mongo_data
   localstack_data:
     name: pdf_accessibility_localstack_data
   clamav_data:

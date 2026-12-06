@@ -5,14 +5,18 @@ Provides API key based authentication for external API access.
 Works alongside BetterAuth JWT for different authentication methods.
 """
 
+import logging
 import time
 from collections import defaultdict
 from typing import Any, Optional
+from uuid import UUID
 
 from fastapi import HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from services.shared.mongo.api_keys import APIKey, get_api_key_repository
+from services.shared.repositories.api_keys import APIKey, get_api_key_repository
+from services.shared.tenancy import TenantContext, set_current_tenant
 
 
 class RateLimiter:
@@ -66,6 +70,12 @@ class RateLimiter:
                 del self.requests[key_id]
 
 
+logger = logging.getLogger(__name__)
+
+# Keys the API issues start "accesspdf_"; keys seeded by services/db (the local
+# demo key, mpa_dev_demo_...) start "mpa_". Both are looked up by hash.
+API_KEY_PREFIXES = ("accesspdf_", "mpa_")
+
 # Global rate limiter instance
 rate_limiter = RateLimiter()
 
@@ -94,17 +104,18 @@ class APIKeyAuthMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         """Process request for API key authentication"""
 
-        # Skip excluded paths
-        if any(request.url.path.startswith(path) for path in self.excluded_paths):
-            return await call_next(request)
-
         # Check if request already has user info (from BetterAuth JWT)
         if hasattr(request.state, "user"):
             # Already authenticated via JWT, skip API key check
             return await call_next(request)
 
-        # Try to extract API key
+        # Try to extract API key. Excluded paths (dashboard routes, docs) are
+        # only skipped when no key is presented, so a key works everywhere.
         api_key = self._extract_api_key(request)
+        if not api_key and any(
+            request.url.path.startswith(path) for path in self.excluded_paths
+        ):
+            return await call_next(request)
         if not api_key:
             # No API key provided - let other auth methods handle it
             return await call_next(request)
@@ -127,6 +138,9 @@ class APIKeyAuthMiddleware(BaseHTTPMiddleware):
                     detail=f"Rate limit exceeded. Maximum {key_obj.rate_limit} requests per minute.",
                 )
 
+            # The key's tenant is the request's tenant (row-level security)
+            set_current_tenant(TenantContext(tenant_id=UUID(key_obj.tenant_id)))
+
             # Add API key info to request state
             request.state.api_key = key_obj
             request.state.user_id = key_obj.user_id
@@ -142,13 +156,15 @@ class APIKeyAuthMiddleware(BaseHTTPMiddleware):
                 "api_key_name": key_obj.name,
             }
 
-        except HTTPException:
-            raise
-        except Exception as e:
-            raise HTTPException(
+        except HTTPException as e:
+            # Exceptions raised in middleware skip FastAPI's handlers
+            return JSONResponse(status_code=e.status_code, content={"detail": e.detail})
+        except Exception:
+            logger.exception("API key validation failed")
+            return JSONResponse(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"API key validation error: {str(e)}",
-            ) from e
+                content={"detail": "API key validation error"},
+            )
 
         response = await call_next(request)
         return response
@@ -165,18 +181,20 @@ class APIKeyAuthMiddleware(BaseHTTPMiddleware):
 
         # 1. Check Authorization header
         auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer accesspdf_"):
-            return auth_header[7:]  # Remove "Bearer "
+        if auth_header and auth_header.startswith("Bearer "):
+            token = auth_header[7:]
+            if token.startswith(API_KEY_PREFIXES):
+                return token
 
         # 2. Check X-API-Key header
         api_key_header = request.headers.get("X-API-Key")
-        if api_key_header and api_key_header.startswith("accesspdf_"):
+        if api_key_header and api_key_header.startswith(API_KEY_PREFIXES):
             return api_key_header
 
         # 3. Check query parameter
         query_params = request.query_params
         api_key_param = query_params.get("api_key")
-        if api_key_param and api_key_param.startswith("accesspdf_"):
+        if api_key_param and api_key_param.startswith(API_KEY_PREFIXES):
             return api_key_param
 
         return None

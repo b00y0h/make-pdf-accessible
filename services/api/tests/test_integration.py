@@ -268,7 +268,7 @@ class TestReportsExportIntegration:
     def test_admin_can_export_documents_csv(self):
         """Test the export streams filtered documents as CSV"""
         doc_repo = Mock()
-        doc_repo.aggregate.return_value = [
+        doc_repo.export_rows.return_value = [
             {
                 "docId": "12345678-1234-1234-1234-123456789012",
                 "filename": "report.pdf",
@@ -306,13 +306,14 @@ class TestReportsExportIntegration:
         )
         assert len(lines) == 2
 
-        pipeline = doc_repo.aggregate.call_args.args[0]
-        assert pipeline[0] == {"$match": {"ownerId": "user-123", "status": "completed"}}
+        filters = doc_repo.export_rows.call_args.kwargs
+        assert filters["owner_id"] == "user-123"
+        assert filters["status"] == "completed"
 
     def test_export_without_documents_writes_headers(self):
         """Test an empty export still has the CSV header row"""
         doc_repo = Mock()
-        doc_repo.aggregate.return_value = []
+        doc_repo.export_rows.return_value = []
 
         with patch(
             "app.services.reports.get_document_repository", return_value=doc_repo
@@ -324,9 +325,9 @@ class TestReportsExportIntegration:
         assert len(lines) == 1
         assert lines[0].startswith("Document ID,Filename,Owner ID,Status")
 
-        # Without filters the pipeline has no $match stage
-        pipeline = doc_repo.aggregate.call_args.args[0]
-        assert "$match" not in pipeline[0]
+        # Without filters nothing narrows the export
+        filters = doc_repo.export_rows.call_args.kwargs
+        assert filters["owner_id"] is None and filters["status"] is None
 
 
 class TestWebhookIntegration:

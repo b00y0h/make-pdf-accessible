@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { connectToDatabase } from '@/lib/mongodb';
 import { User, UserRole } from '@/types/admin';
 
 export interface RBACOptions {

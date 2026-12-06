@@ -200,6 +200,14 @@ jobs:
       - name: Test
         run: pytest -q
 
+      # The API and worker's repositories (services/shared) against the same
+      # Postgres, including tenant provisioning on first sign-in
+      - name: Test the shared repositories
+        working-directory: .
+        run: |
+          pip install "pydantic>=2.13.5" "pydantic-settings>=2.15.0"
+          pytest -q -p no:cacheprovider services/shared/tests
+
   # Pipeline Spec 4: build the veraPDF validator and evidence images and run the
   # validate -> evidence -> offline verify flow against them, with moto standing in
   # for S3 Object Lock and KMS (no AWS account).
@@ -462,7 +470,7 @@ jobs:
         run: |
           # Test that Docker images can be built
           docker build -f services/api/Dockerfile -t test-api services
-          docker build -f services/worker/Dockerfile -t test-worker services/worker
+          docker build -f services/worker/Dockerfile -t test-worker services
 
   # Security scanning
   security-scan:
