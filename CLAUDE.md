@@ -19,7 +19,7 @@ Services communicate via Redis queues for async processing and direct HTTP for s
 
 - **Backend**: Python 3.9+ with FastAPI, Uvicorn, SQLAlchemy 2.0+, Celery 5.3+
 - **Frontend**: Next.js 13.4.19, React 18.2.0, TypeScript 5.2.2
-- **Infrastructure**: Docker Compose for local development, Alchemy (TypeScript, `infra/alchemy/`) for AWS infrastructure (ADR-0012)
+- **Infrastructure**: Docker Compose for local development, Alchemy (TypeScript, `infra/alchemy/`) for Cloudflare and AWS infrastructure (ADR-0012); the platform runs on Cloudflare with a serverless AWS slice (ADR-0013)
 - **Database**: PostgreSQL 15, Redis 7
 - **Code Quality**: Black, Ruff, MyPy (Python), ESLint, Prettier (TypeScript)
 
