@@ -212,8 +212,9 @@ jobs:
           echo "path=$SERVICE_PATH" >> $GITHUB_OUTPUT
           echo "Service path: $SERVICE_PATH"
 
-          # The API image copies the shared package, so it builds from services/
-          if [ "${{ matrix.service }}" = "api" ]; then
+          # The API and worker images copy the shared and db packages, so they
+          # build from services/
+          if [ "${{ matrix.service }}" = "api" ] || [ "${{ matrix.service }}" = "worker" ]; then
             echo "context=services" >> $GITHUB_OUTPUT
           else
             echo "context=$SERVICE_PATH" >> $GITHUB_OUTPUT
