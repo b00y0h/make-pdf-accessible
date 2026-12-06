@@ -30,6 +30,8 @@ export interface AccountConfig {
     readonly accountName: string;
     readonly accountId: string | undefined;
   };
+  /** The Neon project that holds this account's databases (ADR-0006, Enterprise Spec 1). */
+  readonly neonProject: string;
 }
 
 export type Tier = "free" | "team" | "campus" | "system";
@@ -77,6 +79,7 @@ export const ACCOUNTS: Record<AccountName, AccountConfig> = {
     region: "us-east-1",
     costCenter: "CC-DEV-001",
     cloudflare: { accountName: "nonprod", accountId: "8bdf17844823b3a670768deba26d5021" },
+    neonProject: "pdf-accessibility-nonprod",
   },
   // Prod account (pdf-accessibility-prod).
   prod: {
@@ -85,6 +88,7 @@ export const ACCOUNTS: Record<AccountName, AccountConfig> = {
     region: "us-east-1",
     costCenter: "CC-PRD-001",
     cloudflare: { accountName: "prod", accountId: "d752af9db393a2e9fac43f60af3edcf8" },
+    neonProject: "pdf-accessibility-prod",
   },
 };
 
@@ -227,3 +231,20 @@ export const rolesAnywhereCaCommonName = (account: AccountConfig) =>
  */
 export const rolesAnywhereCaFile = (account: AccountConfig, root: string) =>
   `${process.env.MPA_ROLES_ANYWHERE_CA_DIR || `${root}/certs`}/roles-anywhere-ca-${account.name}.pem`;
+
+/** Neon region for every project: AWS us-east-1, next to the AWS slice (ADR-0013). */
+export const NEON_REGION = "aws-us-east-1";
+
+/**
+ * Where an environment's database lives (Enterprise Spec 1): its Neon project and branch.
+ * Hyperdrive and migrations use the branch's direct endpoint; Containers use its pooled one.
+ */
+export const databaseFor = (env: EnvironmentConfig) => ({
+  provider: "neon" as const,
+  project: accountOf(env).neonProject,
+  branch: env.name === "prod" ? "main" : env.name,
+  region: NEON_REGION,
+  database: "mpa",
+  migratorRole: "migrator",
+  appRole: "app_rw",
+});
