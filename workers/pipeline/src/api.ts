@@ -8,13 +8,21 @@
 //   GET  /v1/jobs/:id/pages          page_tasks rows
 //   GET  /v1/jobs/:id/output         the remediated PDF
 //   GET  /v1/jobs/:id/validation     the validator report, when one was produced
+//   GET  /v1/jobs/:id/inspect        everything about the job in one JSON (inspection.ts):
+//                                    step timings, pages with attempts, veraPDF rule
+//                                    failures and a fresh check of the evidence pack
+//   GET  /v1/jobs/:id/original       the uploaded PDF
+//   GET  /v1/jobs/:id/pages/:n/source  one page as split
+//   GET  /v1/jobs/:id/pages/:n/tagged  one page after the tag step
 //
 // Authentication is not built yet: the tenant comes from X-Tenant-Id, or DEV_TENANT_ID when
 // ENVIRONMENT is local. Do not route public traffic here until the edge Worker checks tokens.
 import { Buffer } from 'node:buffer';
 import { withTenant } from './db.ts';
 import { type Env, type Tier, isLocal } from './env.ts';
-import { isUuid, originalKey } from './keys.ts';
+import { jobEvent } from './events.ts';
+import { inspectJob } from './inspect.ts';
+import { isUuid, originalKey, pageKey, taggedPageKey } from './keys.ts';
 import {
   PROFILES,
   type Profile,
@@ -261,12 +269,9 @@ async function createJob(request: Request, env: Env): Promise<Response> {
   );
 
   if (cacheHit) {
-    await env.JOB_EVENTS.send({
-      type: 'job.cache_hit',
-      job_id: jobId,
-      tenant_id: tenantId,
-      at: new Date().toISOString(),
-    });
+    await env.JOB_EVENTS.send(
+      jobEvent({ type: 'job.cache_hit', job_id: jobId, tenant_id: tenantId })
+    );
     return json(present(job, request), 200);
   }
 
@@ -298,12 +303,9 @@ async function createJob(request: Request, env: Env): Promise<Response> {
     );
     throw error;
   }
-  await env.JOB_EVENTS.send({
-    type: 'job.created',
-    job_id: jobId,
-    tenant_id: tenantId,
-    at: new Date().toISOString(),
-  });
+  await env.JOB_EVENTS.send(
+    jobEvent({ type: 'job.created', job_id: jobId, tenant_id: tenantId })
+  );
   const created = await withTenant(env, tenantId, (tx) => getJob(tx, jobId));
   return json(present(created!, request), 202, {
     location: `/v1/jobs/${jobId}`,
@@ -341,6 +343,7 @@ function present(
     links: {
       self: `${base}/v1/jobs/${job.id}`,
       pages: `${base}/v1/jobs/${job.id}/pages`,
+      inspect: `${base}/v1/jobs/${job.id}/inspect`,
       ...(done && job.output_key
         ? { output: `${base}/v1/jobs/${job.id}/output` }
         : {}),
@@ -378,13 +381,41 @@ async function streamObject(
   return new Response(object.body, { headers });
 }
 
+/** One page of a job from the `pages` bucket, as split (`source`) or tagged (`tagged`). */
+function pageFile(
+  env: Env,
+  job: JobRow,
+  page: string,
+  variant: string | undefined
+): Promise<Response> {
+  const number = Number(page);
+  if (!Number.isInteger(number) || number < 1 || number > (job.page_count ?? 0))
+    throw new HttpError(404, 'NOT_FOUND', 'no such page');
+  if (variant === 'source')
+    return streamObject(
+      env.PAGES,
+      pageKey(job.tenant_id, job.id, number),
+      `page-${number}.pdf`
+    );
+  if (variant === 'tagged')
+    return streamObject(
+      env.PAGES,
+      taggedPageKey(job.tenant_id, job.id, number),
+      `page-${number}-tagged.pdf`
+    );
+  throw new HttpError(404, 'NOT_FOUND', 'use source or tagged');
+}
+
 export async function handleApi(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const parts = url.pathname.split('/').filter(Boolean); // ["v1", "jobs", id?, sub?]
-  if (parts[0] !== 'v1' || parts[1] !== 'jobs' || parts.length > 4) {
+  if (parts[0] !== 'v1' || parts[1] !== 'jobs' || parts.length > 6) {
     throw new HttpError(404, 'NOT_FOUND', 'no such route');
   }
-  const [, , jobId, sub] = parts;
+  const [, , jobId, sub, page, variant] = parts;
+  if (parts.length > 4 && (sub !== 'pages' || parts.length !== 6)) {
+    throw new HttpError(404, 'NOT_FOUND', 'no such route');
+  }
 
   if (!jobId) {
     if (request.method === 'POST') return createJob(request, env);
@@ -409,6 +440,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
       return json(present(job, request, { pages, evidence: evidence ?? null }));
     }
     case 'pages':
+      if (page) return pageFile(env, job, page, variant);
       return json({
         pages: await withTenant(env, tenantId, (tx) =>
           listPageTasks(tx, job.id)
@@ -424,6 +456,18 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
         `accessible-${job.source_sha256.slice(0, 12)}.pdf`
       );
     }
+    case 'inspect': {
+      const base = new URL(request.url).origin;
+      return json(
+        await inspectJob(env, tenantId, job, present(job, request), base)
+      );
+    }
+    case 'original':
+      return streamObject(
+        env.ORIGINALS,
+        originalKey(job.tenant_id, job.source_sha256),
+        `original-${job.source_sha256.slice(0, 12)}.pdf`
+      );
     case 'validation': {
       const report = (job.validation as { report_key?: string } | null)
         ?.report_key;

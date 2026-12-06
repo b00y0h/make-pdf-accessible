@@ -267,6 +267,34 @@ def test_service_with_filesystem_store_is_idempotent(
     assert verify_pack(pack_dir, signer.public_key_pem()).ok
 
 
+def test_inspect_reports_signature_and_tampering(
+    signer: LocalKeySigner, tmp_path: Path
+) -> None:
+    service = EvidenceService(
+        signer, FilesystemEvidenceStore(tmp_path), clock=lambda: NOW
+    )
+    prefix = handle_evidence(request_body(), service)["evidence_prefix"]
+    report = service.inspect(prefix)
+    assert report["ok"] is True
+    assert report["signature_valid"] is True
+    assert "evidence.json" in report["checked"]
+    assert not report["mismatched"] and not report["missing"]
+    assert all(a["path"].startswith("artifacts/") for a in report["artifacts"])
+    assert report["manifest"]["schema_version"] == "manifest.v1"
+
+    (tmp_path / prefix / "evidence.json").write_bytes(b"{}")
+    tampered = service.inspect(prefix)
+    assert tampered["ok"] is False
+    assert tampered["mismatched"] == ["evidence.json"]
+
+    with pytest.raises(EvidenceError) as missing:
+        service.inspect(prefix.replace(str(TENANT), "nobody"))
+    assert missing.value.error_code == "NOT_FOUND"
+    with pytest.raises(EvidenceError) as bad:
+        service.inspect("../")
+    assert bad.value.error_code == "INVALID_REQUEST"
+
+
 @pytest.fixture
 def aws_env(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, str]]:
     for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"):

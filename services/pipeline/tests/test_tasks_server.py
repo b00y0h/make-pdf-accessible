@@ -117,7 +117,11 @@ def test_evidence_without_module_is_a_client_error() -> None:
 
 @pytest.fixture
 def server() -> Iterator[str]:
-    app = PipelineApp(FakeEngine(), evidence=lambda body: {"echo": body})
+    app = PipelineApp(
+        FakeEngine(),
+        evidence=lambda body: {"echo": body},
+        evidence_inspector=lambda prefix: {"prefix": prefix},
+    )
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
@@ -167,3 +171,14 @@ def test_http_routes(server: str, born_digital_pdf: bytes) -> None:
 
     assert _post(f"{server}/nope", b"")[0] == 404
     assert _get(f"{server}/stats")["tagged"] == 1
+
+
+def test_evidence_inspect_route(server: str) -> None:
+    status, _, body = _post(
+        f"{server}/evidence/inspect", json.dumps({"evidence_prefix": "t/e/"}).encode()
+    )
+    assert status == 200
+    assert json.loads(body) == {"prefix": "t/e/"}
+    status, _, body = _post(f"{server}/evidence/inspect", b"{}")
+    assert status == 422
+    assert json.loads(body)["error_code"] == "INVALID_INPUT"
