@@ -211,7 +211,7 @@ Each list names what is not done. Items marked **owner** need the owner; items m
 - Cache hits reference the original job's pack; `partial` lists the failed pages.
 - Per-tenant retention through `PATCH /v1/tenants/me`, validated 1 to 7 years, increase-only; tombstoning on deletion; the `audit_exports` bucket and monthly export; cross-region replication of the evidence bucket; a tenant-wide conformance report from aggregated packs.
 - Spec 1's removal of every hand-set score, including the dashboard's client-side fallbacks and the `notify`, `tagger` and `validator` canned outputs.
-- **Owner:** counsel's confirmation of the retention default. The marketing sample that said "Retained for 7 years" is done: it now reads "Retained for the period you choose" (`apps/marketing/src/components/EvidenceRecord.tsx`, the ADR-0009 run's U9).
+- The marketing sample that said "Retained for 7 years" is done: it now reads "Retained for the period you choose" (`apps/marketing/src/components/EvidenceRecord.tsx`, the ADR-0009 run's U9). **Owner:** counsel's confirmation of the retention default.
 
 ### ADR-0005: HTML first
 
