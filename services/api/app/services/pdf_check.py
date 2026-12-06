@@ -83,10 +83,12 @@ def too_large_message() -> str:
 def get_s3_client():
     """S3 client whose presigned URLs use the regional virtual-hosted endpoint.
 
-    The marketing site's CSP allows ``https://<bucket>.s3.<region>.amazonaws.com``
-    (the bucket's regional domain name), so the URL handed to the browser must
-    use that host, including in us-east-1, where botocore would otherwise sign
-    for the global ``<bucket>.s3.amazonaws.com``.
+    The browser PUTs straight to this host, so it is the one the marketing site's
+    CSP ``connect-src`` (and the bucket's CORS rule) must allow before the check
+    is turned on: ``https://<bucket>.s3.<region>.amazonaws.com``, the bucket's
+    regional domain name. Neither exists yet: both wait for the upload bucket
+    to return in ``infra/alchemy`` (ADR-0012). The regional endpoint is set explicitly because in us-east-1
+    botocore would otherwise sign for the global ``<bucket>.s3.amazonaws.com``.
 
     Credentials come from boto3's default chain, not from settings: on Lambda
     they are temporary role credentials, and the presigned URL must carry their
