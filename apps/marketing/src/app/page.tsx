@@ -21,7 +21,7 @@ const AUDIENCES = [
   },
   {
     ...SOLUTIONS[2],
-    body: 'Every triage decision cites the rule behind it, every override keeps its note, and every document has a signed evidence pack that can be verified without us.',
+    body: 'Every triage decision cites the rule behind it, every override keeps its note, and at launch every document gets a signed evidence pack that can be verified without us.',
     roles:
       'General counsel, outside counsel to public entities, firms publishing their own documents',
   },
@@ -30,21 +30,21 @@ const AUDIENCES = [
 const OUTPUTS = [
   {
     title: 'An accessible PDF or HTML page',
-    text: 'Tagged PDF validated against PDF/UA with veraPDF, or semantic HTML validated with axe-core, chosen per document by a policy you control.',
+    text: 'At launch, a tagged PDF validated against PDF/UA with veraPDF, or semantic HTML validated with axe-core, chosen per document by a policy you control.',
   },
   {
     title: 'Published where people find it',
-    text: 'Written back into WordPress, Drupal or the LMS with redirects and the original kept as a download, or served from an Accessible Link for any URL.',
+    text: 'Planned for launch: written back into WordPress, Drupal or the LMS with redirects and the original kept as a download, or served from an Accessible Link for any URL.',
   },
   {
     title: 'An evidence pack',
-    text: 'Validator reports, per-element semantic checks with confidence, reviewer sign-off, tool and model versions, and timestamps, signed and retained for your records.',
+    text: 'Validator reports, per-element semantic checks with confidence, reviewer sign-off, tool and model versions, and timestamps. At launch, each pack is signed and retained for the period you choose.',
   },
 ];
 
 const NOT_CLAIMED = [
   'We validate every output with independent tools and publish our measured accuracy by document type. Where automation is weak (scans, complex tables, charts, math), we route elements to human review and say so in the evidence.',
-  'We use licensed tagging engines and Amazon Bedrock models and record which ones produced each result. Engines are replaceable; the evidence format is not.',
+  'We are building on licensed tagging engines and Amazon Bedrock models, and each result will record which ones produced it. Engines are replaceable; the evidence format is not.',
   'Counsel decides what the rule requires of your institution. We give you the inventory, the decision record and the proof to have that conversation with.',
 ];
 
@@ -55,7 +55,7 @@ const PILOT_WEEKS = [
   },
   {
     when: 'Weeks 2 and 3',
-    text: 'Up to 2,000 pages remediated or converted, published to a staging site if you prefer.',
+    text: 'Up to 2,000 pages remediated or converted for your review; publish-back to a staging site is planned for launch.',
   },
   {
     when: 'Week 4',
@@ -85,9 +85,9 @@ export default function HomePage() {
               <p className="max-w-copy text-lede text-muted">
                 Colleges, universities and public agencies face a fixed deadline
                 and a backlog of PDFs nobody has counted. {SITE.name} finds
-                every document, decides what the rule requires for each one,
-                fixes or converts it, publishes it back, and keeps a signed
-                record your counsel can review.
+                every document, decides what the rule requires for each one, and
+                fixes or converts it. At launch it will also publish each
+                document back and keep a signed record your counsel can review.
               </p>
               <div className="mt-10 flex flex-wrap gap-3">
                 <ButtonLink href="/free-report/">

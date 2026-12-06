@@ -7,25 +7,25 @@ import { SolutionPage } from '@/components/SolutionPage';
 export const metadata: Metadata = {
   title: 'Counsel and law firms',
   description:
-    'A versioned decision record and a signed, independently verifiable evidence pack for every document, for counsel advising public institutions and firms publishing their own documents.',
+    'A versioned decision record and an evidence pack for every document, signed and independently verifiable at launch, for counsel advising public institutions and firms publishing their own documents.',
 };
 
 const CONFIDENTIALITY = [
   {
     title: 'Where documents live',
-    text: 'Amazon Web Services in United States regions, in private networks with no public storage buckets.',
+    text: 'Designed to run on Cloudflare, with the evidence archive in an Object-Locked Amazon S3 bucket and no public storage buckets. Whether data stays in the United States will be confirmed in our security review before launch.',
   },
   {
     title: 'Encryption',
-    text: 'TLS 1.2 or later in transit and AWS KMS keys at rest, with a dedicated key or a dedicated AWS account on the System plan.',
+    text: 'Designed for TLS 1.2 or later in transit and AWS KMS keys at rest, with a dedicated key or a dedicated deployment on the System plan.',
   },
   {
     title: 'Models',
-    text: 'Customer content is never used to train models, and requests to Amazon Bedrock stay within AWS.',
+    text: 'Customer content is never used to train models. By design, model requests go to Amazon Bedrock.',
   },
   {
     title: 'Deletion',
-    text: 'Originals and outputs are deleted on request or termination, and a deletion certificate is issued.',
+    text: 'Designed to delete originals and outputs on request or termination. A deletion certificate is planned.',
   },
 ];
 
@@ -33,7 +33,7 @@ export default function LegalPage() {
   return (
     <SolutionPage
       title="A record of every document decision, built to be reviewed."
-      lede="For general counsel at public institutions, outside counsel advising public entities, and firms that publish their own documents. Every decision cites the rule behind it, and every document has a signed evidence pack that can be verified without us."
+      lede="For general counsel at public institutions, outside counsel advising public entities, and firms that publish their own documents. Every decision cites the rule behind it, and at launch every document gets a signed evidence pack that can be verified without us."
       challenges={[
         {
           title: 'Clients ask what they must do',
@@ -63,7 +63,7 @@ export default function LegalPage() {
         },
         {
           title: 'Verifiable without us',
-          text: 'Packs are signed so anyone can check they have not changed, and retained for the period you choose, from one to seven years.',
+          text: 'Planned for launch: packs signed so anyone can check they have not changed, and retained for the period you choose.',
         },
         {
           title: 'Exports for the people who approve',
@@ -100,7 +100,7 @@ export default function LegalPage() {
       <Section
         id="confidentiality"
         title="How documents are handled"
-        lede="A summary for firms and their clients. The full security whitepaper and data processing terms are available on request."
+        lede="A summary for firms and their clients. These are design commitments, to be confirmed in our security review before launch. The full security whitepaper and data processing terms are available on request."
         tone="surface"
         layout="split"
       >

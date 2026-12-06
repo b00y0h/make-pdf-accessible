@@ -67,10 +67,11 @@ export default function TrustPage() {
 
       <Section id="subprocessors" title="Subprocessors" layout="split">
         <p className="max-w-copy">
-          Amazon Web Services (hosting, storage, Amazon Bedrock models; United
-          States regions), a payment processor for invoices, and an email
-          delivery provider. Customer content is never used to train models. The
-          full list with purposes is provided with the data processing addendum.
+          By design: Cloudflare (application hosting and storage), Amazon Web
+          Services (encryption keys, the evidence archive and Amazon Bedrock
+          models), a payment processor for invoices, and an email delivery
+          provider. Customer content is never used to train models. The full
+          list with purposes is provided with the data processing addendum.
         </p>
       </Section>
 

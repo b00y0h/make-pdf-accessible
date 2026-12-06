@@ -17,7 +17,7 @@ const WEEKS = [
   },
   {
     when: 'Weeks 2 and 3',
-    text: 'Up to 2,000 pages remediated or converted; publish-back on a staging site if you prefer.',
+    text: 'Up to 2,000 pages remediated or converted for your review; publish-back to a staging site is planned for launch.',
   },
   {
     when: 'Week 4',

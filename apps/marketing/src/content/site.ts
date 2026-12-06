@@ -57,7 +57,7 @@ export const SOLUTIONS = [
     href: '/solutions/legal/',
     label: 'Counsel and law firms',
     short: 'Legal',
-    text: 'A decision record and a signed evidence pack for every document.',
+    text: 'A decision record for every document, and a signed evidence pack at launch.',
   },
 ] as const;
 
@@ -120,8 +120,9 @@ export const PROCUREMENT = [
   },
   {
     item: 'Single sign-on (SAML, Entra ID, Google)',
-    status: 'Available on Campus and System plans',
-    state: 'available',
+    status:
+      'Planned for Campus and System plans; design to be confirmed in security review',
+    state: 'planned',
   },
   {
     item: 'Penetration test',
@@ -170,7 +171,7 @@ export const PLANS: Plan[] = [
     features: [
       '6,000 automated pages per year',
       '1 domain, 5 users',
-      'WordPress connector with publish-back',
+      'WordPress connector (publish-back at launch)',
       'Evidence pack for every document',
       'Email support',
     ],
@@ -187,9 +188,9 @@ export const PLANS: Plan[] = [
     features: [
       '50,000 automated pages per year',
       'Unlimited domains',
-      'Single sign-on (SAML, Entra ID, Google)',
-      'Drupal and LMS (LTI 1.3) connectors',
-      'API, webhooks and the Accessible Link',
+      'Single sign-on (SAML, Entra ID, Google) (planned)',
+      'Drupal and LMS (LTI 1.3) connectors (planned)',
+      'API and webhooks; the Accessible Link at launch',
       'Priority queue and a 99.5% SLA',
     ],
     cta: { label: 'Start with a pilot', href: '/pilot/' },
@@ -205,7 +206,7 @@ export const PLANS: Plan[] = [
     features: [
       '250,000+ automated pages per year',
       'Multi-institution tenancy',
-      'Dedicated encryption keys or a dedicated AWS account',
+      'Dedicated encryption keys or a dedicated deployment (planned)',
       '99.9% SLA, custom data processing terms',
       'Cooperative-contract pricing',
     ],
@@ -243,7 +244,7 @@ export const CALCULATOR_RATES = {
 export const STAGES = [
   {
     name: 'Inventory',
-    text: 'Crawl your sites, read your CMS media libraries and LMS courses, import scanner exports. Every PDF, with pages, owner, links and usage.',
+    text: 'Crawl your sites, read your CMS media libraries and import scanner exports, with LMS courses planned. Every PDF, with pages, owner, links and usage.',
   },
   {
     name: 'Triage',
@@ -251,15 +252,15 @@ export const STAGES = [
   },
   {
     name: 'Remediate or convert',
-    text: 'Page-parallel remediation with licensed tagging engines and independent PDF/UA validation, or semantic HTML for text-heavy documents.',
+    text: 'Page-parallel remediation with licensed tagging engines, or semantic HTML for text-heavy documents. Independent PDF/UA validation is planned for launch.',
   },
   {
     name: 'Publish',
-    text: 'The result goes back where people find it: WordPress, Drupal, the LMS, or an Accessible Link for any URL, with redirects and the original kept.',
+    text: 'Planned for launch: the result goes back where people find it, in WordPress, Drupal, the LMS, or an Accessible Link for any URL, with redirects and the original kept.',
   },
   {
     name: 'Prove',
-    text: 'A signed evidence pack per document: validator output, semantic checks, reviewer sign-off, tool versions, timestamps.',
+    text: 'An evidence pack per document: validator output, semantic checks, reviewer sign-off, tool versions, timestamps. Signed at launch.',
   },
   {
     name: 'Maintain',
