@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import threading
 import urllib.error
@@ -81,12 +82,27 @@ def test_validate(base_url: str, born_digital_pdf: bytes) -> None:
         ("profile=pdf_ua1_standard", b"not a pdf", 422, "INVALID_PDF"),
         ("profile=nope", b"%PDF-1.7", 400, "BAD_REQUEST"),
         ("", b"%PDF-1.7", 400, "BAD_REQUEST"),
-        ("profile=pdf_ua1_standard", b"%PDF-" + b"x" * (2 * 1024 * 1024), 413, None),
     ],
 )
 def test_errors(
-    base_url: str, query: str, payload: bytes, status: int, code: str | None
+    base_url: str, query: str, payload: bytes, status: int, code: str
 ) -> None:
     got, body = call(f"{base_url}/validate?{query}", payload)
     assert got == status
-    assert body["error_code"] == (code or "PAYLOAD_TOO_LARGE")
+    assert body["error_code"] == code
+
+
+def test_too_large_is_refused_before_the_body(base_url: str) -> None:
+    # Announce a body over the limit and send none of it: the service must answer
+    # from the headers alone (sending the body would race the server's close).
+    host, port = base_url.removeprefix("http://").split(":")
+    connection = http.client.HTTPConnection(host, int(port), timeout=10)
+    connection.putrequest("POST", "/validate?profile=pdf_ua1_standard")
+    connection.putheader("Content-Type", "application/pdf")
+    connection.putheader("Content-Length", str(2 * 1024 * 1024))
+    connection.endheaders()
+    response = connection.getresponse()
+    assert response.status == 413
+    assert response.getheader("Connection") == "close"
+    assert json.loads(response.read())["error_code"] == "PAYLOAD_TOO_LARGE"
+    connection.close()
