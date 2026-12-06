@@ -71,8 +71,8 @@ export default function TrustPage() {
           provider, Amazon Web Services (encryption keys, the evidence archive
           and Amazon Bedrock models), a payment processor for invoices, and an
           email delivery provider. Customer content is never used to train
-          models. The full list with purposes is provided with the data
-          processing addendum.
+          models. The full list with purposes will be provided with the data
+          processing addendum before a pilot.
         </p>
       </Section>
 

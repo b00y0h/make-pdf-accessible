@@ -82,7 +82,7 @@ export default function HigherEdPage() {
       <Section
         id="procurement"
         title="Ready for your review"
-        lede="HECVAT Full is in progress, a FERPA data processing addendum is available on request, and single sign-on is planned for the Campus plan."
+        lede="HECVAT Full and a FERPA data processing addendum are planned, the addendum before the first pilot, and single sign-on is planned for the Campus plan."
         tone="surface"
         layout="split"
       >

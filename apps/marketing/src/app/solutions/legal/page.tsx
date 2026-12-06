@@ -100,7 +100,7 @@ export default function LegalPage() {
       <Section
         id="confidentiality"
         title="How documents are handled"
-        lede="A summary for firms and their clients. These are design commitments, to be confirmed in our security review before launch. The full security whitepaper and data processing terms are available on request."
+        lede="A summary for firms and their clients. These are design commitments, to be confirmed in our security review before launch. The full security whitepaper is available on request. Data processing terms will be provided before a pilot."
         tone="surface"
         layout="split"
       >

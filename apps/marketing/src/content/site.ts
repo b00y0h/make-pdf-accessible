@@ -102,7 +102,7 @@ export const PROCUREMENT = [
     status: 'In progress',
     state: 'progress',
   },
-  { item: 'HECVAT Full', status: 'In progress', state: 'progress' },
+  { item: 'HECVAT Full', status: 'Planned', state: 'planned' },
   {
     item: 'SOC 2 Type I',
     status: 'Planned within nine months of launch',
@@ -115,8 +115,8 @@ export const PROCUREMENT = [
   },
   {
     item: 'FERPA data processing addendum',
-    status: 'Available on request',
-    state: 'available',
+    status: 'Planned before the first pilot',
+    state: 'planned',
   },
   {
     item: 'Single sign-on (SAML, Entra ID, Google)',

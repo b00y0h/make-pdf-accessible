@@ -45,7 +45,7 @@ export default function SecurityPage() {
     <>
       <PageHeader
         title="Security"
-        lede="A summary for security reviewers. The full whitepaper, HECVAT and policies are available on request."
+        lede="A summary for security reviewers. The full whitepaper and policies are available on request."
       />
 
       <Section
