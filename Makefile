@@ -1,4 +1,4 @@
-.PHONY: init test test-dev build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs
+.PHONY: init test test-dev test-pipeline typecheck-pipeline build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs
 
 # Default target
 help:
@@ -28,6 +28,8 @@ help:
 	@echo "  build         - Build all services"
 	@echo "  test          - Run all tests"
 	@echo "  test-dev      - Run development tests only"
+	@echo "  test-pipeline - Run the pipeline package's tests"
+	@echo "  typecheck-pipeline - Type-check the pipeline package (mypy --strict)"
 	@echo ""
 	@echo "✨ Code Quality:"
 	@echo "  lint          - Run linters"
@@ -84,6 +86,17 @@ deploy:
 	@echo "🚀 Deploying to production..."
 	cd infra/terraform && terraform apply -auto-approve
 	@echo "✅ Deployment complete!"
+
+# Pipeline package (services/pipeline): installs it into venv/ in editable mode
+venv/.mpa-pipeline-installed: services/pipeline/pyproject.toml
+	./venv/bin/pip install -e "services/pipeline[dev]"
+	touch $@
+
+test-pipeline: venv/.mpa-pipeline-installed
+	cd services/pipeline && ../../venv/bin/pytest -q
+
+typecheck-pipeline: venv/.mpa-pipeline-installed
+	cd services/pipeline && ../../venv/bin/mypy
 
 # Run linters
 lint:

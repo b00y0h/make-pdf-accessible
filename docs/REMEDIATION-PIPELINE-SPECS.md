@@ -6,7 +6,7 @@ Design decisions these specs follow (ratified in the ADRs or taken in the ADR co
 
 - **Recipe fingerprint (ADR-0001).** `recipe` is the lowercase hex SHA-256 of the canonical JSON (keys sorted, no insignificant whitespace, UTF-8) of `{profile, engine.name, engine.version, validator.name, validator.version, BEDROCK_MODEL_ALT_TEXT, BEDROCK_MODEL_SEMANTIC_QA, BEDROCK_MODEL_CLASSIFY, prompt_versions, guardrail_version}`, plus `HTML_BUILDER_VERSION` for the `html_first` profile (which has no tagging engine, so `engine` is `null` there). It is the `artifact_index` sort key, `jobs.cache_key`, part of the artifact and evidence prefixes, and recorded in `evidence.json.job`.
 - **Ingest runs before `StartExecution` (ADR-0001, ADR-0002).** The ingest step hashes the bytes and looks up `artifact_index`; a cache hit returns without starting an execution. The state machine begins at split.
-- **Canonical S3 key layout (ADR-0008).** Every bucket keys objects as `{tenant_id}/{kind}/...`: `{tenant_id}/incoming/...`, `{tenant_id}/originals/{sha256}.pdf`, `{tenant_id}/artifacts/{sha256}/{recipe}/...`, `{tenant_id}/evidence/{sha256}/{recipe}/{job_id}/`, and `{tenant_id}/pages/{job_id}/...` for split pages. One shared key-builder module (`services/pipeline/storage/keys.py`) produces every key.
+- **Canonical S3 key layout (ADR-0008).** Every bucket keys objects as `{tenant_id}/{kind}/...`: `{tenant_id}/incoming/...`, `{tenant_id}/originals/{sha256}.pdf`, `{tenant_id}/artifacts/{sha256}/{recipe}/...`, `{tenant_id}/evidence/{sha256}/{recipe}/{job_id}/`, and `{tenant_id}/pages/{job_id}/...` for split pages. One shared key-builder module (`services/pipeline/src/mpa_pipeline/storage/keys.py`) produces every key.
 - **Evidence signing and lock (ADR-0004).** A separate `manifest.json` lists `evidence.json` and every report with its SHA-256; `manifest.sig` is the KMS signature over `sha256(manifest.json)`. Object Lock mode is per environment (`COMPLIANCE` in prod, `GOVERNANCE` in dev and staging); retention defaults to 1,095 days (3 years).
 - **Bedrock client (ADR-0011).** `AnthropicBedrock` over bedrock-runtime; defaults `us.anthropic.claude-opus-5-5` for alt text and semantic QA and `us.anthropic.claude-haiku-5-5` for classification, with `us.anthropic.claude-sonnet-5-5` as the eval-gated step-down; structured outputs through `output_config.format`.
 - **Per-tenant concurrency (ADR-0002, ADR-0008).** `plan_limits`, keyed on the tiers `free`, `team`, `campus` and `system`, is the single source for both concurrent jobs (enforced at submission) and the page Map's concurrency (passed to the Map through `MaxConcurrencyPath`). `var.map_concurrency_by_tier` supplies the defaults until `plan_limits` exists.
@@ -52,43 +52,119 @@ Every file path below was verified against the repository at the time of writing
 
 ## Spec 2 — Pipeline package, engine adapter contract and fake engine
 
+**Status:** Planned in detail (2026-12-06); this is the next pipeline spec to build. Depends on nothing.
+
 ### Problem
 
-Engine calls are scattered; there is no contract. Target: a `services/pipeline` package with the `EngineAdapter` protocol, a `FakeEngine` for tests, and shared models extended from `services/shared/models.py`.
+Engine calls are scattered and there is no contract: `tag_pdf` returns a literal, the worker re-implements extraction, and nothing a later spec builds (Specs 3 to 5) can be tested without a PDFix licence. Target: an installable `services/pipeline` package that every pipeline step imports, holding the `EngineAdapter` protocol, a `FakeEngine` that produces real (minimal) tagged PDFs with pikepdf, the shared Pydantic v2 models, the recipe fingerprint and the tenant key-builder, with contract tests that any future adapter must pass. It is type-checked with `mypy --strict` on Python 3.11 and runs in CI as part of `All Required Checks`.
+
+### Locked decisions
+
+- **Layout and import name.** `services/pipeline/` is a project with a `src` layout; the import package is `mpa_pipeline` (`from mpa_pipeline.engines.base import EngineAdapter`). `services/` is not a Python package, so `services.pipeline` imports would only work from the repository root and never inside a Lambda or Fargate image. Every image installs the package with `pip install ./services/pipeline`.
+- **Python 3.11, strict.** The package's own `pyproject.toml` sets `requires-python = ">=3.11"`, mypy `strict = true` with `python_version = "3.11"`, and Ruff `target-version = "py311"`. The root `pyproject.toml` (3.9 targets, not strict) is not changed here.
+- **Synchronous, bytes in and bytes out.** Adapters take and return bytes and models; they never touch S3, DynamoDB or the network. Task entrypoints (Spec 3) own I/O. This keeps contract tests fast and identical for every engine.
+- **Models are frozen.** Every model sets `model_config = ConfigDict(frozen=True, extra="forbid")`, so evidence data cannot be mutated after it is computed and unknown fields fail loudly.
+- **The fake engine is honest.** `FakeEngine` reports `name = "fake"` and its own version; the recipe includes them, so fake output can never be served from the cache as if a real engine had produced it.
+- **Fixtures are generated, then committed.** A deterministic generator writes the 40-page and scanned fixtures; the files are committed so Spec 5's Step Functions Local test can read them without the generator, and a test checks the committed bytes match the generator's output.
 
 ### Files to touch
 
-| File                                                                                                      | Action                                                                                                                         |
-| --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `services/pipeline/__init__.py`, `services/pipeline/engines/base.py`, `services/pipeline/engines/fake.py` | Create                                                                                                                         |
-| `services/pipeline/models.py`                                                                             | Create: `PageText`, `TagOptions`, `TaggedPage`, `DocMeta`, `EngineCapabilities`, `QAElement`, `EvidenceManifest` (Pydantic v2) |
-| `services/shared/models.py`                                                                               | Add `JobStatus` enum values from the PRD; keep existing classes                                                                |
-| `services/pipeline/pyproject.toml`, `services/pipeline/requirements.txt`                                  | Create (pydantic, pikepdf, boto3, aws-lambda-powertools)                                                                       |
-| `services/pipeline/tests/test_engine_contract.py`                                                         | Create                                                                                                                         |
+| File                                                                                                                  | Action                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/pipeline/pyproject.toml`                                                                                    | Create: project `mpa-pipeline`, dependencies `pydantic>=2.13`, `pikepdf>=10.18`; extras `dev` = `pytest`, `mypy`, `ruff`, `black`; mypy strict 3.11; Ruff py311; pytest `testpaths = ["tests"]`                                          |
+| `services/pipeline/README.md`                                                                                         | Create: what the package is, how to install and test it, the adapter contract in one paragraph                                                                                                                                           |
+| `services/pipeline/src/mpa_pipeline/__init__.py`, `py.typed`                                                          | Create: package version `__version__ = "0.1.0"`; `py.typed` marks it typed for consumers                                                                                                                                                 |
+| `services/pipeline/src/mpa_pipeline/models.py`                                                                        | Create: `JobStatus`, `Profile`, `PageText`, `TextBlock`, `TagOptions`, `TaggedPage`, `DocMeta`, `EngineCapabilities`, `QAElement`, `ManifestEntry`, `EvidenceManifest`                                                                   |
+| `services/pipeline/src/mpa_pipeline/engines/__init__.py`, `base.py`                                                   | Create: the `EngineAdapter` protocol (`runtime_checkable`) and `EngineError` with a machine-readable `error_code`                                                                                                                        |
+| `services/pipeline/src/mpa_pipeline/engines/fake.py`                                                                  | Create: `FakeEngine` over pikepdf                                                                                                                                                                                                        |
+| `services/pipeline/src/mpa_pipeline/engines/registry.py`                                                              | Create: `get_engine(name)` returning an adapter by name; only `fake` is registered now; unknown names raise `EngineError("ENGINE_NOT_CONFIGURED")`                                                                                       |
+| `services/pipeline/src/mpa_pipeline/recipe.py`                                                                        | Create: `RecipeInputs` model and `compute_recipe(inputs) -> str` (canonical JSON, SHA-256 hex)                                                                                                                                           |
+| `services/pipeline/src/mpa_pipeline/storage/__init__.py`, `keys.py`                                                   | Create: the tenant-prefixed key-builder (`incoming_key`, `original_key`, `artifact_prefix`, `evidence_prefix`, `page_key`) with input validation                                                                                         |
+| `services/pipeline/tests/conftest.py`                                                                                 | Create: the `engine` fixture parametrised over registered adapters, and fixture-file loaders                                                                                                                                             |
+| `services/pipeline/tests/test_engine_contract.py`                                                                     | Create: contract tests run against every adapter                                                                                                                                                                                         |
+| `services/pipeline/tests/test_fake_engine.py`, `test_models.py`, `test_recipe.py`, `test_keys.py`, `test_fixtures.py` | Create                                                                                                                                                                                                                                   |
+| `services/pipeline/tests/fixtures/generate.py`                                                                        | Create: deterministic generator for `born-digital-40p.pdf` and `scanned-3p.pdf`                                                                                                                                                          |
+| `services/pipeline/tests/fixtures/born-digital-40p.pdf`, `scanned-3p.pdf`                                             | Create (generated)                                                                                                                                                                                                                       |
+| `services/shared/models.py`                                                                                           | Unchanged. The plan placed `JobStatus` there; it lives in `mpa_pipeline.models` instead, so the shared module (3.9-era, used by the worker) does not grow a second job model. Spec 9 moves the remaining shared models into the package. |
+| `.github/workflows/required-checks.yml`                                                                               | Add a `pipeline-tests` job (Python 3.11: install `./services/pipeline[dev]`, `ruff check`, `black --check`, `mypy`, `pytest`) and add it to `All Required Checks`                                                                        |
+| `Makefile`                                                                                                            | Add `test-pipeline` and `typecheck-pipeline` targets (run in `venv/`), (`make lint` already covers the package: Ruff picks up its `pyproject.toml`)                                                                                      |
 
 ### Acceptance criteria
 
-1. `FakeEngine` satisfies `EngineAdapter` under `mypy --strict`.
-2. Contract tests run against any adapter through a fixture parameter (`fake`, later `pdfix`, `adobe_autotag`).
+1. `cd services/pipeline && mypy` passes with `strict = true` on Python 3.11, and `FakeEngine` is accepted wherever an `EngineAdapter` is expected (a typed assignment in `test_engine_contract.py` proves it statically; `isinstance(engine, EngineAdapter)` proves it at runtime).
+2. The contract tests take the adapter from a parametrised fixture (`fake` today; Spec 3 adds `pdfix` and the Adobe adapter adds `adobe_autotag`) and assert, for every page of `born-digital-40p.pdf`: `tag_page` returns a one-page PDF that pikepdf opens, with `/MarkInfo /Marked true` and a `/StructTreeRoot`; `merge` of all 40 returns a 40-page PDF with `/Lang` and `/Title` from `DocMeta`, `/ViewerPreferences /DisplayDocTitle true`, a structure tree, and XMP `pdfuaid:part` equal to the profile's part; `capabilities()` is stable across calls.
+3. `tag_page` on a page of `scanned-3p.pdf` with no `PageText` succeeds and records `ocr_required = True` in `TaggedPage`; with `PageText` it uses the text's language and block count.
+4. `compute_recipe` matches committed golden values for three input sets, changes when any single field changes, does not change when keys are reordered, and includes `html_builder_version` only for the `html_first` profile (a validation error otherwise).
+5. The key-builder produces exactly the layout in the design decisions above, and rejects a `tenant_id` that is not a UUID, a `sha256` that is not 64 lowercase hex characters, a recipe that is not 64 lowercase hex characters, and any path component containing `/` or `..`.
+6. `JobStatus` contains `partial`; `EvidenceManifest` round-trips through JSON, sorts its entries by path, and `canonical_bytes()` is byte-identical across runs (the input the KMS signature in Spec 4 is computed over).
+7. The committed fixtures match the generator's output: same page count, content streams and image data. (Compared structurally rather than byte for byte, so a pikepdf or qpdf upgrade that only changes serialisation does not fail the suite.)
+8. The `pipeline-tests` job passes in CI and is part of `All Required Checks`.
 
 ### Implementation
 
-2A. `services/pipeline/engines/base.py`:
+2A. **Project.** `pyproject.toml` with setuptools `src` layout. Tool config lives in this file so the root config does not apply: `[tool.mypy] strict = true, python_version = "3.11", files = ["src", "tests"]`, plus `[[tool.mypy.overrides]] module = "pikepdf.*"` only if pikepdf's bundled types prove incomplete; `[tool.ruff] target-version = "py311", line-length = 88` with the root's rule set; `[tool.black] target-version = ["py311"]`.
+
+2B. **Models (`models.py`).**
 
 ```python
-from typing import Protocol
-from services.pipeline.models import DocMeta, EngineCapabilities, PageText, TagOptions, TaggedPage
+class JobStatus(StrEnum):
+    queued, splitting, processing_pages, merging, validating, qa,
+    evidence, completed, partial, failed, cancelled        # from the pipeline PRD
 
-class EngineAdapter(Protocol):
-    name: str
-    version: str
+class Profile(StrEnum):
+    pdf_ua1_standard, pdf_ua2_math, html_first, forms
 
-    def tag_page(self, page_pdf: bytes, page_text: PageText | None, options: TagOptions) -> TaggedPage: ...
-    def merge(self, pages: list[TaggedPage], doc_meta: DocMeta) -> bytes: ...
-    def capabilities(self) -> EngineCapabilities: ...
+PROFILE_PDFUA_PART: dict[Profile, int | None]   # ua1 -> 1, ua2_math -> 2, forms -> 1, html_first -> None
+
+class TextBlock(Model):  text: str; kind: Literal["heading", "paragraph", "list_item", "table_cell", "caption", "other"]; level: int | None (1..6, headings only)
+class PageText(Model):   page_number: int (>=1); lang: str | None; blocks: tuple[TextBlock, ...]; source: Literal["text_layer", "textract"]; confidence: float | None (0..1)
+class TagOptions(Model): profile: Profile; lang: str (BCP 47, default "en"); page_number: int (>=1)
+class TaggedPage(Model): page_number: int; pdf: bytes; struct_elements: int (>=0); ocr_required: bool; engine: str; engine_version: str
+class DocMeta(Model):    title: str (non-empty); lang: str; profile: Profile; subject: str | None
+class EngineCapabilities(Model): tables: bool; lists: bool; forms: bool; math: bool; languages: tuple[str, ...]; max_pages_per_call: int (>=1); pdfua_parts: tuple[int, ...]
+class QAElement(Model):  element_id: str; page_number: int; kind: Literal["figure", "heading", "table", "reading_order", "link", "form_field"]; confidence: float (0..1); finding: str | None; model: str; prompt_version: str
+class ManifestEntry(Model): path: str (relative, no leading "/"); sha256: str (64 hex); bytes: int (>=0)
+class EvidenceManifest(Model):
+    schema_version: Literal["manifest.v1"]; job_id: UUID; tenant_id: UUID; document_sha256: str; recipe: str
+    entries: tuple[ManifestEntry, ...]   # validator sorts by path, rejects duplicates
+    signing_key_arn: str | None; created_at: datetime (UTC)
+    def canonical_bytes(self) -> bytes   # json.dumps(model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
 ```
 
-2B. `FakeEngine.tag_page` uses pikepdf to add `/MarkInfo` and a minimal structure tree with one `/Document` element per page so downstream steps have something real to validate; `merge` concatenates pages with pikepdf and sets `/Lang` and `/Title`.
+`Model` is a private base with the frozen, `extra="forbid"` config. `pdf: bytes` fields are excluded from `repr` so logs never carry document content.
+
+2C. **Adapter contract (`engines/base.py`).**
+
+```python
+@runtime_checkable
+class EngineAdapter(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def version(self) -> str: ...
+    def tag_page(self, page_pdf: bytes, page_text: PageText | None, options: TagOptions) -> TaggedPage: ...
+    def merge(self, pages: Sequence[TaggedPage], doc_meta: DocMeta) -> bytes: ...
+    def capabilities(self) -> EngineCapabilities: ...
+
+class EngineError(Exception):
+    def __init__(self, error_code: str, message: str) -> None   # e.g. ENGINE_NOT_CONFIGURED, INVALID_INPUT, ENCRYPTED_PDF
+```
+
+Contract rules the tests enforce: `tag_page` input must be exactly one page (else `EngineError("INVALID_INPUT")`); `merge` takes pages in any order, sorts them by `page_number`, rejects duplicates and an empty list, and accepts gaps, because a `partial` job merges the pages that succeeded (Spec 5); adapters never mutate their inputs.
+
+2D. **`FakeEngine` (`engines/fake.py`).** `tag_page`: open with pikepdf, add `/MarkInfo << /Marked true >>`, and build a `/StructTreeRoot` with one `/Document` element whose children are one `/P` per text block (or a single `/Figure` with `/Alt "Scanned page; text not recognised"` when there is no text and the page is image-only), with a `/ParentTree`; set `ocr_required` when the page has no text-layer and no `PageText`. It does not attach marked-content to page content streams, so veraPDF will still fail it; it exists to give downstream steps a structurally valid tagged PDF, not a compliant one. `merge`: concatenate the pages with pikepdf, rebuild one structure tree whose `/Document` holds each page's children in page order, set `/Lang`, `/Info /Title`, `/ViewerPreferences /DisplayDocTitle true`, and XMP `dc:title` plus `pdfuaid:part` when the profile has a part. `version` is the package version.
+
+2E. **Recipe (`recipe.py`).** `RecipeInputs` mirrors the fingerprint defined at the top of this document: `profile`, `engine_name | None`, `engine_version | None`, `validator_name`, `validator_version`, `model_alt_text`, `model_semantic_qa`, `model_classify`, `prompt_versions: dict[str, str]`, `guardrail_version | None`, `html_builder_version | None` (required for, and only allowed with, `html_first`; `engine_*` must be `None` for `html_first` and set otherwise). `compute_recipe` hashes `json.dumps(inputs.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=False)` encoded as UTF-8.
+
+2F. **Key-builder (`storage/keys.py`).** Pure functions returning strings: `incoming_key(tenant_id, upload_id)` → `{tenant}/incoming/{upload_id}.pdf`; `original_key(tenant_id, sha256)` → `{tenant}/originals/{sha256}.pdf`; `artifact_prefix(tenant_id, sha256, recipe)` → `{tenant}/artifacts/{sha256}/{recipe}/`; `evidence_prefix(tenant_id, sha256, recipe, job_id)` → `{tenant}/evidence/{sha256}/{recipe}/{job_id}/`; `page_key(tenant_id, job_id, page_number)` → `{tenant}/pages/{job_id}/{page:05d}.pdf`. Tenant and job ids are `UUID` objects, rendered lowercase.
+
+2G. **Fixtures.** `generate.py` writes, with fixed document ids and no timestamps: `born-digital-40p.pdf` (40 Letter pages; each has a Helvetica heading "Section N" and three paragraphs, so text-layer detection and page counts are testable) and `scanned-3p.pdf` (3 pages, each a single grey-scale image XObject with no text operators). Run as `python tests/fixtures/generate.py`; `test_fixtures.py` regenerates into a temporary directory and compares each page's content stream and image data.
+
+2H. **CI and Makefile.** `pipeline-tests` job in `required-checks.yml`: checkout, `setup-python` 3.11, `pip install "./services/pipeline[dev]"`, then in `services/pipeline`: `ruff check .`, `black --check .`, `mypy`, `pytest -q`. Add `needs.pipeline-tests.result` to the `All Required Checks` gate. Makefile: `test-pipeline` (`./venv/bin/pip install -e "services/pipeline[dev]"` once, then `cd services/pipeline && ../../venv/bin/pytest`), `typecheck-pipeline` (`mypy`), and both added to `help`.
+
+### Out of scope
+
+The PDFix and Adobe adapters (Spec 3 and step 9 of the ADR completion plan's build order), task entrypoints and Dockerfiles (Spec 3), the evidence assembler and signing (Spec 4: this spec only defines `EvidenceManifest` and its canonical bytes), S3 or DynamoDB clients, and moving worker modules into the package (Spec 9).
 
 ---
 
@@ -170,8 +246,8 @@ Nothing validates the produced file; nothing durable records the result. Target:
 | `infra/step-functions/pdf-remediation-v2.asl.json`                                                                   | Create                                                                                                                                                                                                                               |
 | `infra/terraform/step_functions.tf`                                                                                  | Add `aws_sfn_state_machine.pdf_remediation_v2` (keep v1 until Spec 9 removes it)                                                                                                                                                     |
 | `infra/terraform/dynamodb.tf`                                                                                        | Add `page_tasks` (pk `job_id`, sk `page_number`, TTL) and `artifact_index` (pk `tenant_sha`, sk `recipe`)                                                                                                                            |
-| `services/pipeline/recipe.py`                                                                                        | Create: the recipe fingerprint (canonical JSON and SHA-256, as defined at the top of this document), with golden-value tests                                                                                                         |
-| `services/pipeline/storage/keys.py`                                                                                  | Create: the shared tenant-prefixed key-builder every writer uses                                                                                                                                                                     |
+| `services/pipeline/src/mpa_pipeline/recipe.py`                                                                       | Create: the recipe fingerprint (canonical JSON and SHA-256, as defined at the top of this document), with golden-value tests                                                                                                         |
+| `services/pipeline/src/mpa_pipeline/storage/keys.py`                                                                 | Create: the shared tenant-prefixed key-builder every writer uses                                                                                                                                                                     |
 | `services/functions/ingest/main.py`                                                                                  | Create: runs before `StartExecution` (streamed SHA-256, encrypted-PDF rejection, `artifact_index` lookup, quota check after the lookup); on a hit records `cache_hit = true` and emits `job.completed` without starting an execution |
 | `services/functions/split/main.py`, `services/functions/merge/main.py` (Lambda that launches the merge Fargate task) | Create                                                                                                                                                                                                                               |
 | `services/functions/ocr/main.py`                                                                                     | Adapt to per-page input (`pageKey`) and write `page_tasks.textract_confidence`                                                                                                                                                       |
