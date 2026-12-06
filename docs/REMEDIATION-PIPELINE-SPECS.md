@@ -87,7 +87,7 @@ Engine calls are scattered and there is no contract: `tag_pdf` returns a literal
 | `services/pipeline/tests/fixtures/born-digital-40p.pdf`, `scanned-3p.pdf`                                             | Create (generated)                                                                                                                                                                                                                       |
 | `services/shared/models.py`                                                                                           | Unchanged. The plan placed `JobStatus` there; it lives in `mpa_pipeline.models` instead, so the shared module (3.9-era, used by the worker) does not grow a second job model. Spec 9 moves the remaining shared models into the package. |
 | `.github/workflows/required-checks.yml`                                                                               | Add a `pipeline-tests` job (Python 3.11: install `./services/pipeline[dev]`, `ruff check`, `black --check`, `mypy`, `pytest`) and add it to `All Required Checks`                                                                        |
-| `Makefile`                                                                                                            | Add `test-pipeline` and `typecheck-pipeline` targets (run in `venv/`), and add the package to `make lint`                                                                                                                                |
+| `Makefile`                                                                                                            | Add `test-pipeline` and `typecheck-pipeline` targets (run in `venv/`), (`make lint` already covers the package: Ruff picks up its `pyproject.toml`)                                                                                      |
 
 ### Acceptance criteria
 
@@ -97,7 +97,7 @@ Engine calls are scattered and there is no contract: `tag_pdf` returns a literal
 4. `compute_recipe` matches committed golden values for three input sets, changes when any single field changes, does not change when keys are reordered, and includes `html_builder_version` only for the `html_first` profile (a validation error otherwise).
 5. The key-builder produces exactly the layout in the design decisions above, and rejects a `tenant_id` that is not a UUID, a `sha256` that is not 64 lowercase hex characters, a recipe that is not 64 lowercase hex characters, and any path component containing `/` or `..`.
 6. `JobStatus` contains `partial`; `EvidenceManifest` round-trips through JSON, sorts its entries by path, and `canonical_bytes()` is byte-identical across runs (the input the KMS signature in Spec 4 is computed over).
-7. The committed fixtures equal the generator's output byte for byte.
+7. The committed fixtures match the generator's output: same page count, content streams and image data. (Compared structurally rather than byte for byte, so a pikepdf or qpdf upgrade that only changes serialisation does not fail the suite.)
 8. The `pipeline-tests` job passes in CI and is part of `All Required Checks`.
 
 ### Implementation
@@ -150,7 +150,7 @@ class EngineError(Exception):
     def __init__(self, error_code: str, message: str) -> None   # e.g. ENGINE_NOT_CONFIGURED, INVALID_INPUT, ENCRYPTED_PDF
 ```
 
-Contract rules the tests enforce: `tag_page` input must be exactly one page (else `EngineError("INVALID_INPUT")`); `merge` takes pages in any order and sorts them by `page_number`, and rejects gaps or duplicates; adapters never mutate their inputs.
+Contract rules the tests enforce: `tag_page` input must be exactly one page (else `EngineError("INVALID_INPUT")`); `merge` takes pages in any order, sorts them by `page_number`, rejects duplicates and an empty list, and accepts gaps, because a `partial` job merges the pages that succeeded (Spec 5); adapters never mutate their inputs.
 
 2D. **`FakeEngine` (`engines/fake.py`).** `tag_page`: open with pikepdf, add `/MarkInfo << /Marked true >>`, and build a `/StructTreeRoot` with one `/Document` element whose children are one `/P` per text block (or a single `/Figure` with `/Alt "Scanned page; text not recognised"` when there is no text and the page is image-only), with a `/ParentTree`; set `ocr_required` when the page has no text-layer and no `PageText`. It does not attach marked-content to page content streams, so veraPDF will still fail it; it exists to give downstream steps a structurally valid tagged PDF, not a compliant one. `merge`: concatenate the pages with pikepdf, rebuild one structure tree whose `/Document` holds each page's children in page order, set `/Lang`, `/Info /Title`, `/ViewerPreferences /DisplayDocTitle true`, and XMP `dc:title` plus `pdfuaid:part` when the profile has a part. `version` is the package version.
 
@@ -158,7 +158,7 @@ Contract rules the tests enforce: `tag_page` input must be exactly one page (els
 
 2F. **Key-builder (`storage/keys.py`).** Pure functions returning strings: `incoming_key(tenant_id, upload_id)` → `{tenant}/incoming/{upload_id}.pdf`; `original_key(tenant_id, sha256)` → `{tenant}/originals/{sha256}.pdf`; `artifact_prefix(tenant_id, sha256, recipe)` → `{tenant}/artifacts/{sha256}/{recipe}/`; `evidence_prefix(tenant_id, sha256, recipe, job_id)` → `{tenant}/evidence/{sha256}/{recipe}/{job_id}/`; `page_key(tenant_id, job_id, page_number)` → `{tenant}/pages/{job_id}/{page:05d}.pdf`. Tenant and job ids are `UUID` objects, rendered lowercase.
 
-2G. **Fixtures.** `generate.py` writes, with fixed document ids and no timestamps: `born-digital-40p.pdf` (40 Letter pages; each has a Helvetica heading "Section N" and three paragraphs, so text-layer detection and page counts are testable) and `scanned-3p.pdf` (3 pages, each a single grey-scale image XObject with no text operators). Run as `python tests/fixtures/generate.py`; `test_fixtures.py` regenerates into a temporary directory and compares bytes.
+2G. **Fixtures.** `generate.py` writes, with fixed document ids and no timestamps: `born-digital-40p.pdf` (40 Letter pages; each has a Helvetica heading "Section N" and three paragraphs, so text-layer detection and page counts are testable) and `scanned-3p.pdf` (3 pages, each a single grey-scale image XObject with no text operators). Run as `python tests/fixtures/generate.py`; `test_fixtures.py` regenerates into a temporary directory and compares each page's content stream and image data.
 
 2H. **CI and Makefile.** `pipeline-tests` job in `required-checks.yml`: checkout, `setup-python` 3.11, `pip install "./services/pipeline[dev]"`, then in `services/pipeline`: `ruff check .`, `black --check .`, `mypy`, `pytest -q`. Add `needs.pipeline-tests.result` to the `All Required Checks` gate. Makefile: `test-pipeline` (`./venv/bin/pip install -e "services/pipeline[dev]"` once, then `cd services/pipeline && ../../venv/bin/pytest`), `typecheck-pipeline` (`mypy`), and both added to `help`.
 
