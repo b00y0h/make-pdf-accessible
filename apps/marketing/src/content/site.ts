@@ -1,8 +1,15 @@
 // Single source of truth for navigation, dates and prices shown on the marketing site.
 // Prices mirror docs/business/BUSINESS-PLAN.md section 5; keep both in sync.
 
+// Which environment this export is built for. Unset or empty means production, so a plain local
+// build behaves like the live site; CI always sets it (dev, staging or prod). Only prod is
+// indexable: every other value, a typo included, gets noindex and a Disallow-all robots.txt.
+const env: string = process.env.NEXT_PUBLIC_SITE_ENV || 'prod';
+
 export const SITE = {
   name: 'Make PDF Accessible',
+  env,
+  indexable: env === 'prod',
   url: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://makepdfaccessible.com',
   appUrl:
     process.env.NEXT_PUBLIC_APP_URL ??
