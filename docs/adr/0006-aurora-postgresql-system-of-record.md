@@ -1,10 +1,10 @@
 # ADR-0006: Aurora PostgreSQL as system of record with DynamoDB for pipeline state; retire MongoDB, DocumentDB and OpenSearch Serverless
 
 - **Status:** Accepted
-- **Date:** 2026-09-28 (accepted 2026-10-10 with Lambda access through the Data API)
+- **Date:** 2026-09-28 (accepted 2026-10-10 with Lambda access through the Data API; amended 2026-12-06: the API is a Lambda function and uses the Data API)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** Persistence layer for API, dashboard, pipeline and inventory
-- **Related:** `docs/ENTERPRISE-READINESS-PRD.md`, `docs/INVENTORY-TRIAGE-PRD.md`, ADR-0008
+- **Related:** `docs/ENTERPRISE-READINESS-PRD.md`, `docs/ENTERPRISE-READINESS-SPECS.md` (Specs 1, 2 and 4), `docs/INVENTORY-TRIAGE-PRD.md`, ADR-0008
 
 ## Context
 
@@ -14,7 +14,7 @@ Constraints: strong tenant isolation with row-level security; relational reporti
 
 ## Decision
 
-We will use Aurora PostgreSQL Serverless v2 as the system of record for tenants, users, sites, inventory, documents, jobs, artifacts, triage decisions, review items, evidence pack manifests, publications, usage meters, audit log and billing, with row-level security keyed on `tenant_id` and `pgvector` available if semantic exports need embeddings later. DynamoDB keeps only high-write pipeline state (`page_tasks`, `artifact_index`, `crawl_frontier`, idempotency). MongoDB, DocumentDB, the dual-write layer, the DocumentDB Lambda layers and OpenSearch Serverless are removed. Nothing has been deployed to AWS, so the cutover is a code change with no production data to migrate. Lambda functions reach Aurora through the Data API; long-running services (the API, Fargate tasks) use ordinary connection pools. Tenant context is set per transaction (ADR-0008).
+We will use Aurora PostgreSQL Serverless v2 as the system of record for tenants, users, sites, inventory, documents, jobs, artifacts, triage decisions, review items, evidence pack manifests, publications, usage meters, audit log and billing, with row-level security keyed on `tenant_id` and `pgvector` available if semantic exports need embeddings later. DynamoDB keeps only high-write pipeline state (`page_tasks`, `artifact_index`, `crawl_frontier`, idempotency). MongoDB, DocumentDB, the dual-write layer, the DocumentDB Lambda layers and OpenSearch Serverless are removed. Nothing has been deployed to AWS, so the cutover is a code change with no production data to migrate. Every Lambda function, including the API (deployed on Lambda through Mangum), reaches Aurora through the Data API; only long-running Fargate tasks use ordinary connection pools. Tenant context is set per transaction (ADR-0008).
 
 ## Alternatives Considered
 
@@ -38,3 +38,7 @@ We will use Aurora PostgreSQL Serverless v2 as the system of record for tenants,
 **Neutral / Follow-ups**
 
 - Lambda connection management uses the Aurora Data API (decided 2026-10-10); revisit RDS Proxy only if per-query latency becomes a problem.
+
+## Amendments
+
+- 2026-12-06: The Decision said the API uses a connection pool as a long-running service. The API is deployed on Lambda through Mangum, so it uses the Data API like every other Lambda function; a shared helper issues `SET LOCAL app.tenant_id` as the first statement of every transaction. Connection pools apply only to Fargate tasks.

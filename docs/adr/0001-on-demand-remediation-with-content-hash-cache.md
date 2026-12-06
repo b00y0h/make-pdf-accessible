@@ -4,7 +4,7 @@
 - **Date:** 2026-09-28 (accepted 2026-10-10 with the cache key widened to a recipe fingerprint)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** Remediation pipeline, storage layout, API job model
-- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/INTEGRATIONS-PRD.md` (Accessible Link), ADR-0002, ADR-0004
+- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/REMEDIATION-PIPELINE-SPECS.md` (recipe fingerprint and Spec 5), `docs/INTEGRATIONS-PRD.md` (Accessible Link), ADR-0002, ADR-0003, ADR-0004, ADR-0008, ADR-0011
 
 ## Context
 
@@ -38,5 +38,7 @@ We will identify every document by the SHA-256 of its bytes within a tenant, key
 **Neutral / Follow-ups**
 
 - Scheduled backlog runs are a policy on top (Maintain stage); the cache key must be documented in the API.
-- Define the recipe fingerprint's fields and hashing in the pipeline execution spec.
+- The recipe fingerprint's fields and hashing are defined at the top of `docs/REMEDIATION-PIPELINE-SPECS.md` (2026-12-06).
+- Cache-hit jobs are not metered or billed.
+- Decide artifact delete semantics under shared content-addressed keys: a document delete decrements references and removes an artifact only when nothing references it, and never touches evidence under retention.
 - Revisit if per-tenant deduplication across tenants (shared public documents) becomes valuable.

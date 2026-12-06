@@ -60,6 +60,8 @@ The motivating gaps:
 
 ## INFORMATION ARCHITECTURE
 
+Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing`, `/solutions/higher-ed`, `/solutions/government`, `/solutions/legal`, `/free-report`, `/check`, `/pilot`, `/trust`, `/accessibility`, `/security`, `/bot`, plus the 404 page. `/solutions/legal` is not in the target list below; the other target routes are planned.
+
 ```
 /                       Home: the loop in one screen, free website report CTA, deadline countdown, how it works, evidence pack sample, prices teaser, trust strip
 /product                The six stages with screenshots; Accessible Link; connectors
@@ -95,7 +97,7 @@ The motivating gaps:
 - Positioning line: "Every document on your site, made accessible, with proof."
 - Home page sections, in order: headline + free report CTA; the deadline (April 26, 2027 / 2028 with a live countdown, no autoplaying motion); the six-stage loop with one sentence each; "What you get" (accessible PDF or HTML, published back, evidence pack); "Why not just tag" (commodity tagging vs the whole job, honest about engines used); pricing teaser; trust strip (ACR, security, no automatic-compliance claims); pilot CTA.
 - Tone: plain, specific, numbers with sources; no exclamation marks; no "magic".
-- Copy guardrails: banned phrases list in `apps/marketing/content/banned-phrases.json`; every claim about accuracy links to `/accuracy`.
+- Copy guardrails: banned phrases list in `apps/marketing/src/content/banned-phrases.json` (checked by `apps/marketing/scripts/check-banned-phrases.mjs`); every claim about accuracy links to `/accuracy`.
 
 ## FEATURE 2 — FREE WEBSITE REPORT
 
@@ -125,12 +127,12 @@ The motivating gaps:
 
 ## TECHNICAL DESIGN
 
-- **App:** `apps/marketing` (Next.js 15, React 19, TypeScript, Tailwind CSS 3.4, `output: 'export'`, `trailingSlash: true` so S3 keys map to `index.html`, `images.unoptimized: true`). MDX via `@next/mdx` in a later slice; v1 pages are TSX with content constants.
+- **App:** `apps/marketing` (Next.js 16, React 19, TypeScript, Tailwind CSS 4, `output: 'export'`, `trailingSlash: true` so S3 keys map to `index.html`, `images.unoptimized: true`). MDX via `@next/mdx` in a later slice; v1 pages are TSX with content constants.
 - **Design system:** tokens in `apps/marketing/src/styles/tokens.css` (color, type scale, spacing, motion), dark mode via `prefers-color-scheme`, focus ring token, minimum 44×44 px targets, system font stack (no third-party font requests) with an optional self-hosted variable font.
 - **Infrastructure:** `infra/terraform/modules/static-site` creates the private S3 bucket (SSE-S3, versioning, OAC-only bucket policy), CloudFront distribution (HTTP/3, TLS 1.2_2021, compression, response headers policy with CSP/HSTS, CloudFront Function that rewrites `/path` → `/path/index.html` and redirects `www` → apex, WAF association, standard logging to the existing logs bucket), and outputs bucket name and distribution id. `infra/terraform/marketing.tf` instantiates it with the existing ACM certificate from `domains.tf`.
 - **DNS:** DNSimple (existing runbook): ALIAS apex → distribution, CNAME `www` → distribution.
 - **CI/CD:** `.github/workflows/marketing-site.yml`: lint, typecheck, build, axe over every exported page (Playwright + `@axe-core/playwright` against a local static server), banned-phrase check, Lighthouse CI budgets; on `main`, assume `AWS_WEB_DEPLOY_ROLE_ARN` via OIDC, `aws s3 sync` with cache headers, CloudFront invalidation of `/*`, deployment summary.
-- **Environments:** `staging.makepdfaccessible.com` (staging account) and production; preview builds as artifacts on pull requests.
+- **Environments:** dev and staging run in the dev account (ADR-0010; dev is previewed today on its CloudFront address through the `infra/terraform/marketing-preview` root) and production in the prod account; `staging.makepdfaccessible.com` once its DNS exists; preview builds as artifacts on pull requests.
 - **Analytics:** CloudFront standard logs to the logs bucket plus a cookieless analytics script (self-hosted or a privacy-focused vendor) loaded only after consent-free evaluation; no PII in analytics.
 - **Forms security:** rate limits in the API, honeypot, CAPTCHA with accessible alternative, CSP `connect-src` limited to the API host.
 
@@ -145,7 +147,7 @@ The motivating gaps:
 | `NEXT_PUBLIC_ANALYTICS_ENDPOINT`                     | Cookieless analytics collector       | `https://...`                                      |
 | `MARKETING_S3_BUCKET` (CI variable)                  | Deploy target                        | Terraform output `marketing_site_bucket`           |
 | `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` (CI variable) | Invalidation target                  | Terraform output `marketing_site_distribution_id`  |
-| `AWS_WEB_DEPLOY_ROLE_ARN` (CI secret)             | OIDC role (exists)                   | `arn:aws:iam::...:role/...-github-web-deploy-role` |
+| `AWS_WEB_DEPLOY_ROLE_ARN` (CI secret)                | OIDC role (exists)                   | `arn:aws:iam::...:role/...-github-web-deploy-role` |
 
 ## TESTING STRATEGY
 
@@ -170,7 +172,7 @@ The motivating gaps:
 1. **CRM.** HubSpot (free tier is enough to start) vs Pipedrive; decide before M2.
 2. **CAPTCHA vendor.** Cloudflare Turnstile has an accessible mode; confirm it works with screen readers in our tests, otherwise fall back to email verification only.
 3. **Headless CMS for resources** once non-engineers write content; candidates: Keystatic (git-based), Contentful. Decide at M3.
-4. **Staging domain** in the staging account: `staging.makepdfaccessible.com` requires a certificate in that account; confirm DNSimple delegation.
+4. **Staging domain** in the dev account (where staging runs): `staging.makepdfaccessible.com` needs an ACM certificate there and DNSimple validation records.
 
 ## RISKS
 

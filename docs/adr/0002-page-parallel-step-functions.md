@@ -1,10 +1,10 @@
 # ADR-0002: Page-parallel orchestration on Step Functions Distributed Map with Lambda and Fargate
 
 - **Status:** Accepted
-- **Date:** 2026-09-28 (accepted 2026-10-10)
+- **Date:** 2026-09-28 (accepted 2026-10-10; amended 2026-12-06: ingest runs before the state machine)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** Remediation pipeline compute and orchestration
-- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, ADR-0001, ADR-0003
+- **Related:** `docs/REMEDIATION-PIPELINE-PRD.md`, `docs/REMEDIATION-PIPELINE-SPECS.md` (Specs 2 to 5, 9), ADR-0001, ADR-0003, ADR-0008
 
 ## Context
 
@@ -14,7 +14,7 @@ Constraints: p95 upload-to-evidence under 10 minutes for 50 pages; 1,000 concurr
 
 ## Decision
 
-We will orchestrate every job with one Step Functions state machine: an ingest step, a split step, a Distributed Map over pages (OCR when needed, tag, describe), then merge, validate, semantic QA, exports, evidence and notify. Light steps run on Lambda; engine and validator steps run as Fargate tasks invoked through the Step Functions ECS integration. Per-tenant-tier concurrency limits are set on the Map. The Celery worker and Redis broker are retired.
+We will orchestrate every job with one Step Functions state machine. Ingest (hashing, checks and the cache lookup) runs before `StartExecution`, so a cache hit returns without starting an execution (ADR-0001); the machine starts with a split step, then a Distributed Map over pages (OCR when needed, tag, describe), then merge, validate, semantic QA, exports, evidence and notify. Light steps run on Lambda; engine and validator steps run as Fargate tasks invoked through the Step Functions ECS integration. Per-tenant-tier concurrency limits are set on the Map through `MaxConcurrencyPath`, from the tenant's plan limits. The Celery worker and Redis broker are retired.
 
 ## Alternatives Considered
 
@@ -41,3 +41,7 @@ We will orchestrate every job with one Step Functions state machine: an ingest s
 - Measure PDFix merge fidelity on the eval set before committing to single-page units.
 - Define per-tier Map concurrency in Terraform variables.
 - New accounts start at 10 concurrent Lambda executions and 6 Fargate vCPU. Increases to 1,000 and 100 were requested for the dev account on 2026-10-10; request the prod account's before any load test. Dev and staging share the dev account's limits.
+
+## Amendments
+
+- 2026-12-06: Ingest moved out of the state machine to run before `StartExecution`, because only that satisfies ADR-0001's requirement that a cache hit returns without running the pipeline. The Map's concurrency is read per job from the tenant's plan limits through `MaxConcurrencyPath`.

@@ -13,7 +13,7 @@
 The current pipeline is two parallel half-implementations:
 
 - A Celery worker (`services/worker/worker.py`, `process_pdf`) that extracts text, tables and images with pdfplumber and PyMuPDF, builds semantic HTML through `services/worker/src/semantic_html_builder.py`, uploads artifacts to S3, and then writes **hardcoded scores** (`overall: 92`) and stores the **original file** as the "accessible PDF" (`accessible/{doc_id}/accessible.pdf`, comment `# For now, same as original`).
-- A Step Functions workflow (`infra/step-functions/pdf-processing-workflow.json`, seven Lambda states: OCR → Structure → AltText → TagPDF → Exports → Validate → Notify) whose Tag (`services/functions/tag_pdf/main.py`, `tags_applied = 25`), AltText (`services/functions/alt_text/main.py`) and Validate (`services/functions/validate/main.py`) handlers are mocks. The Structure function (`services/functions/structure/services.py`) makes a real Bedrock call with an outdated model id. `services/functions/validator/validation_service.py` scores the app's own JSON, never the produced PDF.
+- An orphaned Step Functions workflow (`infra/step-functions/pdf-processing-workflow.json`; it is deployed by Terraform but nothing starts it, so the Celery worker is the only live path), with seven Lambda states: OCR → Structure → AltText → TagPDF → Exports → Validate → Notify) whose Tag (`services/functions/tag_pdf/main.py`, `tags_applied = 25`), AltText (`services/functions/alt_text/main.py`) and Validate (`services/functions/validate/main.py`) handlers are mocks. The Structure function (`services/functions/structure/services.py`) makes a real Bedrock call with an outdated model id. `services/functions/validator/validation_service.py` scores the app's own JSON, never the produced PDF.
 
 Real and reusable: upload and S3 layout, SQS ingest and the router Lambda (`services/functions/router/main.py`), Textract OCR (`services/functions/ocr/`), the Bedrock client under `services/worker/src/pdf_worker/aws/bedrock.py`, the semantic HTML builder, the chunking and Markdown exports, timeout and quota enforcement in `services/shared/`, and the dashboard's document and alt-text review screens.
 
@@ -31,11 +31,11 @@ The motivating gaps:
 ### Locked Scope Decisions
 
 1. **Engine adapter interface with PDFix as engine one, Adobe Auto-Tag as engine two.** No in-house tagger. Engines run in containers on Fargate; the adapter contract is per page in, tagged page out, plus a merge step. (ADR-0003)
-2. **Page-level parallelism through Step Functions Distributed Map.** Split → per-page Map (OCR if needed, tag, alt text) → merge → validate → semantic QA → evidence → publish hooks. (ADR-0002)
-3. **Content-addressed artifacts.** Documents are keyed by SHA-256 of the input bytes per tenant; the pipeline profile (engine, version, options) is part of the cache key. (ADR-0001)
+2. **Page-level parallelism through Step Functions Distributed Map.** Ingest runs before `StartExecution` so a cache hit never starts an execution; the machine begins at split. Split → per-page Map (OCR if needed, tag, alt text) → merge → validate → semantic QA → evidence → publish hooks. (ADR-0002)
+3. **Content-addressed artifacts.** Documents are keyed by SHA-256 of the input bytes per tenant; artifacts and evidence are keyed by `(tenant, sha256, recipe)`. `recipe` is the SHA-256 of the canonical (sorted-key) JSON of the profile, engine name and version, validator name and version, the three `BEDROCK_MODEL_*` ids, the prompt versions, the Guardrail version and, for `html_first` only, `HTML_BUILDER_VERSION`. Changing any of them produces fresh output. (ADR-0001)
 4. **veraPDF is the validator of record for PDF output; axe-core plus an HTML validator for HTML output.** Raw reports ship in the evidence pack. (ADR-0004)
 5. **Semantic QA is scored per element with confidence** by a Bedrock model, and routes low-confidence elements to the review workbench. A document is `remediated` after automated steps, `verified` only after review clears.
-6. **Bedrock through the Anthropic Bedrock (Mantle) client; model ids are configuration, never literals in code.** Default `anthropic.claude-opus-5` for semantic QA and alt text; `anthropic.claude-sonnet-5` is the measured cost step-down; `anthropic.claude-haiku-4-5` for cheap classification. (ADR-0011)
+6. **Bedrock through the Anthropic SDK's `AnthropicBedrock` client over bedrock-runtime, invoked only through US inference profiles; model ids are configuration, never literals in code.** Default `us.anthropic.claude-opus-5-5` for semantic QA and alt text; `us.anthropic.claude-sonnet-5-5` is the eval-gated cost step-down per role; `us.anthropic.claude-haiku-5-5` for cheap classification. Judgments use structured outputs (`output_config.format`). (ADR-0011)
 7. **Textract only when a page has no usable text layer.** Born-digital pages skip OCR.
 8. **The Celery worker path is retired.** One pipeline (Step Functions) serves upload, API, CMS connectors and the Accessible Link. The worker's extraction and HTML-building code moves into pipeline steps; Celery, Redis-as-broker and `services/worker/worker.py` go away.
 9. **Profiles, not flags.** A job runs a named profile (`pdf_ua1_standard`, `pdf_ua2_math`, `html_first`, `forms`) that fixes engine, validator profile, output set and QA thresholds.
@@ -54,8 +54,8 @@ The motivating gaps:
 
 1. Submitting a born-digital PDF through `POST /v1/jobs` with profile `pdf_ua1_standard` produces `tagged.pdf` whose veraPDF report (`validator/verapdf.json` in the evidence pack) has `failedChecks == 0` for ≥ 95% of the eval set, and every produced PDF has `/Lang`, `/Title`, a tagged structure tree, and `pdfuaid:part` metadata (checked by an independent script, not the engine).
 2. A 200-page born-digital PDF completes upload-to-evidence in p95 ≤ 10 minutes, and no single page task runs longer than 120 seconds; a failing page retries twice and, on final failure, the document status is `partial` with the failed page numbers listed, never a silent success.
-3. Resubmitting bytes with the same SHA-256 and profile returns `cache_hit: true` and the existing artifact set within 2 seconds; changing the profile or engine version creates a new job.
-4. Every completed job has an evidence pack at `evidence/{tenant}/{sha256}/{profile}/{job_id}/` containing `evidence.json` (schema `evidence.v1`), `validator/verapdf.json` or `validator/axe.json` and `validator/html-validator.json`, `qa/elements.jsonl` (per-element semantic scores), `timeline.jsonl` (stage events), and `manifest.sig`; the bucket enforces Object Lock in compliance mode for the tenant's retention period.
+3. Resubmitting bytes with the same SHA-256 and recipe returns `cache_hit: true` and the existing artifact set within 2 seconds without starting an execution; changing anything in the recipe (profile, engine or validator version, a model id or prompt version) creates a new job.
+4. Every completed job has an evidence pack at `{tenant_id}/evidence/{sha256}/{recipe}/{job_id}/` containing `evidence.json` (schema `evidence.v1`), `validator/verapdf.json` or `validator/axe.json` and `validator/html-validator.json`, `qa/elements.jsonl` (per-element semantic scores), `timeline.jsonl` (stage events), `manifest.json` (every file in the pack with its SHA-256) and `manifest.sig` (the KMS signature over `sha256(manifest.json)`); the bucket enforces Object Lock for the tenant's retention period, in compliance mode in prod and governance mode in dev and staging.
 5. For every figure, `qa/elements.jsonl` contains an alt-text entry with `confidence` in [0,1]; entries under the profile threshold (default 0.75) appear as open items in `GET /v1/review/items?document_id=`; a document reaches `verified` only when open items are zero.
 6. The HTML output for profile `html_first` passes axe-core with zero violations and the Nu HTML checker with zero errors on the eval set, keeps heading hierarchy without skipped levels, marks tables with `<th scope>` and captions, and includes `lang` and a `<title>`.
 7. Scanned pages (no text layer) route through Textract; the OCR confidence per page is recorded in the evidence pack and pages under 0.80 mean confidence are flagged for review.
@@ -94,7 +94,7 @@ jobs
   - profile: text                                     // pdf_ua1_standard | pdf_ua2_math | html_first | forms
   - engine: text                                      // pdfix | adobe_autotag
   - engine_version, validator_version, qa_model_id: text
-  - cache_key: text [indexed]                         // sha256 + profile + engine_version
+  - cache_key: text [indexed]                         // tenant_id#sha256#recipe
   - cache_hit: bool
   - status: enum(queued, splitting, processing_pages, merging, validating, qa, evidence, completed, partial, failed, cancelled)
   - failed_pages: int[]
@@ -154,7 +154,7 @@ page_tasks: pk = job_id, sk = page_number
 ### DynamoDB — `artifact_index`
 
 ```
-artifact_index: pk = tenant_id#sha256, sk = profile#engine_version
+artifact_index: pk = tenant_id#sha256, sk = recipe
   - job_id, status, s3_prefix, updated_at
 ```
 
@@ -170,9 +170,11 @@ Entry points: dashboard upload (presigned S3 PUT, already in `services/api/app/r
 
 Flow:
 
-1. Bytes land in `pdf_originals` under `incoming/{tenant}/{uuid}.pdf`.
-2. The ingest step (Lambda) computes SHA-256, page count, text-layer presence, byte size, and `document_class` heuristics; runs the existing file-signature and ClamAV checks (`services/shared/file_signature_validation.py`, `services/shared/security_validation.py`); rejects encrypted PDFs with a clear error; enforces quota (`services/shared/quota_enforcement.py`).
-3. Looks up `artifact_index[tenant#sha256][profile#engine_version]`. On hit, creates a job with `cache_hit = true`, links artifacts, emits `job.completed`, and returns. On miss, moves the object to `originals/{tenant}/{sha256}.pdf` (idempotent) and starts the state machine.
+Ingest runs before `StartExecution`, called by every entry point, so a cache hit never starts the state machine.
+
+1. Bytes land in `pdf_originals` under `{tenant_id}/incoming/{uuid}.pdf`.
+2. The ingest step (Lambda) computes SHA-256, page count, text-layer presence, byte size, and `document_class` heuristics; runs the existing file-signature and ClamAV checks (`services/shared/file_signature_validation.py`, `services/shared/security_validation.py`); rejects encrypted PDFs with a clear error.
+3. Computes the recipe and looks up `artifact_index[tenant_id#sha256][recipe]`. On hit, creates a job with `cache_hit = true`, links artifacts, references the original job's evidence pack, emits `job.completed`, and returns; cache hits are not metered or billed. On miss, enforces quota (`services/shared/quota_enforcement.py`), moves the object to `{tenant_id}/originals/{sha256}.pdf` (idempotent) and starts the state machine.
 
 Request shape:
 
@@ -194,9 +196,9 @@ Response: `{ "job_id", "document_id", "status": "queued" | "completed", "cache_h
 State machine `pdf-remediation-v2` (replaces `infra/step-functions/pdf-processing-workflow.json`):
 
 ```
-Ingest (Lambda)
- └─ Split (Lambda; pikepdf writes single-page PDFs to pdf_temp/{job}/pages/{n}.pdf; writes page_tasks rows)
-     └─ Distributed Map over pages (max concurrency per tenant tier: 50 Team, 200 Campus, 500 System)
+(Ingest runs before StartExecution; see Feature 1)
+Split (Lambda; pikepdf writes single-page PDFs to pdf_temp {tenant_id}/pages/{job_id}/{n}.pdf; writes page_tasks rows)
+     └─ Distributed Map over pages (MaxConcurrencyPath from plan_limits per tenant tier; defaults 50 Team, 200 Campus, 500 System)
           ├─ NeedsOCR? → Textract (async, existing ocr function) → page text JSON
           ├─ Tag page (Fargate task via engine adapter; input page PDF + page text; output tagged page PDF + structure JSON)
           └─ Describe figures (Lambda → Bedrock; input figure crops + surrounding text; output alt text + confidence)
@@ -204,7 +206,7 @@ Ingest (Lambda)
      └─ Validate (Fargate; veraPDF CLI with profile PDF/UA-1 or PDF/UA-2 → JSON)
      └─ Semantic QA (Lambda → Bedrock; samples reading order, headings, tables, alt text; writes qa/elements.jsonl and review_items)
      └─ Exports (Lambda; HTML via semantic_html_builder, Markdown, CSV tables, optional EPUB)
-     └─ Evidence (Lambda; writes evidence.json, timeline, manifest, KMS-signs, Object Lock)
+     └─ Evidence (Lambda; writes evidence.json, timeline, manifest.json; KMS-signs the manifest; Object Lock)
      └─ Notify (Lambda; webhooks with HMAC, EventBridge job.completed, connector publish hooks)
 ```
 
@@ -241,15 +243,16 @@ Engines: `pdfix` (SDK in a container image `engine-pdfix`, license from Secrets 
 {
   "schema": "evidence.v1",
   "document": {"id": "...", "sha256": "...", "title": "...", "pages": 42, "class": "born_digital"},
-  "job": {"id": "...", "profile": "pdf_ua1_standard", "engine": {"name": "pdfix", "version": "..."}, "validator": {"name": "veraPDF", "version": "...", "profile": "PDF/UA-1"}, "qa_model": "anthropic.claude-opus-5", "prompt_version": "qa.v3", "started_at": "...", "completed_at": "..."},
+  "job": {"id": "...", "profile": "pdf_ua1_standard", "engine": {"name": "pdfix", "version": "..."}, "validator": {"name": "veraPDF", "version": "...", "profile": "PDF/UA-1"}, "recipe": "<sha256>", "models": {"alt_text": "us.anthropic.claude-opus-5-5", "semantic_qa": "us.anthropic.claude-opus-5-5", "classify": "us.anthropic.claude-haiku-5-5"}, "prompt_versions": {"alt_text": "alt_text.v1", "qa": "qa.v3"}, "started_at": "...", "completed_at": "..."},
   "results": {"validator_failed_checks": 0, "validator_passed_checks": 133, "qa_elements": 38, "qa_flagged": 3, "ocr_pages": 0, "status": "remediated"},
   "review": {"items_total": 3, "items_resolved": 3, "verified_by": "user-uuid", "verified_at": "..."},
   "artifacts": [{"kind": "tagged_pdf", "s3_key": "...", "sha256": "..."}, ...],
   "timeline": "timeline.jsonl",
-  "cost": {"cents": 187, "per_page_cents": 4.45},
-  "signature": {"kms_key_arn": "...", "manifest_sha256": "...", "signed_at": "..."}
+  "cost": {"cents": 187, "per_page_cents": 4.45}
 }
 ```
+
+The signature is not inside `evidence.json` (a file cannot contain a digest of itself). `manifest.json` lists `evidence.json` and every report and artifact with its SHA-256, plus the signing key ARN and time; `manifest.sig` is the KMS signature (RSASSA_PKCS1_V1_5_SHA_256) over `sha256(manifest.json)`.
 
 A human-readable PDF rendering of the pack (itself tagged and validated) is generated for export, plus a tenant-wide conformance report (CSV and PDF) in the dashboard.
 
@@ -280,54 +283,54 @@ Dashboard route `/review` (replaces the alt-text-only screen at `dashboard/src/a
 
 ## ENVIRONMENT VARIABLES
 
-| Var                                                                                       | Purpose                                         | Example (placeholder)                                                              |
-| ----------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `PIPELINE_STATE_MACHINE_ARN`                                                              | Step Functions v2 ARN                           | `arn:aws:states:us-east-1:123456789012:stateMachine:...`                           |
-| `PDF_ORIGINALS_BUCKET`, `PDF_TEMP_BUCKET`, `PDF_ACCESSIBLE_BUCKET`, `PDF_EVIDENCE_BUCKET` | Storage                                         | bucket names from Terraform outputs                                                |
-| `PAGE_TASKS_TABLE`, `ARTIFACT_INDEX_TABLE`                                                | DynamoDB pipeline state                         | table names                                                                        |
-| `DATABASE_URL`                                                                            | Aurora PostgreSQL                               | `postgresql://...` (from Secrets Manager)                                          |
-| `BEDROCK_MODEL_ALT_TEXT`, `BEDROCK_MODEL_SEMANTIC_QA`, `BEDROCK_MODEL_CLASSIFY`           | Model ids                                       | `anthropic.claude-opus-5`, `anthropic.claude-opus-5`, `anthropic.claude-haiku-4-5` |
-| `BEDROCK_REGION`                                                                          | Bedrock region for the Anthropic Bedrock client | `us-east-1`                                                                        |
-| `ENGINE_DEFAULT`                                                                          | Engine for profiles without an override         | `pdfix`                                                                            |
-| `PDFIX_LICENSE_KEY`                                                                       | Secrets Manager reference                       | `arn:aws:secretsmanager:...`                                                       |
-| `ADOBE_CLIENT_ID`, `ADOBE_CLIENT_SECRET`                                                  | Secrets Manager references                      | `arn:aws:secretsmanager:...`                                                       |
-| `VERAPDF_PROFILE_DEFAULT`                                                                 | Validator profile                               | `PDFUA_1`                                                                          |
-| `EVIDENCE_SIGNING_KEY_ARN`                                                                | KMS asymmetric key for manifests                | `arn:aws:kms:...`                                                                  |
-| `QA_CONFIDENCE_THRESHOLD`                                                                 | Default review threshold                        | `0.75`                                                                             |
-| `EVENT_BUS_NAME`                                                                          | EventBridge bus for stage events                | `mpa-pipeline`                                                                     |
+| Var                                                                                       | Purpose                                         | Example (placeholder)                                                                           |
+| ----------------------------------------------------------------------------------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `PIPELINE_STATE_MACHINE_ARN`                                                              | Step Functions v2 ARN                           | `arn:aws:states:us-east-1:123456789012:stateMachine:...`                                        |
+| `PDF_ORIGINALS_BUCKET`, `PDF_TEMP_BUCKET`, `PDF_ACCESSIBLE_BUCKET`, `PDF_EVIDENCE_BUCKET` | Storage                                         | bucket names from Terraform outputs                                                             |
+| `PAGE_TASKS_TABLE`, `ARTIFACT_INDEX_TABLE`                                                | DynamoDB pipeline state                         | table names                                                                                     |
+| `DATABASE_URL`                                                                            | Aurora PostgreSQL                               | `postgresql://...` (from Secrets Manager)                                                       |
+| `BEDROCK_MODEL_ALT_TEXT`, `BEDROCK_MODEL_SEMANTIC_QA`, `BEDROCK_MODEL_CLASSIFY`           | Model ids (US inference profiles)               | `us.anthropic.claude-opus-5-5`, `us.anthropic.claude-opus-5-5`, `us.anthropic.claude-haiku-5-5` |
+| `BEDROCK_REGION`                                                                          | Bedrock region for the Anthropic Bedrock client | `us-east-1`                                                                                     |
+| `ENGINE_DEFAULT`                                                                          | Engine for profiles without an override         | `pdfix`                                                                                         |
+| `PDFIX_LICENSE_KEY`                                                                       | Secrets Manager reference                       | `arn:aws:secretsmanager:...`                                                                    |
+| `ADOBE_CLIENT_ID`, `ADOBE_CLIENT_SECRET`                                                  | Secrets Manager references                      | `arn:aws:secretsmanager:...`                                                                    |
+| `VERAPDF_PROFILE_DEFAULT`                                                                 | Validator profile                               | `PDFUA_1`                                                                                       |
+| `EVIDENCE_SIGNING_KEY_ARN`                                                                | KMS asymmetric key for manifests                | `arn:aws:kms:...`                                                                               |
+| `QA_CONFIDENCE_THRESHOLD`                                                                 | Default review threshold                        | `0.75`                                                                                          |
+| `EVENT_BUS_NAME`                                                                          | EventBridge bus for stage events                | `mpa-pipeline`                                                                                  |
 
 ## TESTING STRATEGY
 
 - **Unit:** adapter contract tests with a fake engine; split/merge round-trip on fixture PDFs (`e2e/fixtures/*.pdf`, `tests/fixtures/`); evidence manifest signing and verification; cache-key derivation.
 - **Integration (LocalStack + Step Functions Local):** the state machine runs end to end against the fake engine; failure injection on one page yields `partial` with the right page list; cache hit path returns without execution.
-- **Engine conformance:** a public eval set (`docs/eval/README.md`, 200 documents across classes) run nightly against PDFix and Adobe; veraPDF pass rate, semantic QA pass rate and cost per page recorded and published.
+- **Engine conformance:** a public eval set (`docs/eval/README.md`, 200 documents across classes) built by slice P1 and run nightly as a regression against the configured engines and models; veraPDF pass rate, semantic QA pass rate and cost per page recorded, and accuracy published monthly (ADR-0011). Any model change must pass the eval set's non-inferiority margin.
 - **Accessibility of outputs:** axe-core and Nu HTML checker on HTML outputs; PAC-style spot checks by the QA lead; screen-reader walkthroughs (NVDA, JAWS, VoiceOver) on a sample every release.
 - **Load:** 1,000 concurrent page tasks in staging; queue age and Fargate scaling alarms hold.
 - **Regression must-pass:** the three fixture documents in `e2e/fixtures/` produce identical evidence pack `results` across releases unless a changelog entry explains the difference.
 
 ## MILESTONES / ROLLOUT PLAN
 
-| Slice                                   | Scope                                                                                                                      | Value delivered alone                |
-| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| P0 — Truth                              | Delete mock scores and the returned-original artifact; demo shows only HTML/Markdown/CSV exports the pipeline really makes | Honest demo                          |
-| P1 — Engine + validate                  | PDFix adapter on Fargate for whole documents, veraPDF validate, evidence pack v1 with validator report                     | Real tagged PDFs with proof          |
-| P2 — Page parallel + cache              | Split, Distributed Map, merge, page_tasks, artifact_index, Accessible Link                                                 | Speed, resilience, on-demand         |
-| P3 — Alt text + semantic QA + workbench | Bedrock alt text with confidence, QA scoring, review_items, `/review`                                                      | Verified tier possible               |
-| P4 — HTML-first profile                 | Hardened HTML conversion with validation in the evidence pack                                                              | Web-page output                      |
-| P5 — Adobe adapter + eval publishing    | Second engine, nightly eval, public accuracy page                                                                          | Engine independence and public proof |
-| P6 — Worker retirement                  | Remove Celery/Redis broker, `services/worker/worker.py`; all entry points use the state machine                            | One pipeline to operate              |
+| Slice                                   | Scope                                                                                                                                               | Value delivered alone        |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| P0 — Truth                              | Delete mock scores and the returned-original artifact; demo shows only HTML/Markdown/CSV exports the pipeline really makes                          | Honest demo                  |
+| P1 — Engine + validate                  | PDFix adapter on Fargate for whole documents, veraPDF validate, evidence pack v1 with validator report, the eval set and its nightly regression run | Real tagged PDFs with proof  |
+| P2 — Page parallel + cache              | Split, Distributed Map, merge, page_tasks, artifact_index, Accessible Link                                                                          | Speed, resilience, on-demand |
+| P3 — Alt text + semantic QA + workbench | Bedrock alt text with confidence, QA scoring, review_items, `/review`                                                                               | Verified tier possible       |
+| P4 — HTML-first profile                 | Hardened HTML conversion with validation in the evidence pack                                                                                       | Web-page output              |
+| P5 — Adobe adapter                      | Second engine and per-engine accuracy on the eval set                                                                                               | Engine independence          |
+| P6 — Worker retirement                  | Remove Celery/Redis broker, `services/worker/worker.py`; all entry points use the state machine                                                     | One pipeline to operate      |
 
 ## OPEN QUESTIONS
 
 1. **PDFix per-page merge fidelity.** Does PDFix's SDK preserve cross-page structures (tables spanning pages, running headers) when pages are tagged independently? If not, the Map unit becomes a page range. Decide during P2 with the eval set.
-2. **Object Lock retention default.** 3 years vs 7 years affects storage cost; legal input needed before P1 ships to a customer.
+2. **Object Lock retention default.** Decided (ADR-0004): 3 years by default (`evidence_retention_days = 1095`), extended per tenant by contract up to 7 years and never shortened. Counsel's written confirmation is still needed before a customer pack is written to a compliance-mode bucket.
 3. **Where does OCR text go for born-digital pages with partial text layers (mixed class)?** Per-page decision using text coverage ratio; threshold to be measured.
 4. **Should semantic QA sample or score every element?** Start with sampling caps for cost; measure whether flagged rates justify full scoring on Campus and above.
 
 ## RISKS
 
 - **Engine license cost at scale.** Mitigation: Adobe adapter; per-page cost meter with alerts.
-- **Bedrock throughput limits on burst.** Mitigation: cross-region inference profiles, queue-backed concurrency limits per tenant, batch API for scheduled backlog runs.
+- **Bedrock throughput limits on burst.** Mitigation: US geographic inference profiles, queue-backed concurrency limits per tenant, batch API for scheduled backlog runs.
 - **Fargate cold start latency for single-page on-demand requests.** Mitigation: warm pool for the Accessible Link path; Lambda-hosted engine for pages under a size threshold if the SDK permits.
 
 ---

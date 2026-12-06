@@ -4,7 +4,7 @@
 
 **Status:** Draft v1.0 (2026-09-28)
 **Parent:** `docs/PLATFORM-PRD.md` (stages Publish, Maintain)
-**Implements ADRs:** ADR-0001 (Accessible Link cache), ADR-0007 (Cognito identity; connector keys), ADR-0008 (tenant isolation for connector credentials)
+**Implements ADRs:** ADR-0001 (Accessible Link cache), ADR-0005 (HTML-first publish-back), ADR-0007 (Cognito identity; connector keys; on hold), ADR-0008 (tenant isolation for connector credentials)
 
 ---
 
@@ -27,7 +27,7 @@ The motivating gaps:
 3. **WordPress first, Drupal second, LTI 1.3 third.** Same API, three thin clients.
 4. **LTI 1.3 with LTI Advantage (Deep Linking, Names and Roles, Assignment and Grade Services not required)**; certified against Canvas, Blackboard, D2L and Moodle in that order.
 5. **The public API is versioned under `/v1` only**; the legacy unprefixed routers are removed after a deprecation window; `openapi.yaml` is generated from the app and committed.
-6. **Webhooks are HMAC-SHA256 signed with a per-endpoint secret, include a timestamp, and are retried with backoff for 24 hours**; a signature verification snippet ships in each plugin.
+6. **Webhooks are HMAC-SHA256 signed with a per-endpoint secret, include a timestamp, and are retried with backoff for 24 hours**; a signature verification snippet ships in each plugin. One format everywhere: header `X-MPA-Signature: t=<unix seconds>, v1=<hex HMAC-SHA256 of "<t>.<raw body>">`; receivers reject timestamps more than 5 minutes old. Every verifier we ship (plugins and the API's inbound webhook route) accepts this format.
 7. **Accessible Link is a product surface**, not a demo: custom domain support (`a11y.example.edu` CNAME to CloudFront), analytics on usage, and a "preparing" page that is itself accessible.
 
 ### What This Is NOT
@@ -47,7 +47,7 @@ The motivating gaps:
 4. Installing the LTI 1.3 tool in Canvas lets an instructor open "Accessible files" for a course, see the course's PDFs with inventory status, request remediation, and get the accessible version linked back into the course files or module item; the tool passes the IMS certification suite for Core and Deep Linking.
 5. `POST /v1/jobs`, `GET /v1/jobs/{id}`, `GET /v1/documents/{id}`, evidence and webhook endpoints are documented in a generated `openapi.yaml`, and an API key created in the dashboard with scope `jobs:write` can run the full flow from `curl` without a session.
 6. A webhook endpoint that returns 5xx receives retries with exponential backoff for 24 hours, and the dashboard shows delivery attempts and lets an admin replay.
-7. An Accessible Link `https://a11y.example.edu/d/{hash}` for an inventoried PDF returns the cached tagged PDF (or HTML if the profile is `html_first`) with a 302 to a 15-minute signed URL when the artifact exists, or a 202 "preparing" page that auto-refreshes and is screen-reader friendly when it does not; the custom domain is served by CloudFront with the tenant's certificate.
+7. An Accessible Link `https://a11y.example.edu/d/{hash}` (the custom-domain form, which CloudFront forwards to the canonical `GET /v1/links/{tenant}/{hash}`) for an inventoried PDF returns the cached tagged PDF (or HTML if the profile is `html_first`) with a 302 to a 15-minute signed URL when the artifact exists, or a 202 "preparing" page that auto-refreshes and is screen-reader friendly when it does not; the custom domain is served by CloudFront with the tenant's certificate.
 8. Scanner imports (Siteimprove, DubBot, Pope Tech) and analytics imports from the Inventory PRD are reachable from the dashboard and the API.
 9. The legacy unprefixed routers in `services/api/app/main.py` are removed and every client in the repo (dashboard, web, WordPress, Drupal, LTI) uses `/v1`.
 

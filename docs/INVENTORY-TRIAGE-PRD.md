@@ -4,7 +4,7 @@
 
 **Status:** Draft v1.0 (2026-09-28)
 **Parent:** `docs/PLATFORM-PRD.md` (stages Inventory, Triage, Maintain)
-**Implements ADRs:** ADR-0006 (Aurora PostgreSQL system of record), ADR-0011 (Bedrock model strategy, classification)
+**Implements ADRs:** ADR-0005 (HTML first for text-heavy web documents), ADR-0006 (Aurora PostgreSQL system of record), ADR-0011 (Bedrock model strategy, classification)
 
 ---
 
@@ -26,7 +26,7 @@ The motivating gaps:
 
 1. **Inventory is a first-class, tenant-scoped data set in Aurora PostgreSQL**, independent of whether a document has ever been processed. Documents are joined to the pipeline's `documents` table by SHA-256 when bytes are fetched.
 2. **Sources are pluggable:** web crawler, WordPress plugin sync, Drupal module sync, LMS (LTI/Canvas API) listing, scanner CSV import (Siteimprove, DubBot, Pope Tech), sitemap, and analytics import (Google Analytics 4 export, server log CSV). The crawler and WordPress sync ship first.
-3. **Triage rules are explicit, versioned and explainable.** A rules engine produces a decision, a rationale string and the rule id; an LLM classifier (`anthropic.claude-haiku-4-5` via Bedrock) only supplies features the rules consume (document type, currency signals, form detection), never the final decision.
+3. **Triage rules are explicit, versioned and explainable.** A rules engine produces a decision, a rationale string and the rule id; an LLM classifier (`BEDROCK_MODEL_CLASSIFY`, default `us.anthropic.claude-haiku-5-5` via Bedrock) only supplies features the rules consume (document type, currency signals, form detection), never the final decision.
 4. **Every decision is recorded append-only with who or what decided and why.** Overrides by staff are decisions too.
 5. **The cost estimate uses our published prices plus a manual benchmark**, shown side by side.
 6. **The free website report on the marketing site is the same crawler with a cap**, not a separate implementation.
@@ -155,17 +155,18 @@ analytics_imports
 
 Rules are ordered, versioned (`rules/v1.yaml`), and explainable. Initial set:
 
-| Rule      | Condition                                                                                                                                                  | Decision                                 | Rationale template                                                                                 |
-| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| R-3P-01   | URL host not in tenant's domains and not a CMS-hosted file                                                                                                 | `exempt_third_party`                     | Third-party content the entity does not control (28 CFR 35.201) — verify                           |
-| R-DEL-01  | `inbound_page_count == 0` and `views_90d == 0` and not in media library                                                                                    | `delete` candidate                       | Orphaned and unused; removal is cheaper than remediation                                           |
-| R-ARCH-01 | `last_modified` before compliance date and `views_90d == 0` and path or title matches archive patterns (minutes, agendas, superseded catalogs, past years) | `exempt_archived` candidate              | May meet the archived-content exception if moved to a labeled archive; confirm the four conditions |
-| R-FORM-01 | `is_form`                                                                                                                                                  | `remediate_pdf`                          | Fillable forms stay PDF; fields need labels and tab order                                          |
-| R-HTML-01 | text layer present, `page_count <= 30`, not a form, doc type in {policy, syllabus, guide, notice, faq, catalog page}                                       | `convert_html`                           | Text-heavy web document; HTML-first policy                                                         |
-| R-PDF-01  | text layer present, otherwise                                                                                                                              | `remediate_pdf`                          | Print-fidelity document                                                                            |
-| R-SCAN-01 | no text layer                                                                                                                                              | `review` (with `remediate_pdf` proposal) | Scanned; OCR quality must be checked                                                               |
-| R-STEM-01 | doc type in {math, science paper} or LaTeX signature                                                                                                       | `review`                                 | Needs MathML/PDF-UA-2 profile                                                                      |
-| R-CUR-01  | `views_90d > 0` or linked from application/aid/admissions/housing paths                                                                                    | priority 1                               | Currently used to access a program: no exception applies                                           |
+| Rule        | Condition                                                                                                                                                  | Decision                                 | Rationale template                                                                                 |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| R-3P-01     | URL host not in tenant's domains and not a CMS-hosted file                                                                                                 | `exempt_third_party`                     | Third-party content the entity does not control (28 CFR 35.201) — verify                           |
+| R-DEL-01    | `inbound_page_count == 0` and `views_90d == 0` and not in media library                                                                                    | `delete` candidate                       | Orphaned and unused; removal is cheaper than remediation                                           |
+| R-ARCH-01   | `last_modified` before compliance date and `views_90d == 0` and path or title matches archive patterns (minutes, agendas, superseded catalogs, past years) | `exempt_archived` candidate              | May meet the archived-content exception if moved to a labeled archive; confirm the four conditions |
+| R-FORM-01   | `is_form`                                                                                                                                                  | `remediate_pdf`                          | Fillable forms stay PDF; fields need labels and tab order                                          |
+| R-LAYOUT-01 | doc type in {brochure, poster, flyer, infographic, newsletter} or a layout-heavy page (multi-column, text over images)                                     | `remediate_pdf`                          | Layout carries meaning; HTML conversion would lose it (ADR-0005)                                   |
+| R-HTML-01   | text layer present, `page_count <= 30`, not a form, doc type in {policy, syllabus, guide, notice, faq, catalog page}                                       | `convert_html`                           | Text-heavy web document; HTML-first policy                                                         |
+| R-PDF-01    | text layer present, otherwise                                                                                                                              | `remediate_pdf`                          | Print-fidelity document                                                                            |
+| R-SCAN-01   | no text layer                                                                                                                                              | `review` (with `remediate_pdf` proposal) | Scanned; OCR quality must be checked                                                               |
+| R-STEM-01   | doc type in {math, science paper} or LaTeX signature                                                                                                       | `review`                                 | Needs MathML/PDF-UA-2 profile                                                                      |
+| R-CUR-01    | `views_90d > 0` or linked from application/aid/admissions/housing paths                                                                                    | priority 1                               | Currently used to access a program: no exception applies                                           |
 
 Doc type comes from a Bedrock classification call (`BEDROCK_MODEL_CLASSIFY`) over the first two pages of text with a fixed label set; its output is a feature, not a decision. Rules cite section numbers so the rationale is auditable.
 
@@ -211,7 +212,7 @@ Scheduled re-crawls per site; drift detection (new, changed, removed); intake ho
 | `CRAWLER_DEFAULT_RPS`                                | Politeness                         | `4`                                                             |
 | `TRIAGE_RULES_VERSION`                               | Rules file version                 | `v1`                                                            |
 | `COMPLIANCE_DATE_DEFAULT`                            | Used by archive/pre-existing rules | `2027-04-26`                                                    |
-| `BEDROCK_MODEL_CLASSIFY`                             | Doc-type classification            | `anthropic.claude-haiku-4-5`                                    |
+| `BEDROCK_MODEL_CLASSIFY`                             | Doc-type classification            | `us.anthropic.claude-haiku-5-5`                                 |
 | `SITE_REPORT_MAX_PDFS`, `SITE_REPORT_MAX_MINUTES`    | Free report caps                   | `5000`, `60`                                                    |
 | `CRM_WEBHOOK_URL`                                    | Lead creation                      | `https://...` (secret)                                          |
 
