@@ -16,7 +16,7 @@ No tables or endpoints exist for sites, crawls, inventory items, links, triage d
 
 | File                                                                                                            | Action                                                                                                                     |
 | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `services/api/app/db/migrations/0002_inventory.sql`                                                             | Create: `sites`, `crawls`, `inventory_items`, `inventory_links`, `triage_decisions`, `analytics_imports` with RLS policies |
+| `services/db/src/mpa_db/migrations/sql/NNNN_inventory.sql` (next free number)                                   | Create: `sites`, `crawls`, `inventory_items`, `inventory_links`, `triage_decisions`, `analytics_imports` with RLS policies |
 | `services/api/app/models.py`                                                                                    | Add Pydantic response/request models for the six tables                                                                    |
 | `services/api/app/routes/inventory.py`, `services/api/app/routes/sites.py`, `services/api/app/routes/triage.py` | Create                                                                                                                     |
 | `services/api/app/main.py`                                                                                      | Mount the three routers under `/v1`                                                                                        |
@@ -49,7 +49,7 @@ No crawler. Target: a Cloudflare Container under `services/crawler/`, started by
 | `services/crawler/tests/test_crawl_fixture_site.py`                                                                             | Create: serves the fixture with a local HTTP server and asserts counts                                                                  |
 | `services/crawler/Dockerfile`, `requirements.txt`                                                                               | Create (httpx, selectolax or lxml, pikepdf, psycopg)                                                                                    |
 | `infra/alchemy/src/platform/containers.ts`, `workers/pipeline/src/crawl.ts`                                                     | Add the `crawler` Container application (module created in the pipeline spec's Spec 3) and the `crawl` Workflow that runs it in batches |
-| `services/api/migrations/` (next migration)                                                                                     | Add `crawl_frontier` (`crawl_id`, `url_hash`, `expires_at`; primary key `(crawl_id, url_hash)`), purged by a nightly job                |
+| `services/db/src/mpa_db/migrations/sql/` (next migration)                                                                       | Add `crawl_frontier` (`crawl_id`, `url_hash`, `expires_at`; primary key `(crawl_id, url_hash)`), purged by a nightly job                |
 | `services/api/app/services/crawls.py`                                                                                           | Create: `start_crawl` creates a `crawl` Workflow instance with `crawl_id`, `site_id`, `tenant_id`                                       |
 
 ### Acceptance criteria
