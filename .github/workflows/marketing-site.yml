@@ -59,7 +59,7 @@ jobs:
       # Pushes and pull requests build for prod; a manual run builds for the chosen environment.
       # Each NEXT_PUBLIC_* URL comes from the repository variable MARKETING_<NAME>_<ENV> (for
       # example MARKETING_SITE_URL_STAGING), then the unsuffixed MARKETING_<NAME>, then the
-      # environment's default host (the Spec 3B locals in infra/terraform/domains.tf). These are
+      # environment's default host (`domainsFor` in infra/alchemy/src/config.ts). These are
       # repository variables because this job runs without the <env>-web environment.
       - name: Resolve environment
         id: env
@@ -187,6 +187,9 @@ jobs:
     name: Lighthouse budgets
     runs-on: ubuntu-latest
     needs: build
+    # Prod builds only: dev and staging builds are noindex, so is-crawlable would fail the SEO
+    # assertion. Pull requests and pushes to main always build prod.
+    if: needs.build.outputs.environment == 'prod'
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
@@ -212,7 +215,15 @@ jobs:
     name: Deploy to S3 and CloudFront
     runs-on: ubuntu-latest
     needs: [build, lighthouse]
-    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || needs.build.outputs.environment != 'prod')
+    # !cancelled() lets deploy run after the skipped non-prod Lighthouse job; prod still needs it
+    # to have succeeded.
+    if: >-
+      !cancelled()
+      && needs.build.result == 'success'
+      && github.event_name != 'pull_request'
+      && (github.ref == 'refs/heads/main' || needs.build.outputs.environment != 'prod')
+      && (needs.lighthouse.result == 'success'
+          || (needs.build.outputs.environment != 'prod' && needs.lighthouse.result == 'skipped'))
     timeout-minutes: 15
     environment:
       name: ${{ needs.build.outputs.environment }}-web

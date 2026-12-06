@@ -380,3 +380,191 @@ describe('Playwright config (AC-6)', () => {
     assert.match(config, /^\s*testMatch: '\*\*\/\*\.spec\.ts',$/m);
   });
 });
+
+// The job-level `if:` of `name`, single-line or folded with `>-`; null when the job has none.
+function jobIf(name) {
+  const lines = job(name);
+  const at = lines.findIndex(
+    (line) => indentOf(line) === 4 && line.trim().startsWith('if:')
+  );
+  if (at === -1) return null;
+  const head = lines[at].trim().slice('if:'.length).trim();
+  if (head !== '>-' && head !== '>') return head;
+  const body = [];
+  for (let i = at + 1; i < lines.length; i++) {
+    if (lines[i].trim() !== '' && indentOf(lines[i]) <= 4) break;
+    body.push(lines[i].trim());
+  }
+  return body.join(' ').trim();
+}
+
+// Evaluates a GitHub Actions `if:` expression over the few contexts these jobs use. Any other
+// term left in the expression fails the test, so a new clause can't slip past unexamined.
+function evaluate(expression, ctx) {
+  let js = expression.trim();
+  if (js.startsWith('${{') && js.endsWith('}}')) js = js.slice(3, -2).trim();
+  const values = {
+    'cancelled()': ctx.cancelled ?? false,
+    'github.event_name': ctx.event,
+    'github.ref': ctx.ref,
+    'needs.build.outputs.environment': ctx.environment,
+    'needs.build.result': ctx.build,
+    'needs.lighthouse.result': ctx.lighthouse,
+  };
+  for (const [name, value] of Object.entries(values)) {
+    js = js.split(name).join(JSON.stringify(value));
+  }
+  js = js.replace(/([!=])=/g, '$1==');
+  const leftover = (
+    js.replace(/'[^']*'|"[^"]*"/g, '').match(/[A-Za-z_][\w.]*(\(\))?/g) ?? []
+  ).filter((word) => word !== 'true' && word !== 'false');
+  assert.deepEqual(leftover, [], `unhandled terms in ${expression}`);
+  const result = Boolean(new Function(`return (${js});`)());
+  // Without a status function GitHub adds an implicit success(): every needed job succeeded.
+  if (!/\b(success|failure|cancelled|always)\(\)/.test(expression)) {
+    const needed = [ctx.build, ctx.lighthouse].filter((r) => r !== undefined);
+    return result && !ctx.cancelled && needed.every((r) => r === 'success');
+  }
+  return result;
+}
+
+describe('Lighthouse gate (U11)', () => {
+  const MAIN = 'refs/heads/main';
+  const RESULTS = ['success', 'failure', 'cancelled', 'skipped'];
+  // A job with no `if:` runs whenever its needs succeeded.
+  const runsLighthouse = (ctx) => {
+    const condition = jobIf('lighthouse');
+    return condition === null
+      ? ctx.build === 'success'
+      : evaluate(condition, ctx);
+  };
+  const deploys = (ctx) => evaluate(jobIf('deploy'), ctx);
+
+  test('AC-1: Lighthouse runs for every prod build, with the same command', () => {
+    for (const event of ['push', 'pull_request', 'workflow_dispatch']) {
+      assert.equal(
+        runsLighthouse({
+          event,
+          ref: MAIN,
+          environment: 'prod',
+          build: 'success',
+        }),
+        true,
+        event
+      );
+    }
+    const lighthouse = job('lighthouse').join('\n');
+    assert.match(
+      lighthouse,
+      /^ {8}run: npx --yes @lhci\/cli@0\.14\.x autorun --config=lighthouserc\.json$/m
+    );
+    assert.match(lighthouse, /^ {4}needs: build$/m);
+    assert.match(lighthouse, /^ {12}apps\/marketing\/lighthouserc\.json$/m);
+    assert.match(lighthouse, /uses: actions\/download-artifact@v8/);
+  });
+
+  test('AC-2: a dev or staging dispatch skips Lighthouse and still deploys', () => {
+    for (const environment of ['dev', 'staging']) {
+      for (const ref of [MAIN, 'refs/heads/feature/x']) {
+        const ctx = {
+          event: 'workflow_dispatch',
+          ref,
+          environment,
+          build: 'success',
+        };
+        assert.equal(runsLighthouse(ctx), false, `${environment} lighthouse`);
+        assert.equal(
+          deploys({ ...ctx, lighthouse: 'skipped' }),
+          true,
+          `${environment} deploy on ${ref}`
+        );
+      }
+    }
+  });
+
+  test('AC-3: a prod deploy needs a successful Lighthouse run', () => {
+    assert.match(
+      job('deploy').join('\n'),
+      /^ {4}needs: \[build, lighthouse\]$/m
+    );
+    for (const event of ['push', 'workflow_dispatch']) {
+      for (const lighthouse of RESULTS) {
+        assert.equal(
+          deploys({
+            event,
+            ref: MAIN,
+            environment: 'prod',
+            build: 'success',
+            lighthouse,
+          }),
+          lighthouse === 'success',
+          `${event} with lighthouse ${lighthouse}`
+        );
+      }
+    }
+  });
+
+  test('AC-4: pull requests, prod off main, failed builds and cancelled runs never deploy', () => {
+    for (const environment of ['dev', 'staging', 'prod']) {
+      for (const build of RESULTS) {
+        for (const lighthouse of RESULTS) {
+          const base = { environment, build, lighthouse };
+          const label = JSON.stringify(base);
+          for (const ref of ['refs/pull/1/merge', MAIN]) {
+            assert.equal(
+              deploys({ ...base, event: 'pull_request', ref }),
+              false,
+              `pull_request on ${ref} ${label}`
+            );
+          }
+          if (build !== 'success') {
+            for (const event of ['push', 'workflow_dispatch']) {
+              assert.equal(
+                deploys({ ...base, event, ref: MAIN }),
+                false,
+                `${event} ${label}`
+              );
+            }
+          }
+          assert.equal(
+            deploys({
+              ...base,
+              event: 'workflow_dispatch',
+              ref: MAIN,
+              cancelled: true,
+            }),
+            false,
+            `cancelled run ${label}`
+          );
+        }
+      }
+    }
+    assert.equal(
+      deploys({
+        event: 'workflow_dispatch',
+        ref: 'refs/heads/feature/x',
+        environment: 'prod',
+        build: 'success',
+        lighthouse: 'success',
+      }),
+      false,
+      'prod dispatch off main'
+    );
+  });
+
+  test('AC-5: the Resolve environment comment cites infra/alchemy, not Terraform', () => {
+    const at = LINES.findIndex(
+      (line) => line.trim() === '- name: Resolve environment'
+    );
+    assert.notEqual(at, -1, 'Resolve environment step');
+    const comment = [];
+    for (let i = at - 1; i >= 0 && LINES[i].trim().startsWith('#'); i--) {
+      comment.unshift(LINES[i]);
+    }
+    const text = comment.join('\n');
+    assert.ok(comment.length > 0, 'comment above Resolve environment');
+    assert.match(text, /infra\/alchemy\/src\/config\.ts/);
+    assert.doesNotMatch(text, /infra\/terraform/);
+    assert.doesNotMatch(text, /Spec 3B locals/);
+  });
+});
