@@ -9,22 +9,26 @@ Nothing here is deployed by CI. Pull requests typecheck, unit-test and plan ever
 a local AWS emulator and an offline stand-in for the Cloudflare API, which need no account and
 cost nothing. Deploys are manual.
 
+There is no DocumentDB, MongoDB, OpenSearch or DynamoDB application table. The system of record
+is PostgreSQL on Neon (ADR-0006, ADR-0013), migrated by `services/db`; the old
+`DOCUMENTDB_SETUP.md` was removed with the Mongo code (Enterprise Spec 2).
+
 ## Layout
 
-| Path                              | What it is                                                                                                                       |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `stacks/account.ts`               | Once per AWS account (stage `nonprod` or `prod`): GitHub OIDC provider and the IAM Roles Anywhere trust anchor. No VPC or NAT    |
-| `stacks/platform.ts`              | Once per environment (stage `dev`, `staging` or `prod`): GitHub deploy and plan roles, Roles Anywhere workload roles, R2 buckets |
-| `stacks/marketing.ts`             | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export             |
-| `stacks/marketing-preview.ts`     | Stage `dev`: the marketing site on CloudFront with its deploy role (live today, created by Terraform; retired after the Worker)   |
-| `src/config.ts`                   | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here         |
-| `src/platform/`                   | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`; later specs add the API, Workflow, Queues and keys   |
-| `src/constructs/`                 | The CloudFront `StaticSite` (preview only), its viewer-request function, and the security headers both sites send                |
-| `src/runtime.ts`                  | Providers, state tables and the wrong-account guards (AWS and Cloudflare)                                                        |
-| `src/offline-cloudflare.ts`       | Offline answers for the Cloudflare API: an empty account, writes refused                                                         |
-| `certs/`                          | Public Roles Anywhere CA certificates, one per AWS account                                                                       |
-| `test/`                           | Unit tests (vitest): config, domains, tags, OIDC trust, Roles Anywhere policies, R2 rules, headers, the viewer-request function  |
-| `scripts/plan-offline.sh`         | Plans every stack and stage against moto and the offline Cloudflare API                                                          |
+| Path                          | What it is                                                                                                                       |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `stacks/account.ts`           | Once per AWS account (stage `nonprod` or `prod`): GitHub OIDC provider and the IAM Roles Anywhere trust anchor. No VPC or NAT    |
+| `stacks/platform.ts`          | Once per environment (stage `dev`, `staging` or `prod`): GitHub deploy and plan roles, Roles Anywhere workload roles, R2 buckets |
+| `stacks/marketing.ts`         | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export             |
+| `stacks/marketing-preview.ts` | Stage `dev`: the marketing site on CloudFront with its deploy role (live today, created by Terraform; retired after the Worker)  |
+| `src/config.ts`               | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here        |
+| `src/platform/`               | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`; later specs add the API, Workflow, Queues and keys   |
+| `src/constructs/`             | The CloudFront `StaticSite` (preview only), its viewer-request function, and the security headers both sites send                |
+| `src/runtime.ts`              | Providers, state tables and the wrong-account guards (AWS and Cloudflare)                                                        |
+| `src/offline-cloudflare.ts`   | Offline answers for the Cloudflare API: an empty account, writes refused                                                         |
+| `certs/`                      | Public Roles Anywhere CA certificates, one per AWS account                                                                       |
+| `test/`                       | Unit tests (vitest): config, domains, tags, OIDC trust, Roles Anywhere policies, R2 rules, headers, the viewer-request function  |
+| `scripts/plan-offline.sh`     | Plans every stack and stage against moto and the offline Cloudflare API                                                          |
 
 Accounts (ADR-0010, ADR-0013): the dev AWS account `403030570295` hosts dev and staging; the prod
 AWS account `774697187580` hosts prod. Each is paired with a Cloudflare account, `nonprod` and
@@ -145,10 +149,10 @@ old one in the same `.pem` (a bundle), reissue the workload certificates, then r
 
 ### GitHub secrets from stack outputs
 
-| Output (`platform` stack)     | Secret or variable                                | Where                  |
-| ----------------------------- | ------------------------------------------------- | ---------------------- |
-| `githubDeployRoleArn`         | `AWS_INFRASTRUCTURE_CI_ROLE_ARN`                  | `<env>-infrastructure` |
-| `githubPlanRoleArn`           | `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN`                | `<env>-infrastructure` |
+| Output (`platform` stack) | Secret or variable                 | Where                  |
+| ------------------------- | ---------------------------------- | ---------------------- |
+| `githubDeployRoleArn`     | `AWS_INFRASTRUCTURE_CI_ROLE_ARN`   | `<env>-infrastructure` |
+| `githubPlanRoleArn`       | `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN` | `<env>-infrastructure` |
 
 The deploy role trusts only the `<env>-infrastructure` GitHub environment, so give that
 environment required reviewers and a `main`-only branch rule. The plan role trusts `main`, and in

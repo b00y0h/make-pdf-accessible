@@ -456,3 +456,49 @@ class TestGetDashboardUserHeaders:
         )
 
         assert response.status_code == 403
+
+
+class TestApiKeyCaller:
+    """A request the API key middleware validated acts for the key's tenant."""
+
+    @staticmethod
+    def _key(permissions):
+        from services.shared.repositories.api_keys import APIKey
+
+        return APIKey(
+            id="00000000-0000-4000-8000-000000000003",
+            user_id="",
+            name="Local demo key",
+            key_hash="x",
+            key_prefix="mpa_dev_demo",
+            permissions=permissions,
+            expires_at=None,
+            tenant_id="00000000-0000-4000-8000-000000000001",
+        )
+
+    @pytest.mark.asyncio
+    async def test_api_key_skips_session_and_sets_tenant(self):
+        from services.shared.tenancy import current_tenant
+
+        request = make_request()
+        request.state.auth_method = "api_key"
+        request.state.api_key = self._key(["documents:read"])
+
+        with patch("app.auth.session_validator.validate_session") as validate:
+            user = await get_current_user(request)
+
+        validate.assert_not_called()
+        assert user.sub == "apikey:00000000-0000-4000-8000-000000000003"
+        assert user.role == UserRole.VIEWER.value
+        assert user.tenant_id == "00000000-0000-4000-8000-000000000001"
+        assert str(current_tenant().tenant_id) == user.tenant_id
+
+    @pytest.mark.asyncio
+    async def test_admin_scope_gives_admin_role(self):
+        request = make_request()
+        request.state.auth_method = "api_key"
+        request.state.api_key = self._key(["admin"])
+
+        user = await get_current_user(request)
+
+        assert user.is_admin()

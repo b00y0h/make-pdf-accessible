@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from datetime import datetime, timedelta
 from typing import Any, Optional
@@ -17,7 +18,8 @@ from fastapi import (
     status,
 )
 
-from services.shared.mongo.demo_sessions import get_demo_session_repository
+from services.shared.repositories.demo_sessions import get_demo_session_repository
+from services.shared.tenancy import PUBLIC_DEMO_TENANT_ID, use_tenant
 
 from ..auth import User, get_current_user, get_dashboard_user
 from ..config import settings
@@ -258,16 +260,17 @@ async def demo_create_document(
         )
 
     try:
-        # Create document record with session-specific user ID
-        document = await document_service.create_document_from_upload(
-            user_id=f"demo-{x_session_id}",
-            doc_id=request_obj.doc_id,
-            s3_key=request_obj.s3_key,
-            filename=request_obj.filename,
-            content_type=request_obj.content_type,
-            file_size=request_obj.file_size,
-            metadata={**(request_obj.metadata or {}), "session_id": x_session_id},
-        )
+        # Anonymous uploads live in the public demo tenant until claimed
+        with use_tenant(PUBLIC_DEMO_TENANT_ID):
+            document = await document_service.create_document_from_upload(
+                user_id=f"demo-{x_session_id}",
+                doc_id=request_obj.doc_id,
+                s3_key=request_obj.s3_key,
+                filename=request_obj.filename,
+                content_type=request_obj.content_type,
+                file_size=request_obj.file_size,
+                metadata={**(request_obj.metadata or {}), "session_id": x_session_id},
+            )
 
         logger.info(
             "Demo document created successfully",
@@ -603,6 +606,7 @@ async def upload_document(
                 content_type=file.content_type or "application/pdf",
                 file_size=len(file_content),
                 metadata=metadata_dict,
+                sha256=hashlib.sha256(file_content).hexdigest(),
             )
         else:
             # Use regular create_document for URL-based processing
@@ -708,10 +712,11 @@ async def demo_get_document(
     """Demo endpoint - Get document by ID without authentication"""
 
     try:
-        document = await document_service.get_document(
-            doc_id=str(document_id),
-            user_id="demo-user",
-        )
+        with use_tenant(PUBLIC_DEMO_TENANT_ID):
+            document = await document_service.get_document(
+                doc_id=str(document_id),
+                user_id="demo-user",
+            )
 
         if not document:
             raise HTTPException(
@@ -1162,15 +1167,15 @@ async def delete_document(
             except Exception as e:
                 logger.warning(f"Could not delete from bucket {bucket}: {e}")
 
-        # Delete from MongoDB
-        from services.shared.mongo.documents import get_document_repository
+        # Delete the Postgres record
+        from services.shared.repositories.documents import get_document_repository
 
         doc_repo = get_document_repository()
-        mongo_deleted = doc_repo.delete_by_id(doc_id)
+        record_deleted = doc_repo.delete_by_id(doc_id)
 
         # Delete alt-text data
         try:
-            from services.shared.mongo.alt_text import get_alt_text_repository
+            from services.shared.repositories.alt_text import get_alt_text_repository
 
             alt_text_repo = get_alt_text_repository()
             alt_text_repo.delete_document_alt_text(doc_id)
@@ -1196,7 +1201,7 @@ async def delete_document(
             "doc_id": str(document_id),
             "deletion_summary": {
                 "s3_objects_deleted": len(deleted_objects),
-                "mongodb_record_deleted": mongo_deleted,
+                "record_deleted": record_deleted,
                 "alt_text_deleted": True,
                 "total_artifacts_removed": len(deleted_objects),
             },
@@ -1227,11 +1232,11 @@ async def generate_document_preview(
     try:
         import boto3
 
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         from ..services import preview_service
 
-        # Get document metadata from MongoDB
+        # Get the document
         doc_repo = get_document_repository()
         document = doc_repo.get_document(
             doc_id=str(document_id), user_id=current_user.id

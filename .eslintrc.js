@@ -38,15 +38,5 @@ module.exports = {
         browser: true,
       },
     },
-    {
-      // Run by the mongo shell when the database container starts.
-      files: ['scripts/mongo-init/*.js'],
-      globals: {
-        db: 'writable',
-        print: 'readonly',
-        rs: 'readonly',
-        sleep: 'readonly',
-      },
-    },
   ],
 };

@@ -10,8 +10,10 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
-from services.shared.mongo.demo_sessions import get_demo_session_repository
-from services.shared.mongo.documents import get_document_repository
+from services.shared.repositories.demo_sessions import (
+    get_demo_session_repository,
+    move_demo_document,
+)
 
 from ..auth import User, get_current_user
 
@@ -56,7 +58,6 @@ async def claim_demo_session(
     """
 
     demo_repo = get_demo_session_repository()
-    doc_repo = get_document_repository()
 
     claimed_sessions = []
     all_document_ids = []
@@ -82,16 +83,10 @@ async def claim_demo_session(
                     claimed_sessions.append(session.session_id)
                     all_document_ids.extend(session.document_ids)
 
-    # Update document ownership in the documents collection
+    # Move each document from the public demo tenant into the user's tenant
     documents_updated = 0
     for doc_id in all_document_ids:
-        # Update the document to be owned by the actual user
-        result = doc_repo.update_document_owner(
-            doc_id=doc_id,
-            old_owner=f"demo-{request_obj.session_id}",
-            new_owner=current_user.id,
-        )
-        if result:
+        if move_demo_document(doc_id, current_user.tenant_id, current_user.id):
             documents_updated += 1
 
     return ClaimSessionResponse(
@@ -156,8 +151,7 @@ async def get_session_status(
 
     demo_repo = get_demo_session_repository()
 
-    # Get session
-    session = demo_repo.collection.find_one({"session_id": session_id})
+    session = demo_repo.get_session(session_id)
 
     if not session:
         raise HTTPException(
@@ -166,13 +160,13 @@ async def get_session_status(
 
     return {
         "session_id": session_id,
-        "created_at": session.get("created_at"),
-        "upload_count": session.get("upload_count", 0),
-        "hourly_uploads": session.get("hourly_uploads", 0),
-        "hourly_reset_at": session.get("hourly_reset_at"),
-        "claimed": session.get("claimed_by_user") is not None,
-        "documents": session.get("document_ids", []),
-        "remaining_uploads": max(0, 5 - session.get("hourly_uploads", 0)),
+        "created_at": session.created_at,
+        "upload_count": session.upload_count,
+        "hourly_uploads": session.hourly_uploads,
+        "hourly_reset_at": session.hourly_reset_at,
+        "claimed": session.claimed_by_user is not None,
+        "documents": session.document_ids,
+        "remaining_uploads": max(0, 5 - session.hourly_uploads),
     }
 
 

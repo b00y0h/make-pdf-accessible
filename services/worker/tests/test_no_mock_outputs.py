@@ -60,9 +60,9 @@ def worker_module(monkeypatch):
     monkeypatch.syspath_prepend(str(WORKER_DIR))
     monkeypatch.syspath_prepend(str(REPO_ROOT))
     repo = _RecordingRepo()
-    mongo = types.ModuleType("services.shared.mongo.documents")
+    mongo = types.ModuleType("services.shared.repositories.documents")
     mongo.get_document_repository = lambda: repo
-    monkeypatch.setitem(sys.modules, "services.shared.mongo.documents", mongo)
+    monkeypatch.setitem(sys.modules, "services.shared.repositories.documents", mongo)
     sys.modules.pop("worker", None)
     import worker
 

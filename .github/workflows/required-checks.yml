@@ -200,6 +200,14 @@ jobs:
       - name: Test
         run: pytest -q
 
+      # The API and worker's repositories (services/shared) against the same
+      # Postgres, including tenant provisioning on first sign-in
+      - name: Test the shared repositories
+        working-directory: .
+        run: |
+          pip install "pydantic>=2.13.5" "pydantic-settings>=2.15.0"
+          pytest -q -p no:cacheprovider services/shared/tests
+
   # JavaScript/TypeScript tests
   javascript-tests:
     runs-on: ubuntu-latest

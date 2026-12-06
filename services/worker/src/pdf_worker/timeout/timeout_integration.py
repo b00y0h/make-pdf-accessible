@@ -16,7 +16,6 @@ from typing import Any
 sys.path.append(os.path.join(os.path.dirname(__file__), "../../../../shared"))
 
 try:
-    from mongo.jobs import get_job_repository
     from timeout_enforcement import (
         JobTimeoutEnforcer,
         TimeoutConfig,
@@ -30,13 +29,15 @@ except ImportError:
     def get_timeout_enforcer(x):
         return None
 
-    def get_job_repository():
-        return None
-
 
 from aws_lambda_powertools import Logger
 
 logger = Logger()
+
+
+def get_job_repository():
+    """Jobs live in Postgres and are written by the remediation pipeline only."""
+    return None
 
 
 class WorkerTimeoutManager:

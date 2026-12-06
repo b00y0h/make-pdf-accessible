@@ -19,7 +19,6 @@
     "test:coverage": "jest --coverage",
     "test:coverage:check": "jest --coverage --coverageThreshold='{}' --passWithNoTests",
     "test:watch": "jest --watch --testPathPatterns=tests/unit",
-    "seed:admin": "tsx ../packages/scripts/seed-admin-mongo.ts",
     "db:auth:migrate": "better-auth migrate --config src/lib/auth-server.ts --yes"
   },
   "dependencies": {
@@ -63,7 +62,6 @@
     "jsonwebtoken": "^9.0.3",
     "jwt-decode": "^4.0.0",
     "lucide-react": "^1.48.0",
-    "mongodb": "^7.6.0",
     "next": "^16.3.8",
     "pg": "^8.23.0",
     "postcss": "^8.5.28",

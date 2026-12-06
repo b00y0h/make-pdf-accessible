@@ -10,7 +10,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from services.shared.mongo.api_keys import (
+from services.shared.repositories.api_keys import (
     APIKey,
     RepositoryError,
     get_api_key_repository,
@@ -377,10 +377,8 @@ async def list_all_api_keys(current_user: dict = Depends(get_current_user)):
 
     try:
         repo = get_api_key_repository()
-        # Get all keys by aggregating across all users
-        # This is inefficient but works for the current scale
-        docs = repo.collection.find({}).sort([("created_at", -1)])
-        api_keys = [APIKey.from_dict(doc) for doc in docs]
+        # Every key in the caller's tenant (row-level security bounds "all")
+        api_keys = repo.list_all()
         return [api_key_to_response(key) for key in api_keys]
     except RepositoryError as e:
         raise HTTPException(

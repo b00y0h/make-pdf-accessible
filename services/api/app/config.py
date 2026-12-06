@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # is Neon's -pooler endpoint.
     database_url: Optional[str] = Field(None, env="DATABASE_URL")
     database_pooled: bool = Field(False, env="DATABASE_POOLED")
+    # Tenant the dashboard's internal calls act for, until the dashboard signs
+    # users in through the API (Enterprise Spec 3). Local: the demo tenant.
+    dashboard_tenant_id: Optional[str] = Field(None, env="DASHBOARD_TENANT_ID")
 
     # DynamoDB Tables
     documents_table: str = Field(

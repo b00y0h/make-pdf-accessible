@@ -1,5 +1,5 @@
 """
-Reports service: summary statistics and CSV export over the MongoDB documents
+Reports service: summary statistics and CSV export over the tenant's documents
 collection
 """
 
@@ -7,7 +7,7 @@ import logging
 from datetime import datetime
 from typing import Any, Optional
 
-from services.shared.mongo.documents import get_document_repository
+from services.shared.repositories.documents import get_document_repository
 
 from ..models import ReportsSummaryResponse
 from .errors import AWSServiceError
@@ -26,7 +26,7 @@ class ReportsService:
     """Service for generating reports and analytics"""
 
     async def get_summary_report(self) -> ReportsSummaryResponse:
-        """Generate summary report with MongoDB aggregations"""
+        """Generate the summary report"""
         try:
             doc_repo = get_document_repository()
             summary = doc_repo.get_processing_summary()
@@ -67,58 +67,12 @@ class ReportsService:
     ) -> list[dict]:
         """Export documents as CSV rows with filtering"""
         try:
-            pipeline = []
-
-            match_stage: dict[str, Any] = {}
-            if start_date or end_date:
-                date_filter = {}
-                if start_date:
-                    date_filter["$gte"] = start_date
-                if end_date:
-                    date_filter["$lte"] = end_date
-                match_stage["createdAt"] = date_filter
-
-            if owner_filter:
-                match_stage["ownerId"] = owner_filter
-
-            if status_filter:
-                match_stage["status"] = status_filter
-
-            if match_stage:
-                pipeline.append({"$match": match_stage})
-
-            pipeline.append(
-                {
-                    "$project": {
-                        "docId": 1,
-                        "filename": 1,
-                        "ownerId": 1,
-                        "status": 1,
-                        "createdAt": 1,
-                        "updatedAt": 1,
-                        "completedAt": 1,
-                        "fileSize": 1,
-                        "contentType": 1,
-                        "source": 1,
-                        "errorMessage": 1,
-                        "accessibilityScore": {
-                            "$ifNull": ["$scores.accessibility", None]
-                        },
-                        "wcagLevel": {"$ifNull": ["$scores.wcagLevel", None]},
-                        "totalIssues": {"$size": {"$ifNull": ["$issues", []]}},
-                        "processingTimeSeconds": {
-                            "$ifNull": ["$ai.totalProcessingTimeSeconds", None]
-                        },
-                        "aiCostUsd": {"$ifNull": ["$ai.totalCostUSD", None]},
-                        "priority": {"$ifNull": ["$metadata.priority", False]},
-                    }
-                }
+            results = get_document_repository().export_rows(
+                start_date=start_date,
+                end_date=end_date,
+                owner_id=owner_filter,
+                status=status_filter,
             )
-
-            # Newest first
-            pipeline.append({"$sort": {"createdAt": -1}})
-
-            results = get_document_repository().aggregate(pipeline)
 
             csv_data = [
                 {

@@ -7,7 +7,6 @@ psycopg[binary]>=3.3.6
 alembic>=1.20.0
 redis>=8.1.0
 celery>=5.6.3
-pymongo>=4.18.2
 boto3>=1.43.108
 Pillow>=12.3.0
 pypdf>=6.19.0

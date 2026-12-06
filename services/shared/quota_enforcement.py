@@ -6,25 +6,18 @@ in the PDF accessibility platform, including real-time monitoring
 and automatic quota management.
 """
 
-import os
-import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Optional
 
-# Add shared modules to path
-sys.path.append(os.path.join(os.path.dirname(__file__), "../.."))
-
-try:
-    from services.shared.mongo.repository import BaseRepository
-except ImportError:
-    # Fallback for services that don't have direct access to shared modules
-    BaseRepository = None
-
 from aws_lambda_powertools import Logger
 
 logger = Logger()
+
+# The Mongo store is gone. Quotas run in memory with default limits until the
+# billing spec gives them Postgres tables.
+BaseRepository = None
 
 
 class QuotaType(str, Enum):
@@ -439,7 +432,7 @@ class QuotaEnforcer:
 
             # For concurrent jobs, count active jobs
             if quota_type == QuotaType.CONCURRENT_JOBS:
-                jobs_repo = BaseRepository("jobs")
+                jobs_repo = BaseRepository("jobs") if BaseRepository else None
                 if jobs_repo:
                     active_jobs = await jobs_repo.count(
                         {

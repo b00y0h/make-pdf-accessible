@@ -93,8 +93,8 @@ async def semantic_search(
 
         # If no specific docs, get user's accessible documents
         if not doc_ids_to_search:
-            # Get user's documents from MongoDB
-            from services.shared.mongo.documents import get_document_repository
+            # Get the tenant's documents from Postgres
+            from services.shared.repositories.documents import get_document_repository
 
             doc_repo = get_document_repository()
 
@@ -224,7 +224,7 @@ async def get_document_chunks(
     """
     try:
         # Check document access
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         doc_repo = get_document_repository()
 
@@ -292,7 +292,7 @@ async def get_chunk_detail(
     """
     try:
         # Check document access (same as above)
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         doc_repo = get_document_repository()
 
