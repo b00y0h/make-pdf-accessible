@@ -33,7 +33,11 @@ CloudFrontResponse.list_response_headers_policies = _empty_response_headers_poli
 
 # IAM Roles Anywhere (account stack trust anchor, platform stack profiles): moto has no backend
 # for it. Answer its list calls with nothing and every read with "not found".
-_ROLES_ANYWHERE_LISTS = {"/trustanchors": "trustAnchors", "/profiles": "profiles", "/crls": "crls"}
+_ROLES_ANYWHERE_LISTS = {
+    "/trustanchors": "trustAnchors",
+    "/profiles": "profiles",
+    "/crls": "crls",
+}
 
 
 class _OfflineDispatcher(DomainDispatcherApplication):
