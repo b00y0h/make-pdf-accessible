@@ -12,9 +12,9 @@
     "format:check": "prettier --check .",
     "type-check": "tsc --noEmit",
     "check:copy": "node scripts/check-banned-phrases.mjs",
-    "test": "pnpm run check:copy && node --test scripts/*.test.mjs",
+    "test": "pnpm run check:copy && node --test scripts/*.test.mjs && pnpm run test:unit",
     "test:a11y": "playwright test",
-    "test:unit": "node --test 'tests/unit/*.test.mjs'",
+    "test:unit": "node --experimental-strip-types --test 'tests/unit/*.test.mjs'",
     "smoke": "node scripts/smoke-test.mjs",
     "clean": "rm -rf .next out"
   },

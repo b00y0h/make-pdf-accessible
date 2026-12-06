@@ -161,6 +161,9 @@ jobs:
       - name: Banned-phrase check (source and export)
         run: pnpm --filter mpa-marketing check:copy
 
+      - name: Unit tests (calculator, banned phrases, workflow)
+        run: pnpm --filter mpa-marketing test:unit
+
       - name: Install Playwright Chromium
         run: pnpm --filter mpa-marketing exec playwright install --with-deps chromium
 
