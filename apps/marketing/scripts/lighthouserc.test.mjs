@@ -1,6 +1,11 @@
 // Checks lighthouserc.json against the PRD's Lighthouse targets (ADR-0009 U5): mobile (no
-// preset), every route in src/content/routes.ts, every category at 0.95, and a 120 KB script
-// budget on the home page only. Run with `pnpm --filter mpa-marketing test`.
+// preset), every route in src/content/routes.ts, every category at 0.95, and a 150 KiB
+// (153600-byte) gzipped script budget on the home page only. Run with
+// `pnpm --filter mpa-marketing test`.
+// The owner re-scoped the budget on 2026-12-06: the PRD's figure is below the framework
+// runtime alone. 153600 = Next/React runtime 133751 + app client code 16526 +
+// 3323 headroom, all measured on `/` with Turbopack. A Next.js or React upgrade (or a bundler
+// switch) changes the runtime part: re-measure and re-derive the number then.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -71,11 +76,18 @@ for (const route of ROUTES) {
   });
 }
 
-test('home page has a 120 KB script budget as an error', () => {
+test('home page has a 150 KiB script budget as an error', () => {
   assert.deepEqual(assertionsFor(urlFor('/'))[SCRIPT_BUDGET], [
     'error',
-    { maxNumericValue: 122880 },
+    { maxNumericValue: 153600 },
   ]);
+});
+
+test('the file has exactly one script-size assertion', () => {
+  const entries = (config.assert.assertMatrix ?? []).filter(
+    (entry) => SCRIPT_BUDGET in entry.assertions
+  );
+  assert.equal(entries.length, 1);
 });
 
 test('the script budget applies to the home page only', () => {
