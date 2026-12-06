@@ -53,6 +53,8 @@ def make_handler(
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
+            if self.close_connection:
+                self.send_header("Connection", "close")
             self.end_headers()
             self.wfile.write(body)
 
@@ -95,6 +97,9 @@ def make_handler(
                 self._error("BAD_REQUEST", "body is empty")
                 return
             if length > max_bytes:
+                # Answer without reading the body, and close: the client learns the
+                # limit from the 413 instead of uploading the whole file first.
+                self.close_connection = True
                 self._error("PAYLOAD_TOO_LARGE", f"body exceeds {max_bytes} bytes")
                 return
             pdf = self.rfile.read(length)
