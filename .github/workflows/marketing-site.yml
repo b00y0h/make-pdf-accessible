@@ -56,14 +56,82 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Pushes and pull requests build for prod; a manual run builds for the chosen environment.
+      # Each NEXT_PUBLIC_* URL comes from the repository variable MARKETING_<NAME>_<ENV> (for
+      # example MARKETING_SITE_URL_STAGING), then the unsuffixed MARKETING_<NAME>, then the
+      # environment's default host (the Spec 3B locals in infra/terraform/domains.tf). These are
+      # repository variables because this job runs without the <env>-web environment.
       - name: Resolve environment
         id: env
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_ENVIRONMENT: ${{ inputs.environment }}
+          MARKETING_SITE_URL: ${{ vars.MARKETING_SITE_URL }}
+          MARKETING_SITE_URL_DEV: ${{ vars.MARKETING_SITE_URL_DEV }}
+          MARKETING_SITE_URL_STAGING: ${{ vars.MARKETING_SITE_URL_STAGING }}
+          MARKETING_SITE_URL_PROD: ${{ vars.MARKETING_SITE_URL_PROD }}
+          MARKETING_API_BASE_URL: ${{ vars.MARKETING_API_BASE_URL }}
+          MARKETING_API_BASE_URL_DEV: ${{ vars.MARKETING_API_BASE_URL_DEV }}
+          MARKETING_API_BASE_URL_STAGING: ${{ vars.MARKETING_API_BASE_URL_STAGING }}
+          MARKETING_API_BASE_URL_PROD: ${{ vars.MARKETING_API_BASE_URL_PROD }}
+          MARKETING_APP_URL: ${{ vars.MARKETING_APP_URL }}
+          MARKETING_APP_URL_DEV: ${{ vars.MARKETING_APP_URL_DEV }}
+          MARKETING_APP_URL_STAGING: ${{ vars.MARKETING_APP_URL_STAGING }}
+          MARKETING_APP_URL_PROD: ${{ vars.MARKETING_APP_URL_PROD }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            echo "environment=${{ inputs.environment }}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            ENVIRONMENT="$INPUT_ENVIRONMENT"
           else
-            echo "environment=prod" >> "$GITHUB_OUTPUT"
+            ENVIRONMENT=prod
           fi
+          case "$ENVIRONMENT" in
+            prod)
+              DEFAULT_SITE_URL=https://makepdfaccessible.com
+              DEFAULT_API_BASE_URL=https://api.makepdfaccessible.com
+              DEFAULT_APP_URL=https://dashboard.makepdfaccessible.com
+              ;;
+            dev | staging)
+              DEFAULT_SITE_URL="https://$ENVIRONMENT.makepdfaccessible.com"
+              DEFAULT_API_BASE_URL="https://api-$ENVIRONMENT.makepdfaccessible.com"
+              DEFAULT_APP_URL="https://dashboard-$ENVIRONMENT.makepdfaccessible.com"
+              ;;
+            *)
+              echo "::error::Unknown environment '$ENVIRONMENT'; expected dev, staging or prod."
+              exit 1
+              ;;
+          esac
+          SUFFIX=$(printf '%s' "$ENVIRONMENT" | tr '[:lower:]' '[:upper:]')
+          # resolve NAME DEFAULT: $NAME_<SUFFIX>, then $NAME, then DEFAULT.
+          resolve() {
+            local per_environment="${1}_${SUFFIX}"
+            local value="${!per_environment:-}"
+            if [ -z "$value" ]; then value="${!1:-}"; fi
+            if [ -z "$value" ]; then value="$2"; fi
+            # A space or newline could inject another line into GITHUB_ENV.
+            if [[ "$value" =~ [[:space:]] ]]; then
+              echo "::error::$1 for $ENVIRONMENT contains whitespace." >&2
+              return 1
+            fi
+            printf '%s' "$value"
+          }
+          SITE_URL=$(resolve MARKETING_SITE_URL "$DEFAULT_SITE_URL")
+          API_BASE_URL=$(resolve MARKETING_API_BASE_URL "$DEFAULT_API_BASE_URL")
+          APP_URL=$(resolve MARKETING_APP_URL "$DEFAULT_APP_URL")
+          {
+            echo "NEXT_PUBLIC_SITE_ENV=$ENVIRONMENT"
+            echo "NEXT_PUBLIC_SITE_URL=$SITE_URL"
+            echo "NEXT_PUBLIC_API_BASE_URL=$API_BASE_URL"
+            echo "NEXT_PUBLIC_APP_URL=$APP_URL"
+          } >> "$GITHUB_ENV"
+          echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Marketing build values ($ENVIRONMENT)"
+            echo ""
+            echo "- NEXT_PUBLIC_SITE_URL: $SITE_URL"
+            echo "- NEXT_PUBLIC_API_BASE_URL: $API_BASE_URL"
+            echo "- NEXT_PUBLIC_APP_URL: $APP_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: pnpm/action-setup@v6
 
@@ -75,11 +143,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --filter mpa-marketing...
 
+      # NEXT_PUBLIC_SITE_ENV and the NEXT_PUBLIC_* URLs come from GITHUB_ENV (Resolve environment).
       - name: Build static export
-        env:
-          NEXT_PUBLIC_SITE_URL: ${{ vars.MARKETING_SITE_URL || 'https://makepdfaccessible.com' }}
-          NEXT_PUBLIC_API_BASE_URL: ${{ vars.MARKETING_API_BASE_URL || 'https://api.makepdfaccessible.com' }}
-          NEXT_PUBLIC_APP_URL: ${{ vars.MARKETING_APP_URL || 'https://dashboard.makepdfaccessible.com' }}
         run: pnpm --filter mpa-marketing build
 
       - name: Lint
@@ -175,6 +240,20 @@ jobs:
             echo "$MESSAGE"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Only the smoke script. Checkout runs first, because it cleans the workspace and would
+      # delete the downloaded out/.
+      - uses: actions/checkout@v7
+        if: steps.preflight.outputs.enabled == 'true'
+        with:
+          sparse-checkout: |
+            apps/marketing/scripts/smoke-test.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@v7
+        if: steps.preflight.outputs.enabled == 'true'
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
       - uses: actions/download-artifact@v8
         if: steps.preflight.outputs.enabled == 'true'
         with:
@@ -240,16 +319,22 @@ jobs:
             echo "- URL: https://$DOMAIN"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # Checks 200s, security headers, the 404 page and, for prod only, the www 301
+      # (apps/marketing/scripts/smoke-test.mjs).
       - name: Smoke test
         if: steps.preflight.outputs.enabled == 'true'
         env:
-          SITE_URL: ${{ steps.publish.outputs.site_url }}
+          PUBLISHED_URL: ${{ steps.publish.outputs.site_url }}
+          EXPECT_WWW_REDIRECT: ${{ needs.build.outputs.environment == 'prod' && 'www.makepdfaccessible.com' || '' }}
         run: |
           set -euo pipefail
+          # Publish to S3 reports the first CloudFront alias, which on prod may be www. The checks
+          # need the apex: www only redirects.
+          case "$PUBLISHED_URL" in
+            https://www.*) SITE_URL="https://${PUBLISHED_URL#https://www.}" ;;
+            *) SITE_URL="$PUBLISHED_URL" ;;
+          esac
+          export SITE_URL
+          # Give the CloudFront invalidation time to propagate.
           sleep 20
-          for path in / /pricing/ /free-report/; do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$SITE_URL$path")
-            echo "$path -> $code"
-            [ "$code" = "200" ]
-          done
-          curl -sI "$SITE_URL/" | grep -i 'strict-transport-security' >/dev/null
+          node "$APP_DIR/scripts/smoke-test.mjs"
