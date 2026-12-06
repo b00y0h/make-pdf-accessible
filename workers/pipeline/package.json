@@ -1,0 +1,30 @@
+{
+  "name": "@mpa/pipeline-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The remediate Workflow, the /v1/jobs API and the job-events consumer (Pipeline Spec 5, ADR-0013)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "pnpm@8.15.0",
+  "scripts": {
+    "dev": "wrangler dev --enable-containers=false",
+    "dev:containers": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "tsc --noEmit && vitest run"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "0.3.7",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  }
+}
