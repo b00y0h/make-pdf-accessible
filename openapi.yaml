@@ -515,6 +515,105 @@ paths:
         '503':
           $ref: '#/components/responses/PublicUnavailable'
 
+  /v1/public/pdf-check/presign:
+    post:
+      tags: [public]
+      summary: Get an upload URL for a free PDF check
+      description: |
+        Returns a presigned S3 `PUT` URL for PDF_TEMP_BUCKET at
+        `<PUBLIC_PDF_CHECK_PREFIX><check_id>.pdf` (default prefix
+        `public-checks/`), valid for 15 minutes. `Content-Type:
+        application/pdf` and `Content-Length: byte_size` are signed in, so
+        the browser must send exactly those. The filename is only checked for
+        a `.pdf` ending; it is never stored or echoed. Limited to
+        PUBLIC_PDF_CHECK_PER_IP_PER_DAY requests per client IP in 24 hours.
+        No CAPTCHA. Returns 503 until PUBLIC_PDF_CHECK_ENABLED is true.
+      operationId: presign_pdf_check
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PdfCheckPresignRequest'
+      responses:
+        '200':
+          description: Upload URL issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PdfCheckPresigned'
+        '422':
+          $ref: '#/components/responses/PublicValidationError'
+        '429':
+          $ref: '#/components/responses/PublicRateLimited'
+        '503':
+          $ref: '#/components/responses/PublicUnavailable'
+
+  /v1/public/pdf-check:
+    post:
+      tags: [public]
+      summary: Run the free check on an uploaded PDF
+      description: |
+        Opens the uploaded file and stores the result as
+        `<PUBLIC_PDF_CHECK_PREFIX><check_id>.json` next to it. Runs
+        synchronously; a check that already has a result returns it without
+        running again. A file that cannot be read as a PDF (including a
+        password-protected one) or is over PUBLIC_PDF_CHECK_MAX_BYTES gives
+        `status: failed` with an `error`, still with HTTP 200. The summary
+        records facts only; it never says whether the file meets a standard.
+        Returns 503 until PUBLIC_PDF_CHECK_ENABLED is true.
+      operationId: run_pdf_check
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PdfCheckRequest'
+      responses:
+        '200':
+          description: The check's result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PdfCheckResult'
+        '404':
+          $ref: '#/components/responses/PublicCheckNotFound'
+        '422':
+          $ref: '#/components/responses/PublicValidationError'
+        '503':
+          $ref: '#/components/responses/PublicUnavailable'
+
+  /v1/public/pdf-check/{check_id}:
+    get:
+      tags: [public]
+      summary: Get the result of a free PDF check
+      description: |
+        Returns the stored result, or `status: queued` when the file is
+        uploaded but not yet checked. Never runs the check. Returns 503 until
+        PUBLIC_PDF_CHECK_ENABLED is true.
+      operationId: get_pdf_check
+      security: []
+      parameters:
+        - name: check_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The check's result or status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PdfCheckResult'
+        '404':
+          $ref: '#/components/responses/PublicCheckNotFound'
+        '503':
+          $ref: '#/components/responses/PublicUnavailable'
+
 components:
   securitySchemes:
     BetterAuthJWTBearer:
@@ -577,6 +676,15 @@ components:
 
     PublicUnavailable:
       description: The route is turned off (its PUBLIC_*_ENABLED setting is false)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    PublicCheckNotFound:
+      description: >-
+        No uploaded file exists for this check id, or (on GET) the id is not a
+        UUID
       content:
         application/json:
           schema:
@@ -946,6 +1054,104 @@ components:
         lead_id:
           type: string
           format: uuid
+
+    PdfCheckPresignRequest:
+      type: object
+      required: [filename, byte_size]
+      properties:
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Must end in `.pdf` (any case)
+        byte_size:
+          type: integer
+          minimum: 1
+          maximum: 26214400
+          description: Exact upload size; at most PUBLIC_PDF_CHECK_MAX_BYTES
+
+    PdfCheckPresigned:
+      type: object
+      required: [upload_url, check_id]
+      properties:
+        upload_url:
+          type: string
+          format: uri
+          description: Presigned S3 PUT URL on the bucket's regional host
+        check_id:
+          type: string
+          format: uuid
+
+    PdfCheckRequest:
+      type: object
+      required: [check_id]
+      properties:
+        check_id:
+          type: string
+          format: uuid
+
+    PdfCheckResult:
+      type: object
+      required: [id, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [queued, processing, completed, failed]
+        summary:
+          $ref: '#/components/schemas/PdfCheckSummary'
+        error:
+          type: string
+          description: Present when status is `failed`; plain text for the visitor
+
+    PdfCheckSummary:
+      type: object
+      description: Facts about the file; not a verdict on it
+      required:
+        - page_count
+        - has_text_layer
+        - is_tagged
+        - title
+        - language
+        - is_form
+        - claims_pdfua
+        - estimated_cost
+      properties:
+        page_count:
+          type: integer
+        has_text_layer:
+          type: boolean
+          description: A page has a font resource or a text-showing operator
+        is_tagged:
+          type: boolean
+          description: '`/MarkInfo /Marked true` and a `/StructTreeRoot` exist'
+        title:
+          type: [string, 'null']
+          description: XMP `dc:title`, else the document information title
+        language:
+          type: [string, 'null']
+          description: The catalog `/Lang`
+        is_form:
+          type: boolean
+          description: An `/AcroForm` with at least one field
+        claims_pdfua:
+          type: boolean
+          description: The XMP metadata carries `pdfuaid:part`
+        estimated_cost:
+          type: object
+          required: [convert_html, remediate_pdf, verified]
+          properties:
+            convert_html:
+              type: [number, 'null']
+              description: Null until per-path prices are published
+            remediate_pdf:
+              type: number
+              description: page_count x 0.60 (automated, low end)
+            verified:
+              type: number
+              description: page_count x 2.50
 
     HTTPValidationError:
       type: object
