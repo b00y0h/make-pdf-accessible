@@ -1,6 +1,6 @@
 'use client';
 
-import { FormEvent, useId, useState } from 'react';
+import { FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { FormField, inputClass } from '@/components/FormField';
 import { postJson } from '@/lib/api';
@@ -74,6 +74,15 @@ export function LeadForm({ source }: { source: LeadSource }) {
   const copy = COPY[source];
   const [state, setState] = useState<State>({ kind: 'idle' });
   const [errors, setErrors] = useState<Errors>({});
+  const doneRef = useRef<HTMLHeadingElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  // The submit button is disabled while sending and the form unmounts on success, so
+  // focus would fall to <body>. Move it to the outcome instead.
+  useEffect(() => {
+    if (state.kind === 'done') doneRef.current?.focus();
+    if (state.kind === 'error') errorRef.current?.focus();
+  }, [state]);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -144,7 +153,11 @@ export function LeadForm({ source }: { source: LeadSource }) {
         className="rounded-sm border-l-4 border-accent bg-bg p-6"
         role="status"
       >
-        <h3 className="font-display text-[1.5rem] font-medium leading-tight">
+        <h3
+          ref={doneRef}
+          tabIndex={-1}
+          className="font-display text-[1.5rem] font-medium leading-tight"
+        >
           {copy.title}
         </h3>
         <p className="mt-2">
@@ -273,6 +286,7 @@ export function LeadForm({ source }: { source: LeadSource }) {
           name="consent"
           type="checkbox"
           className="mt-0.5 h-6 w-6 shrink-0 accent-accent"
+          required
           aria-invalid={errors.consent ? true : undefined}
           aria-describedby={errors.consent ? `${id}-consent-error` : undefined}
         />
@@ -292,6 +306,8 @@ export function LeadForm({ source }: { source: LeadSource }) {
 
       {state.kind === 'error' ? (
         <p
+          ref={errorRef}
+          tabIndex={-1}
           className="rounded-sm border-l-4 border-warn bg-surface p-4 text-warn"
           role="alert"
         >

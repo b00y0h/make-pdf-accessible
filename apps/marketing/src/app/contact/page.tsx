@@ -41,7 +41,7 @@ export default function ContactPage() {
             Write to{' '}
             <a
               href={`mailto:${SITE.contactEmail}`}
-              className="text-link font-semibold"
+              className="text-link font-semibold wrap-anywhere"
             >
               {SITE.contactEmail}
             </a>
@@ -51,7 +51,7 @@ export default function ContactPage() {
             To report a security issue, email{' '}
             <a
               href={`mailto:${SITE.securityEmail}`}
-              className="text-link font-semibold"
+              className="text-link font-semibold wrap-anywhere"
             >
               {SITE.securityEmail}
             </a>

@@ -76,7 +76,7 @@ export default function PilotPage() {
             Prefer email? Write to{' '}
             <a
               href={`mailto:${SITE.contactEmail}?subject=${subject}&body=${body}`}
-              className="text-link font-semibold"
+              className="text-link font-semibold wrap-anywhere"
             >
               {SITE.contactEmail}
             </a>
