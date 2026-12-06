@@ -8,7 +8,7 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
-  // Security headers are set by the CloudFront response headers policy (infra/terraform/modules/static-site).
+  // Security headers are set by the CloudFront response headers policy (infra/alchemy/src/constructs/static-site.ts).
 };
 
 export default nextConfig;

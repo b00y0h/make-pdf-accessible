@@ -30,7 +30,7 @@ See [`adr/README.md`](adr/README.md) for the index (ADR-0001 to ADR-0011; all ac
 
 | Document                                                         | Implements                                                                                                                                                       |
 | ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`AWS-DEPLOYMENT-SPECS.md`](AWS-DEPLOYMENT-SPECS.md)             | Terraform validity, remote state per environment, static-site module, marketing site app and deploy workflow, multi-account guardrails                           |
+| [`AWS-DEPLOYMENT-SPECS.md`](AWS-DEPLOYMENT-SPECS.md)             | Remote state per environment, static-site module, marketing site app and deploy workflow, multi-account guardrails, the move to Alchemy (Spec 10)                |
 | [`REMEDIATION-PIPELINE-SPECS.md`](REMEDIATION-PIPELINE-SPECS.md) | Removing mocks, engine adapter, PDFix and veraPDF containers, evidence packs, Distributed Map, alt text and QA, Accessible Link, HTML profile, worker retirement |
 | [`INVENTORY-TRIAGE-SPECS.md`](INVENTORY-TRIAGE-SPECS.md)         | Inventory schema and API, crawler, rules engine, dashboard views, connectors and imports, schedules, free report                                                 |
 | [`ENTERPRISE-READINESS-SPECS.md`](ENTERPRISE-READINESS-SPECS.md) | Aurora and migrations, Mongo cutover, Cognito everywhere, audit and metering, Stripe billing, SLOs and DR, compliance scaffolding                                |
@@ -42,4 +42,4 @@ See [`adr/README.md`](adr/README.md) for the index (ADR-0001 to ADR-0011; all ac
 | [`LLM_INTEGRATION.md`](LLM_INTEGRATION.md)                                                     | Deprecated discovery approach (public embeddings endpoints are disabled) |
 | [`costs/RUNBOOK.md`](costs/RUNBOOK.md), [`costs/DATA_DICTIONARY.md`](costs/DATA_DICTIONARY.md) | AWS cost dashboard operations                                            |
 | [`gap-report.md`](gap-report.md), [`implementation-plan.md`](implementation-plan.md)           | Earlier (2025) audit and plan, superseded by the PRDs and specs above    |
-| [`../infra/terraform/README.md`](../infra/terraform/README.md)                                 | Infrastructure: bootstrap, environments, deploy                          |
+| [`../infra/alchemy/README.md`](../infra/alchemy/README.md)                                     | Infrastructure: stacks, offline plan, local dev, deploy, adoption        |

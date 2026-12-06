@@ -28,7 +28,7 @@ The motivating gaps:
 2. **API keys and connector keys remain our own**, stored hashed, scoped, and tenant-bound (`services/api/app/routes/api_keys.py` is kept and extended).
 3. **Aurora PostgreSQL Serverless v2 is the system of record**; DynamoDB holds pipeline state and the artifact index; MongoDB, DocumentDB, dual-write and OpenSearch Serverless are removed. Row-level security enforces `tenant_id` on every table. Lambda functions, including the API (deployed on Lambda through Mangum), reach Aurora through the RDS Data API; only Fargate tasks use connection pools. (ADR-0006)
 4. **Pooled multi-tenancy with tenant-scoped encryption**: one platform, S3 prefixes per tenant, one KMS key per tier (one for Team, one for Campus) and a dedicated key per System tenant, every use carrying a `tenant_id` encryption context; a System-tier customer may also buy a dedicated AWS account. (ADR-0008)
-5. **Two workload accounts (dev and prod) under AWS Organizations, with staging in the dev account** on its own Terraform state, data, keys and deploy roles; GitHub OIDC roles per environment; no long-lived credentials anywhere. Staging moves to its own account only if a customer or auditor requires it. (ADR-0010)
+5. **Two workload accounts (dev and prod) under AWS Organizations, with staging in the dev account** on its own infrastructure state, data, keys and deploy roles; GitHub OIDC roles per environment; no long-lived credentials anywhere. Staging moves to its own account only if a customer or auditor requires it. (ADR-0010)
 6. **Metering is the source of truth for invoices.** Every page processed writes a usage record; Stripe Billing handles subscriptions, invoices, and tax; overages are usage-based line items.
 7. **Roles are fixed for v1**: `owner`, `admin`, `editor`, `reviewer`, `viewer`, `billing`. Custom roles are out of scope.
 8. **Evidence is immutable**: S3 Object Lock in compliance mode in prod (governance mode in dev and staging), KMS-signed manifests, retention 3 years by default and extendable per tenant up to 7 years, never shortened. (ADR-0004)
@@ -52,7 +52,7 @@ The motivating gaps:
 4. Every state change (documents, decisions, publications, review resolutions, roles, keys, settings, billing) writes an `audit_log` row with actor, tenant, action, target, before/after (redacted for secrets), IP and user agent; the log is exportable and retained 7 years.
 5. Usage records exist per page per stage per tenant; the dashboard's usage view, the monthly Stripe invoice and the `usage_meters` table agree to the page; quotas stop new jobs at the plan limit with a clear message and an upgrade path, and overage is billed at the published rate.
 6. Plans (Free, Team, Campus, System) and the Verified add-on are configured in Stripe; upgrades, downgrades, proration, failed payments and dunning work end to end in Stripe's test clock scenarios; invoices are downloadable in `/settings/billing`.
-7. Dev and prod are separate AWS accounts and staging is isolated inside the dev account (own state, data, keys and roles); `terraform plan` for prod runs only from `main` through the GitHub OIDC role; production applies require an environment approval; no IAM user access keys exist in any account.
+7. Dev and prod are separate AWS accounts and staging is isolated inside the dev account (own state, data, keys and roles); `alchemy plan` for prod runs only from `main` or the `prod-infrastructure` environment through the GitHub OIDC plan role; production applies require an environment approval; no IAM user access keys exist in any account.
 8. SLOs are defined and measured: API availability 99.9% (30-day), dashboard availability 99.9%, job success rate 99% (excluding customer-caused failures), upload-to-evidence p95 10 minutes for 50-page born-digital documents; dashboards and burn-rate alerts exist; the status page reflects them.
 9. Backups: Aurora point-in-time recovery (35 days) and daily snapshots copied cross-region; S3 versioning with cross-region replication for originals, accessible outputs and evidence; a documented, tested restore achieves RPO 1 hour and RTO 4 hours in a staging game day each quarter.
 10. Compliance artifacts exist and are current: ACR/VPAT for the dashboard and marketing site, HECVAT Full, security whitepaper, FERPA DPA template, subprocessors list, accessibility statement, incident response plan; SOC 2 Type I report within 9 months of launch and Type II within 18.
@@ -109,7 +109,7 @@ invoices: id, tenant_id, stripe_invoice_id, period_start, period_end, pages_incl
 
 _Working direction only: ADR-0007 is on hold, so this feature is not built until it is accepted._
 
-- Cognito user pool per environment (existing `infra/terraform/cognito.tf`), hosted UI on `auth.makepdfaccessible.com`, app clients for dashboard (PKCE) and LTI tool.
+- Cognito user pool per environment (recreated in `infra/alchemy/src/platform/cognito.ts`; the Terraform one was never applied), hosted UI on `auth.makepdfaccessible.com`, app clients for dashboard (PKCE) and LTI tool.
 - Per-tenant identity providers created through the API (`POST /v1/tenants/{id}/sso`) using Cognito's `CreateIdentityProvider` with SAML metadata or OIDC settings; identifier-first login by email domain; attribute mapping for email, name, and an optional `eduPersonAffiliation`.
 - MFA (TOTP) required for non-federated `owner`/`admin`/`billing` users.
 - API: validate RS256 JWTs against the pool's JWKS (replace HS256 in `services/api/app/auth.py`); short-lived access tokens; refresh handled by the dashboard.
@@ -140,15 +140,15 @@ _Working direction only: ADR-0007 is on hold, so this feature is not built until
 ## FEATURE 4 — ENVIRONMENTS, DELIVERY AND SECRETS
 
 - AWS Organizations with `dev` and `prod` member accounts (staging runs in dev); SCPs deny public S3, deny IAM users, restrict regions.
-- Terraform: `backend.tf` partial S3 backend configured per environment (`infra/terraform/environments/*.backend.hcl`), tfvars per environment, no workspaces; state buckets with versioning and Object Lock.
-- GitHub Actions: existing OIDC roles (`infra/terraform/github_oidc.tf`) instantiated per account; `infra-ci.yml` plans on PR and applies on `main` with environment protection for `prod`.
+- Infrastructure as code: Alchemy in TypeScript (`infra/alchemy`, ADR-0012); each environment's state in its own DynamoDB table (`alchemy-state-pdf-accessibility-<env>`) in its own account, encrypted with a KMS key and protected from deletion; per-environment settings in `src/config.ts`; no shared state.
+- GitHub Actions: OIDC provider per account (`infra/alchemy/stacks/account.ts`) and deploy, plan and web-deploy roles per environment (`stacks/platform.ts`); `infra-ci.yml` plans every stack offline on each PR and deploys by hand from `main` through the `<env>-infrastructure` environment, with required reviewers for `prod`.
 - Secrets in AWS Secrets Manager only (engine licenses, Adobe, Stripe, CRM, LTI keys); rotation for database credentials via Aurora managed rotation.
 
 ## FEATURE 5 — RELIABILITY
 
-- SLOs as above; CloudWatch composite alarms and burn-rate alerts to the existing `alerts` SNS topic (`infra/terraform/sns.tf`) and PagerDuty; status page (Statuspage or Instatus) fed by synthetic checks.
+- SLOs as above; CloudWatch composite alarms and burn-rate alerts to the existing `alerts` SNS topic (`infra/alchemy/src/platform/sns.ts`) and PagerDuty; status page (Statuspage or Instatus) fed by synthetic checks.
 - Capacity: Step Functions concurrency per tenant tier; Fargate service auto-scaling on queue depth; Aurora Serverless v2 min/max ACU per environment.
-- DR: cross-region replication (us-west-2) for S3 and Aurora snapshots; Terraform can rebuild the stack in the secondary region; quarterly game day.
+- DR: cross-region replication (us-west-2) for S3 and Aurora snapshots; the Alchemy stacks can rebuild the platform in the secondary region; quarterly game day.
 - Change management: PR review required, CI gates (lint, tests, IaC scan, container scan), blue/green for the API Lambda (existing alias pattern), canary for the dashboard.
 
 ## FEATURE 6 — COMPLIANCE PROGRAM
@@ -175,16 +175,16 @@ _Working direction only: ADR-0007 is on hold, so this feature is not built until
 
 ## ENVIRONMENT VARIABLES
 
-| Var                                                              | Purpose                                         | Example (placeholder)                                                      |
-| ---------------------------------------------------------------- | ----------------------------------------------- | -------------------------------------------------------------------------- |
-| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_REGION`    | Identity (exist in `infra/terraform/lambda.tf`) | pool id, client id, region                                                 |
-| `COGNITO_JWKS_URL`                                               | JWT validation                                  | `https://cognito-idp.us-east-1.amazonaws.com/<pool>/.well-known/jwks.json` |
-| `DATABASE_URL`                                                   | Aurora (from Secrets Manager)                   | `postgresql://...`                                                         |
-| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                     | Billing (Secrets Manager)                       | `sk_live_...` placeholder                                                  |
-| `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_CAMPUS`, `STRIPE_METER_PAGES` | Price and meter ids                             | `price_...`, `mtr_...`                                                     |
-| `AUDIT_EXPORT_BUCKET`                                            | Monthly audit exports                           | bucket name                                                                |
-| `TENANT_KMS_KEY_ALIAS_PREFIX`                                    | Tier/tenant keys                                | `alias/mpa-tenant-`                                                        |
-| `STATUS_PAGE_API_KEY`                                            | Status page updates (Secrets Manager)           | placeholder                                                                |
+| Var                                                              | Purpose                               | Example (placeholder)                                                      |
+| ---------------------------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------- |
+| `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`, `COGNITO_REGION`    | Identity (platform stack outputs)     | pool id, client id, region                                                 |
+| `COGNITO_JWKS_URL`                                               | JWT validation                        | `https://cognito-idp.us-east-1.amazonaws.com/<pool>/.well-known/jwks.json` |
+| `DATABASE_URL`                                                   | Aurora (from Secrets Manager)         | `postgresql://...`                                                         |
+| `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`                     | Billing (Secrets Manager)             | `sk_live_...` placeholder                                                  |
+| `STRIPE_PRICE_TEAM`, `STRIPE_PRICE_CAMPUS`, `STRIPE_METER_PAGES` | Price and meter ids                   | `price_...`, `mtr_...`                                                     |
+| `AUDIT_EXPORT_BUCKET`                                            | Monthly audit exports                 | bucket name                                                                |
+| `TENANT_KMS_KEY_ALIAS_PREFIX`                                    | Tier/tenant keys                      | `alias/mpa-tenant-`                                                        |
+| `STATUS_PAGE_API_KEY`                                            | Status page updates (Secrets Manager) | placeholder                                                                |
 
 ## TESTING STRATEGY
 
@@ -210,7 +210,7 @@ _Working direction only: ADR-0007 is on hold, so this feature is not built until
 1. **Compliance automation vendor** (Vanta, Drata, Secureframe): choose by cost and AWS/GitHub integrations before E6.
 2. **Status page vendor** and whether to expose per-tenant status.
 3. **Second region** for data residency (Canada: ca-central-1?) and its timing (S7).
-4. **Do System-tier dedicated accounts run our Terraform in the customer's AWS Organization or ours?** Ours is simpler to operate; theirs may be required by some state policies. Decide when the first System deal asks.
+4. **Do System-tier dedicated accounts run our Alchemy stacks in the customer's AWS Organization or ours?** Ours is simpler to operate; theirs may be required by some state policies. Decide when the first System deal asks.
 
 ## RISKS
 

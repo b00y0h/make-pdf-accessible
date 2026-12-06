@@ -28,7 +28,7 @@ The motivating gaps:
 3. **Remediate on demand and cache by content hash; batch is a scheduling policy on top.** Rationale: ITHAKA's model; most documents are never opened. See ADR-0001.
 4. **Evidence pack per document is the unit of delivery.** Nothing is "done" without one. See ADR-0004.
 5. **HTML first for text-heavy web documents; PDF/UA when the document must stay a PDF.** See ADR-0005.
-6. **AWS-native, Terraform-managed, multi-account.** Prod has its own AWS account; dev and staging share the dev account, each with its own state, data and deploy roles. See ADR-0010.
+6. **AWS-native, managed as code with Alchemy (ADR-0012), multi-account.** Prod has its own AWS account; dev and staging share the dev account, each with its own state, data and deploy roles. See ADR-0010.
 7. **No "automatic compliance" language anywhere**, in code, UI, docs or marketing. We say "remediated and validated" and "verified by a reviewer." Rationale: FTC v. accessiBe.
 8. **Higher education first**, then K-12 and local government using the same product with different packaging. Healthcare, federal and publishers are later.
 9. **Identity is open.** Campus SSO (SAML and OIDC federation) is a requirement and replacing BetterAuth is the intent, but both wait on ADR-0007, which is Proposed and on hold until it is revised to the research model and Prototype 2 passes. BetterAuth stays until then. See ADR-0007.

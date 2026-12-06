@@ -19,7 +19,7 @@ Services communicate via Redis queues for async processing and direct HTTP for s
 
 - **Backend**: Python 3.9+ with FastAPI, Uvicorn, SQLAlchemy 2.0+, Celery 5.3+
 - **Frontend**: Next.js 13.4.19, React 18.2.0, TypeScript 5.2.2
-- **Infrastructure**: Docker Compose for local development, Terraform for deployment
+- **Infrastructure**: Docker Compose for local development, Alchemy (TypeScript, `infra/alchemy/`) for AWS infrastructure (ADR-0012)
 - **Database**: PostgreSQL 15, Redis 7
 - **Code Quality**: Black, Ruff, MyPy (Python), ESLint, Prettier (TypeScript)
 
@@ -65,7 +65,7 @@ pnpm -r format                                 # Format all workspace code
 
 ```bash
 make build         # Build all Docker images and pnpm packages
-make deploy        # Deploy using Terraform (runs terraform apply)
+make deploy        # Print how to deploy infrastructure with Alchemy (deploys are manual, per stack)
 docker-compose build [service-name]           # Rebuild specific service
 pnpm -r build                                  # Build all workspace packages
 ```
@@ -120,7 +120,7 @@ Each microservice follows identical patterns:
 - **WordPress Plugin**: `integrations/wordpress/` for CMS integration
 - **LTI Integration**: `integrations/lti/` for Learning Management Systems
 - **Shared Schemas**: `packages/schemas/` for type definitions across services
-- **Infrastructure**: `infra/terraform/` for cloud resource management
+- **Infrastructure**: `infra/alchemy/` for cloud resource management (Alchemy; plan offline with `pnpm plan:offline`, see its README)
 
 ## Important Notes
 

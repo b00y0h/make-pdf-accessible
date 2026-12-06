@@ -717,8 +717,7 @@ jobs:
           role-session-name: GitHubActions-WebDeploy-${{ github.run_id }}
 
       # Set WEB_S3_BUCKET and WEB_CLOUDFRONT_DISTRIBUTION_ID on the <environment>-web GitHub
-      # environment from `terraform output s3_bucket_web_assets` and
-      # `terraform output cloudfront_distribution_id`. Without them, the step looks for this
+      # environment from the infrastructure stack's outputs (infra/alchemy). Without them, the step looks for this
       # environment's bucket by its name prefix, and for the distribution that serves it.
       - name: Get deployment configuration
         id: config
@@ -734,7 +733,7 @@ jobs:
               --query "Buckets[?starts_with(Name, '${BUCKET_PREFIX}')].Name | [0]" --output text)
           fi
           if [ -z "$BUCKET" ] || [ "$BUCKET" = "None" ]; then
-            echo "::error::No web assets bucket found for $TARGET_ENVIRONMENT (looked for ${BUCKET_PREFIX}*). Set the WEB_S3_BUCKET variable from terraform output."
+            echo "::error::No web assets bucket found for $TARGET_ENVIRONMENT (looked for ${BUCKET_PREFIX}*). Set the WEB_S3_BUCKET variable from the infrastructure stack outputs."
             exit 1
           fi
           if [ -z "$DISTRIBUTION" ]; then
@@ -743,7 +742,7 @@ jobs:
               --output text)
           fi
           if [ -z "$DISTRIBUTION" ] || [ "$DISTRIBUTION" = "None" ]; then
-            echo "::error::No CloudFront distribution serves $BUCKET. Set the WEB_CLOUDFRONT_DISTRIBUTION_ID variable from terraform output."
+            echo "::error::No CloudFront distribution serves $BUCKET. Set the WEB_CLOUDFRONT_DISTRIBUTION_ID variable from the infrastructure stack outputs."
             exit 1
           fi
 

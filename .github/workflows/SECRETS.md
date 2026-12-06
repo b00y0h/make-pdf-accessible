@@ -8,15 +8,11 @@ These secrets are set at the repository level.
 
 ### AWS Configuration
 
-The AWS secrets (`AWS_REGION`, `AWS_ACCOUNT_ID` and the role ARNs `AWS_INFRASTRUCTURE_CI_ROLE_ARN`, `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN`, `AWS_LAMBDA_DEPLOY_ROLE_ARN`, `AWS_API_DEPLOY_ROLE_ARN` and `AWS_WEB_DEPLOY_ROLE_ARN`) are listed in one place, [GITHUB_OIDC_SETUP.md](../../infra/terraform/GITHUB_OIDC_SETUP.md#3-configure-github-secrets), with the jobs that read each one and whether it belongs on the repository, on a GitHub environment, or on both. Not all of them are repository secrets: `AWS_WEB_DEPLOY_ROLE_ARN` is set only on the `<env>-web` environments.
+The AWS secrets (`AWS_REGION`, `AWS_ACCOUNT_ID` and the role ARNs `AWS_INFRASTRUCTURE_CI_ROLE_ARN`, `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN`, `AWS_LAMBDA_DEPLOY_ROLE_ARN`, `AWS_API_DEPLOY_ROLE_ARN` and `AWS_WEB_DEPLOY_ROLE_ARN`) are listed in one place, [GITHUB_OIDC_SETUP.md](../../infra/alchemy/GITHUB_OIDC_SETUP.md#secrets), with the jobs that read each one and whether it belongs on the repository, on a GitHub environment, or on both. Not all of them are repository secrets: `AWS_WEB_DEPLOY_ROLE_ARN` is set only on the `<env>-web` environments.
 
-### Infrastructure Secrets
+### Infrastructure State
 
-| Secret Name                | Purpose                       | Example Value                       | Required |
-| -------------------------- | ----------------------------- | ----------------------------------- | -------- |
-| `TERRAFORM_BACKEND_BUCKET` | S3 bucket for Terraform state | `pdf-accessibility-terraform-state` | ✅       |
-| `TERRAFORM_BACKEND_KEY`    | S3 key for state file         | `terraform.tfstate`                 | ✅       |
-| `TERRAFORM_BACKEND_REGION` | Region for state bucket       | `us-east-1`                         | ✅       |
+No secrets: Alchemy keeps each environment's state in a DynamoDB table in that environment's account (`alchemy-state-pdf-accessibility-<env>`), which the deploy and plan roles reach directly. See [infra/alchemy/README.md](../../infra/alchemy/README.md).
 
 ### Container Registry
 
@@ -50,9 +46,9 @@ The AWS secrets (`AWS_REGION`, `AWS_ACCOUNT_ID` and the role ARNs `AWS_INFRASTRU
 
 ## Environment-Specific Secrets
 
-The deploy jobs run in GitHub environments named `<env>-infrastructure` (`infra-ci.yml`), `<env>-api` (`api-ci.yml`) and `<env>-web` (`web-ci.yml`, `marketing-site.yml`), where `<env>` is `dev`, `staging` or `prod`. Each environment holds its own role ARN under the same secret name as everywhere else; the environment, not a name suffix, selects the value. Which role secret goes on which environment is listed in [GITHUB_OIDC_SETUP.md](../../infra/terraform/GITHUB_OIDC_SETUP.md#3-configure-github-secrets).
+The deploy jobs run in GitHub environments named `<env>-infrastructure` (`infra-ci.yml`), `<env>-api` (`api-ci.yml`) and `<env>-web` (`web-ci.yml`, `marketing-site.yml`), where `<env>` is `dev`, `staging` or `prod`. Each environment holds its own role ARN under the same secret name as everywhere else; the environment, not a name suffix, selects the value. Which role secret goes on which environment is listed in [GITHUB_OIDC_SETUP.md](../../infra/alchemy/GITHUB_OIDC_SETUP.md#secrets).
 
-A job sees an environment's secrets only if it declares that environment. Jobs without one, such as `terraform-plan` in `infra-ci.yml` and every job in `build-and-deploy-lambda.yml`, read repository secrets only.
+A job sees an environment's secrets only if it declares that environment. Jobs without one, such as every job in `build-and-deploy-lambda.yml`, read repository secrets only.
 
 ## Setting Up Secrets
 
@@ -88,19 +84,17 @@ gh secret set SECRET_NAME < secret_file.txt
 gh secret set AWS_ACCOUNT_ID --body "123456789012"
 gh secret set AWS_REGION --body "us-east-1"
 
-# IAM roles, from each environment's `terraform output github_actions_roles_summary`.
-# Scopes: infra/terraform/GITHUB_OIDC_SETUP.md. DEV_ACCOUNT_ID holds dev and staging.
-
-# Repository secrets, for jobs that declare no environment
-gh secret set AWS_INFRASTRUCTURE_CI_ROLE_ARN --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-dev-github-infra-ci-role"
-# AWS_INFRASTRUCTURE_PLAN_ROLE_ARN: a read-only plan role that no Terraform defines yet; see GITHUB_OIDC_SETUP.md
-gh secret set AWS_LAMBDA_DEPLOY_ROLE_ARN --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-dev-github-lambda-deploy-role"
-gh secret set AWS_API_DEPLOY_ROLE_ARN --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-dev-github-api-deploy-role"
+# IAM roles, from each environment's platform stack outputs (infra/alchemy).
+# Scopes: infra/alchemy/GITHUB_OIDC_SETUP.md. DEV_ACCOUNT_ID holds dev and staging.
+# The Lambda and API deploy roles are not defined yet (they come with the stacks that need them).
 
 # Environment secrets, for jobs that declare that environment
-gh secret set AWS_INFRASTRUCTURE_CI_ROLE_ARN --env dev-infrastructure --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-dev-github-infra-ci-role"
-gh secret set AWS_INFRASTRUCTURE_CI_ROLE_ARN --env staging-infrastructure --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-staging-github-infra-ci-role"
-gh secret set AWS_INFRASTRUCTURE_CI_ROLE_ARN --env prod-infrastructure --body "arn:aws:iam::PROD_ACCOUNT_ID:role/pdf-accessibility-prod-github-infra-ci-role"
+gh secret set AWS_INFRASTRUCTURE_CI_ROLE_ARN --env dev-infrastructure --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-dev-github-deploy-role"
+gh secret set AWS_INFRASTRUCTURE_PLAN_ROLE_ARN --env dev-infrastructure --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-dev-github-plan-role"
+gh secret set AWS_INFRASTRUCTURE_CI_ROLE_ARN --env staging-infrastructure --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-staging-github-deploy-role"
+gh secret set AWS_INFRASTRUCTURE_PLAN_ROLE_ARN --env staging-infrastructure --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-staging-github-plan-role"
+gh secret set AWS_INFRASTRUCTURE_CI_ROLE_ARN --env prod-infrastructure --body "arn:aws:iam::PROD_ACCOUNT_ID:role/pdf-accessibility-prod-github-deploy-role"
+gh secret set AWS_INFRASTRUCTURE_PLAN_ROLE_ARN --env prod-infrastructure --body "arn:aws:iam::PROD_ACCOUNT_ID:role/pdf-accessibility-prod-github-plan-role"
 gh secret set AWS_API_DEPLOY_ROLE_ARN --env dev-api --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-dev-github-api-deploy-role"
 gh secret set AWS_API_DEPLOY_ROLE_ARN --env staging-api --body "arn:aws:iam::DEV_ACCOUNT_ID:role/pdf-accessibility-staging-github-api-deploy-role"
 gh secret set AWS_API_DEPLOY_ROLE_ARN --env prod-api --body "arn:aws:iam::PROD_ACCOUNT_ID:role/pdf-accessibility-prod-github-api-deploy-role"
@@ -109,7 +103,6 @@ gh secret set AWS_WEB_DEPLOY_ROLE_ARN --env staging-web --body "arn:aws:iam::DEV
 gh secret set AWS_WEB_DEPLOY_ROLE_ARN --env prod-web --body "arn:aws:iam::PROD_ACCOUNT_ID:role/pdf-accessibility-prod-github-web-deploy-role"
 
 # Infrastructure
-gh secret set TERRAFORM_BACKEND_BUCKET --body "pdf-accessibility-terraform-state"
 gh secret set ECR_REGISTRY --body "123456789012.dkr.ecr.us-east-1.amazonaws.com"
 
 # Web Deployment
@@ -223,7 +216,7 @@ gh secret list --env prod-infrastructure
 If migrating from stored AWS credentials:
 
 1. Remove old `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` secrets
-2. Set up the OIDC provider and IAM roles with Terraform (see `infra/terraform/GITHUB_OIDC_SETUP.md`)
+2. Set up the OIDC provider and IAM roles with Alchemy (see `infra/alchemy/GITHUB_OIDC_SETUP.md`)
 3. Update workflows to use `aws-actions/configure-aws-credentials@v4`
 4. Test authentication with a simple workflow
 5. Update all workflows to use new authentication method

@@ -39,7 +39,7 @@ We will orchestrate every job with one Step Functions state machine. Ingest (has
 **Neutral / Follow-ups**
 
 - Measure PDFix merge fidelity on the eval set before committing to single-page units.
-- Define per-tier Map concurrency in Terraform variables.
+- Define per-tier Map concurrency in the tenant plan limits (see the 2026-12-06 amendment); infrastructure defaults go in `infra/alchemy/src/config.ts` (ADR-0012).
 - New accounts start at 10 concurrent Lambda executions and 6 Fargate vCPU. Increases to 1,000 and 100 were requested for the dev account on 2026-10-10; request the prod account's before any load test. Dev and staging share the dev account's limits.
 
 ## Amendments

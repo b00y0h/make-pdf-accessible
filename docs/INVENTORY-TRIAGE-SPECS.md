@@ -2,6 +2,8 @@
 
 These specs implement `docs/INVENTORY-TRIAGE-PRD.md` (ADR-0006, ADR-0011). Starting state: a WordPress-only inventory in PHP (`integrations/wordpress/includes/class-make-pdf-accessible-inventory.php` and `class-make-pdf-accessible-pdf-analyzer.php`), no server-side crawler, no inventory or triage tables, and a dashboard limited to uploaded documents. They assume the Aurora PostgreSQL schema from `docs/ENTERPRISE-READINESS-SPECS.md` Spec 1 (the migration framework), and can run against the development PostgreSQL in `docker-compose.yml` before the Mongo cutover.
 
+Infrastructure paths follow ADR-0012 (Alchemy): an `infra/alchemy/src/platform/<name>.ts` row is a module the platform stack (`infra/alchemy/stacks/platform.ts`) composes, created when its step needs it; per-environment settings live in `infra/alchemy/src/config.ts`. Terraform resource names in these specs (`aws_*`) mean the equivalent Alchemy resource (`AWS.*`). The legacy Terraform platform root was removed unapplied, so rows that delete or edit its files (DocumentDB, OpenSearch, Lambda layers, v1 Step Functions) are done; recreate only what a spec still needs. CI checks every stack with an offline `alchemy plan`; see `infra/alchemy/README.md` for what runs locally and what needs AWS.
+
 ---
 
 ## Spec 1 — Inventory schema and API
@@ -46,8 +48,8 @@ No crawler. Target: a Fargate task under `services/crawler/` that discovers PDFs
 | `services/crawler/tests/fixtures/site/**`                                                                                       | Create: a 200-page fixture site with 50 PDFs (orphans, duplicates, query-string PDFs, encrypted, scanned) |
 | `services/crawler/tests/test_crawl_fixture_site.py`                                                                             | Create: serves the fixture with a local HTTP server and asserts counts                                    |
 | `services/crawler/Dockerfile`, `requirements.txt`                                                                               | Create (httpx, selectolax or lxml, pikepdf, boto3, psycopg)                                               |
-| `infra/terraform/ecs.tf`                                                                                                        | Add the `crawler` task definition and role (created in the pipeline spec's Spec 3)                        |
-| `infra/terraform/dynamodb.tf`                                                                                                   | Add `crawl_frontier` (pk `crawl_id`, sk `url_hash`, TTL)                                                  |
+| `infra/alchemy/src/platform/ecs.ts`                                                                                             | Add the `crawler` task definition and role (created in the pipeline spec's Spec 3)                        |
+| `infra/alchemy/src/platform/dynamodb.ts`                                                                                        | Add `crawl_frontier` (pk `crawl_id`, sk `url_hash`, TTL)                                                  |
 | `services/api/app/services/crawls.py`                                                                                           | Create: `start_crawl` runs the task via `ecs:RunTask` with env `CRAWL_ID`, `SITE_ID`, `TENANT_ID`         |
 
 ### Acceptance criteria
@@ -76,7 +78,7 @@ No classification. Target: a versioned rules engine that writes `triage_decision
 | `services/triage/__init__.py`, `rules.py`, `features.py`, `classify.py`, `cost.py`, `rules/v1.yaml` | Create                                                                                                  |
 | `services/triage/tests/test_rules.py`                                                               | Create: one test per rule with feature fixtures                                                         |
 | `services/functions/triage/main.py`, `Dockerfile`, `requirements.txt`                               | Create: Lambda triggered by `inventory.item_upserted` events (EventBridge) and by `POST /v1/triage/run` |
-| `infra/terraform/processing-lambdas.tf`                                                             | Add `triage` to `local.lambda_functions` with Bedrock permission for `BEDROCK_MODEL_CLASSIFY`           |
+| `infra/alchemy/src/platform/processing-lambdas.ts`                                                  | Add `triage` to `local.lambda_functions` with Bedrock permission for `BEDROCK_MODEL_CLASSIFY`           |
 | `services/api/app/routes/triage.py`                                                                 | `POST /v1/triage/run` enqueues per-item events                                                          |
 
 ### Acceptance criteria
@@ -153,7 +155,7 @@ Nothing runs again. Target: schedules per site, drift detection and events.
 
 | File                                               | Action                                                                                                                            |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `infra/terraform/eventbridge.tf`                   | Create: `mpa-pipeline` bus (shared with the pipeline), scheduler role, per-site schedules created via API (EventBridge Scheduler) |
+| `infra/alchemy/src/platform/eventbridge.ts`        | Create: `mpa-pipeline` bus (shared with the pipeline), scheduler role, per-site schedules created via API (EventBridge Scheduler) |
 | `services/api/app/services/schedules.py`           | Create: create/update/delete schedules when `sites.schedule` changes                                                              |
 | `services/crawler/sink.py`                         | Compute `pdfs_new`, `pdfs_changed`, `pdfs_removed` versus the previous crawl; emit `inventory.drift`                              |
 | `services/api/app/routes/webhooks.py`              | Add `inventory.drift`, `inventory.new_document` to the event catalogue                                                            |
@@ -173,14 +175,14 @@ The marketing site's free report needs a capped, public, abuse-resistant endpoin
 
 ### Files to touch
 
-| File                                       | Action                                                                                                                                                                                               |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services/api/app/routes/public.py`        | Create: `site-report`, `leads`, `pdf-check` (presign, submit, status)                                                                                                                                |
-| `services/api/app/main.py`                 | Mount `public.router` under `/v1`; add `/v1/public` to the API-key middleware `excluded_paths`                                                                                                       |
-| `services/api/app/services/site_report.py` | Create: starts a crawl for a system tenant `public-reports` with caps `SITE_REPORT_MAX_PDFS`, `SITE_REPORT_MAX_MINUTES`; renders the report; sends e-mail (SES); posts the lead to `CRM_WEBHOOK_URL` |
-| `services/api/app/security.py`             | Add per-IP and per-e-mail rate limits for public routes and CAPTCHA verification                                                                                                                     |
-| `infra/terraform/ses.tf`                   | Create: SES identity for `reports@makepdfaccessible.com`, DKIM outputs for DNSimple                                                                                                                  |
-| `infra/terraform/api_gateway.tf`           | Throttle `/v1/public/*`                                                                                                                                                                              |
+| File                                        | Action                                                                                                                                                                                               |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/api/app/routes/public.py`         | Create: `site-report`, `leads`, `pdf-check` (presign, submit, status)                                                                                                                                |
+| `services/api/app/main.py`                  | Mount `public.router` under `/v1`; add `/v1/public` to the API-key middleware `excluded_paths`                                                                                                       |
+| `services/api/app/services/site_report.py`  | Create: starts a crawl for a system tenant `public-reports` with caps `SITE_REPORT_MAX_PDFS`, `SITE_REPORT_MAX_MINUTES`; renders the report; sends e-mail (SES); posts the lead to `CRM_WEBHOOK_URL` |
+| `services/api/app/security.py`              | Add per-IP and per-e-mail rate limits for public routes and CAPTCHA verification                                                                                                                     |
+| `infra/alchemy/src/platform/ses.ts`         | Create: SES identity for `reports@makepdfaccessible.com`, DKIM outputs for DNSimple                                                                                                                  |
+| `infra/alchemy/src/platform/api-gateway.ts` | Throttle `/v1/public/*`                                                                                                                                                                              |
 
 ### Acceptance criteria
 

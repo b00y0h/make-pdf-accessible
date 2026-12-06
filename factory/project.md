@@ -12,7 +12,7 @@ this file before working, and it wins over their generic briefs wherever they di
 | Host | `github` + `gh` | `origin` = `https://github.com/b00y0h/make-pdf-accessible.git`; `gh auth status`: logged in as `b00y0h`, scopes `repo`, `workflow` |
 | Merge mode | `auto-merge`, merge commits (`gh pr merge --auto --merge`) | Ruleset "main required checks" (id 24866920, active, target `~DEFAULT_BRANCH`, no bypass actors) requires status check `All Required Checks` (from `.github/workflows/required-checks.yml`, runs on every `pull_request`). `allow_auto_merge: true`. Allowed methods: merge, squash, rebase; `CLAUDE.md` says use a merge commit. `delete_branch_on_merge: true`. Classic branch protection: none (404). The "main branch protection" ruleset has an empty `include`, so it targets nothing. |
 | Branch names | `<type>/<kebab-summary>` with type `feature`, `fix`, `docs` or `chore` (history also shows `update/`). No functional prefixes: no workflow filters on branch name. **Never** `factory/`, and never any name containing `claude` or another AI tool or model name. | `CLAUDE.md` "Git Identity and Attribution"; merged PRs (`fix/health-check-lambda-payload`, `docs/adr-completion-plan`, `chore/remove-whatwg-node-holder`, `feature/shibboleth-cognito-prototype`); no `head_ref`/branch-name rules in `.github/workflows/*` |
-| Previews | Marketing site only, manual: `gh workflow run marketing-site.yml --ref <branch> -f environment=dev` deploys any branch to the dev preview at a `https://<id>.cloudfront.net` address (the deploy job's `<env>-web` environment URL, shown on the workflow run). Nothing deploys automatically for a PR; web, dashboard and API have no previews. | `infra/terraform/marketing-preview/README.md`; `.github/workflows/marketing-site.yml` header and `deploy` job |
+| Previews | Marketing site only, manual: `gh workflow run marketing-site.yml --ref <branch> -f environment=dev` deploys any branch to the dev preview at a `https://<id>.cloudfront.net` address (the deploy job's `<env>-web` environment URL, shown on the workflow run). Nothing deploys automatically for a PR; web, dashboard and API have no previews. | `infra/alchemy/README.md`; `.github/workflows/marketing-site.yml` header and `deploy` job |
 | ADR runs | Branch `feature/<adr file name without .md>` (e.g. `feature/0009-marketing-site-static-export-on-s3-cloudfront`); PR opens as a draft: no (Danger skips drafts, `danger.yml` `if: github.event.pull_request.draft == false`, and its triggers omit `ready_for_review`, so a draft marked ready gets no Danger run until the next push or edit; GitHub also won't auto-merge a draft); units ship: `as the plan says` | ADR-0009 landed in several PRs (scaffold `9f71109`, then redesign PR #67); other multi-part work (Next 16, Tailwind 4) landed as one PR each. `docs/ADR-COMPLETION-PLAN.md` sections 4–7 set the build order per ADR. `.github/pull_request_template.md` asks for one concern per PR; `dangerfile.ts` warns above 500 changed lines. |
 | Spec approval | `off` | No CODEOWNERS file; ruleset requires 0 approvals; no doc requires sign-off on auth, data or CI changes. See *Always escalate* for owner-only actions. |
 | Bays | `yes` | Bay check passed 2026-12-06, software-factory 0.16.1 |
@@ -28,7 +28,7 @@ this file before working, and it wins over their generic briefs wherever they di
 - `services/api/` — FastAPI gateway (port 8000). `services/worker/` — Celery worker. `services/functions/*` — router, ocr, structure, tagger, exporter, validator, notifier (Lambda/containers). `services/shared/`, `services/timeout-monitor/`.
 - `integrations/wordpress/` — PHP WordPress plugin (own CI, npm-based Playwright e2e in `tests/e2e`). `integrations/html-snippets/`.
 - `packages/schemas/` (Mongo JSON schemas), `packages/test-utils/` (Python fixtures, testcontainers), `packages/scripts/`.
-- `infra/terraform/` — AWS (platform root, `account/`, `bootstrap/`, `marketing-preview/`, `modules/`).
+- `infra/alchemy/` — AWS in TypeScript with Alchemy (ADR-0012): `stacks/account.ts`, `stacks/platform.ts`, `stacks/marketing-preview.ts`, `src/`; `pnpm typecheck && pnpm test && pnpm plan:offline` (needs Node 24 and `moto[server]`).
 - Local stack: `docker-compose.yml` (`make dev`, `make up`).
 
 ## Set up a fresh worktree
@@ -80,7 +80,7 @@ commits can pass locally and then fail CI. No `venv/` exists in the main checkou
   - Python: `./venv/bin/black --check --diff . && ./venv/bin/ruff check .` (mypy runs in CI as `mypy services/ packages/ || true`, non-blocking).
   - Workflows: `actionlint <file>` (pre-commit hook).
 - What CI runs on a PR: `Required Status Checks` (quick-checks, python-tests, javascript-tests, dashboard-auth-tests, build-verification, security-scan → **`All Required Checks`**, the only required check); `CI/CD Pipeline` (changes, lint, test-unit, test-integration, test-e2e, security, build); `Danger PR Review`; path-filtered: `Web Application CI`, `Dashboard CI/CD`, `API CI`, `Marketing Site`, `Infrastructure CI`, `WordPress Plugin`, `Compliance and Accessibility Checks`.
-- Never run locally: `make init` (rewrites shared git hook config; see above); `make deploy` (runs `terraform apply -auto-approve` against real AWS); any `terraform apply`; `make clean` (deletes `venv/` and docker volumes); `pnpm run clean` (runs `docker-compose down -v`). `make test` needs Docker and builds the test stack: prefer the targeted commands above.
+- Never run locally: `make init` (rewrites shared git hook config; see above); any `alchemy deploy` (real AWS, costs money); `make clean` (deletes `venv/` and docker volumes); `pnpm run clean` (runs `docker-compose down -v`). `make test` needs Docker and builds the test stack: prefer the targeted commands above.
 
 ## Git and PR rules
 
@@ -164,7 +164,7 @@ off — no `@sentry/*`, `sentry_sdk`, `Sentry.init`, `SENTRY_DSN`, `.sentryclirc
 - API auth: `services/api/app/auth.py`, `security.py`, `middleware/api_key_auth.py`, `quota.py`, routes `auth.py`, `api_keys.py`, `admin.py`, `registration.py`, `webhooks.py`, `client.py`, `documents.py`.
 - Dashboard auth (BetterAuth): `dashboard/auth.ts`, `dashboard/src/lib/auth-*.ts`, `auth.ts`, `rbac-middleware.ts`, `dashboard-api-proxy.ts`, `dashboard/src/middleware.ts`, `dashboard/src/app/api/**`, `dashboard/better-auth_migrations/`.
 - Tenancy and data: Mongo/DocumentDB access (`dashboard/src/lib/mongodb.ts`, `packages/schemas/`), the worker's S3 client, uploads (`web/components/*Upload*`, `dashboard/src/hooks/useS3Upload.ts`). ADR-0008 (pooled multi-tenancy) governs tenant keys.
-- Infra and CI credentials: `infra/terraform/**` (IAM, OIDC roles in `github_oidc.tf`, `iam.tf`, `account/`), `.github/workflows/**` (deploy roles, environments).
+- Infra and CI credentials: `infra/alchemy/**` (IAM and OIDC roles in `stacks/platform.ts`, trust in `src/github.ts`, `stacks/account.ts`), `.github/workflows/**` (deploy roles, environments).
 - User input: PDF uploads and parsing (`services/functions/*`, `services/worker`), WordPress plugin admin pages (`integrations/wordpress/includes/**`).
 
 ## Users and UI
@@ -177,7 +177,7 @@ off — no `@sentry/*`, `sentry_sdk`, `Sentry.init`, `SENTRY_DSN`, `.sentryclirc
 
 ## Always escalate
 
-- Any `terraform apply`, changes to `infra/terraform/bootstrap/`, `infra/terraform/account/`, IAM/OIDC trust, or GitHub environments and secrets (`docs/ADR-COMPLETION-PLAN.md` section 3: owner actions).
+- Any `alchemy deploy`, changes to `infra/alchemy/stacks/account.ts`, the state configuration in `infra/alchemy/src/runtime.ts`, IAM/OIDC trust, or GitHub environments and secrets (`docs/ADR-COMPLETION-PLAN.md` section 3: owner actions).
 - Deploy workflows and production deploy paths (`build-and-deploy-lambda.yml`, `release.yml`, `rollback.yml`, deploy jobs in `ci.yml`, `web-ci.yml`, `api-ci.yml`, `marketing-site.yml`).
 - Changing the required-check workflow (`required-checks.yml`) or rulesets.
 - Authentication and identity changes (ADR-0007 is on hold pending the owner), and database migrations (`dashboard/better-auth_migrations/`, ADR-0006).

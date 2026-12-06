@@ -25,7 +25,7 @@ you rejected. Say where to start reading and what is deliberately left out.
 <!--
 How you verified the change: commands you ran and what they showed, tests added or
 updated, and manual steps. Add before and after screenshots for UI changes, and a
-summary of the terraform plan for infrastructure changes. If a CI check is red for
+summary of the offline `alchemy plan` for infrastructure changes. If a CI check is red for
 a reason outside this pull request, name the check and say why.
 -->
 
@@ -46,6 +46,6 @@ that must happen before or after deploy. If the risk is low, say why.
 - [ ] Docs are updated: README, and the PRDs, ADRs or specs in `docs/` when behavior or a decision changes.
 - [ ] Accessibility: UI changes work with a keyboard and a screen reader, and axe reports no new WCAG 2.1 AA issues.
 - [ ] Privacy: no document contents or personal data in logs, fixtures or screenshots, and tenant data stays isolated.
-- [ ] Infrastructure: `terraform fmt`, `terraform validate` and TFLint pass, and I reviewed the plan.
+- [ ] Infrastructure: `pnpm typecheck`, `pnpm test` and `pnpm plan:offline` pass in `infra/alchemy`, and I reviewed the plan.
 - [ ] Database: migrations are reversible and safe to run before the code that uses them ships.
 - [ ] Marketing copy: claims match what the product does, and `pnpm --filter mpa-marketing check:copy` passes.

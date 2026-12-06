@@ -32,7 +32,7 @@ permissions:
 
 env:
   NODE_VERSION: '24'
-  PYTHON_VERSION: '3.9'
+  PYTHON_VERSION: '3.11'
   # pnpm/action-setup reads the pnpm version from packageManager in package.json.
 
 jobs:

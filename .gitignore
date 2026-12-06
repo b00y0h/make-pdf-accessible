@@ -108,20 +108,8 @@ next-env.d.ts
 .env.test.local
 .env.production.local
 
-# Terraform
-*.tfstate
-*.tfstate.*
-.terraform/
-.terraform.lock.hcl
-*.tfvars
-*.tfvars.json
-terraform.tfvars
-terraform.tfvars.json
-# Per-environment settings are committed on purpose: they hold no secrets
-# (secrets come from AWS Secrets Manager). See infra/terraform/README.md.
-!infra/terraform/environments/*.tfvars
-!infra/terraform/account/environments/*.tfvars
-!infra/terraform/marketing-preview/environments/*.tfvars
+# Alchemy state and local emulator files (infra/alchemy)
+.alchemy/
 
 # Docker
 .docker/
@@ -146,8 +134,3 @@ tmp/
 temp/
 .sst/
 
-# Terraform plan output and generated layer archives
-tfplan
-*.tfplan
-plan_output.txt
-infra/terraform/*.zip

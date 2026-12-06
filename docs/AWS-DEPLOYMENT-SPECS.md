@@ -4,6 +4,8 @@ These specs make the Terraform root deployable, add the marketing site on AWS, a
 
 Specs 1 to 5 were implemented in the same change that introduced this document; their status is marked. Specs 6 and 7 are follow-ups. Spec 8 puts staging in the dev account (decided 10 October 2026).
 
+Spec 10 (6 December 2026, ADR-0012) moved the infrastructure from Terraform to Alchemy. Specs 1 to 5, 8 and 9 describe the Terraform that was built at the time and are kept as history: their `infra/terraform` paths now live in `infra/alchemy` as Spec 10 lists. Specs 6 and 7 are rewritten for Alchemy.
+
 ---
 
 ## Spec 1 — Make the Terraform root validate
@@ -194,15 +196,15 @@ For the non-production preview (a manual run that deploys any branch to dev or s
 
 ### Files to touch
 
-| File                                                                       | Action                                                                     |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `web/**`, `.github/workflows/web-ci.yml`                                   | Delete after the marketing site's `/check` replaces the demo               |
-| `infra/terraform/cloudfront.tf`, `s3.tf` (`web_assets`), `outputs.tf`      | Delete the web distribution and bucket; keep `cloudfront_logs` and the WAF |
-| `playwright.config.ts`, `vitest.workspace.ts`, `tsconfig.json`, `Makefile` | Remove `web` targets                                                       |
+| File                                                                       | Action                                                                                    |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `web/**`, `.github/workflows/web-ci.yml`                                   | Delete after the marketing site's `/check` replaces the demo                              |
+| `infra/alchemy/stacks/platform.ts`                                         | Nothing to delete: the web distribution and `web_assets` bucket were not ported (Spec 10) |
+| `playwright.config.ts`, `vitest.workspace.ts`, `tsconfig.json`, `Makefile` | Remove `web` targets                                                                      |
 
 ### Acceptance criteria
 
-1. No workflow or Terraform resource references `web_assets` or `aws_cloudfront_distribution.web`.
+1. No workflow or infrastructure resource references the `web_assets` bucket or the web distribution.
 2. The demo upload path (`/v1/demo/*`) is either removed or points at the marketing site's `/check` flow.
 
 ---
@@ -217,9 +219,9 @@ ADR-0010 requires SCPs and cross-account roles that do not exist yet.
 
 ### Files to touch
 
-| File                     | Action                                                                                                                 |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `infra/terraform/org/**` | Create: AWS Organizations OUs, SCPs (deny public S3, deny IAM users, region allow-list), CloudTrail organization trail |
+| File                          | Action                                                                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `infra/alchemy/stacks/org.ts` | Create: AWS Organizations OUs, SCPs (deny public S3, deny IAM users, region allow-list), CloudTrail organization trail; deployed from the management account |
 
 ### Acceptance criteria
 
@@ -273,6 +275,39 @@ The platform root cannot be applied until the account network exists, but the ma
 
 1. Applying it never touches the platform, account or bootstrap state.
 2. `marketing-site.yml` deploys to it through the `<env>-web` GitHub environment.
+
+---
+
+## Spec 10 — Infrastructure as code with Alchemy
+
+**Status:** Done in the change that added ADR-0012. Nothing was deployed.
+
+### Problem
+
+The owner chose Alchemy (TypeScript) over Terraform for infrastructure (ADR-0012). Only the bootstrap, the dev account's OIDC provider and the marketing preview had ever been applied; the platform root was never applied and much of it describes architecture the ADRs retired.
+
+### Files to touch
+
+| File                                                                                        | Action                                                                                                                                           |
+| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `infra/alchemy/stacks/account.ts`                                                           | Create: the account layer (Spec 8): OIDC provider, VPC, /20 private subnets, NAT and interface endpoints per account                             |
+| `infra/alchemy/stacks/platform.ts`                                                          | Create: per environment, the GitHub deploy, plan and web-deploy roles; ACM certificate; CloudFront logs bucket; WAF; the marketing site (Spec 3) |
+| `infra/alchemy/stacks/marketing-preview.ts`                                                 | Create: the dev preview (Spec 9), shaped so the live resources can be adopted                                                                    |
+| `infra/alchemy/src/constructs/static-site.ts`, `viewer-request.ts`                          | Create: the static-site module (Spec 3) as a construct, with the viewer-request function unit-tested                                             |
+| `infra/alchemy/src/config.ts`                                                               | Create: accounts, environments and domains (the tfvars and backend files)                                                                        |
+| `infra/alchemy/scripts/plan-offline.sh`, `offline_aws.py`                                   | Create: plan every stack against moto with no AWS account                                                                                        |
+| `.github/workflows/infra-ci.yml`                                                            | Rewrite: typecheck, test and offline plan on PRs and `main`; manual plan or deploy per stack through `<env>-infrastructure`                      |
+| `ci.yml`, `release.yml`, `rollback.yml`, `Makefile`, `dangerfile.ts`                        | Remove the static-key Terraform deploys; point the rest at `infra/alchemy`                                                                       |
+| `infra/terraform/**`, `.tflint.hcl`, `.checkov.yaml`, `policies/infrastructure-policy.json` | Delete                                                                                                                                           |
+
+Not ported (rebuilt by the step that needs them, against the ratified ADRs): Lambda, API Gateway, Step Functions v1, ECR, DynamoDB, DocumentDB, OpenSearch, Cognito, SNS, SQS, Secrets Manager, monitoring, the web distribution and bucket, the Lambda and API deploy roles. The Bedrock Guardrail (ADR-0011) has no native Alchemy resource and goes through `AWS.CloudControl.Resource` (`AWS::Bedrock::Guardrail`). DNS stays manual at DNSimple.
+
+### Acceptance criteria
+
+1. `pnpm typecheck`, `pnpm test` and `pnpm plan:offline` pass in `infra/alchemy`, in CI with no AWS credentials.
+2. Every stack refuses credentials for the wrong account.
+3. The plan role reads only its own environment's state table; the deploy role is assumable only from `<env>-infrastructure`.
+4. The live preview bucket, role, OAC, function, headers policy and OIDC provider adopt with `--adopt`; the preview distribution is recreated and the old one deleted by hand (`infra/alchemy/README.md`).
 
 ---
 
