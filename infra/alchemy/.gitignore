@@ -1,3 +1,6 @@
 node_modules/
 # Local state written by offline plans (Alchemy.localState()); real state lives in DynamoDB.
 .alchemy/
+# Private keys never belong in git: only the CA certificates in certs/ are committed.
+*.key
+*.p12

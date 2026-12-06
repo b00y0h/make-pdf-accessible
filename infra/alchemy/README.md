@@ -1,28 +1,34 @@
 # Infrastructure (Alchemy)
 
-All AWS infrastructure for Make PDF Accessible, written in TypeScript with
-[Alchemy](https://alchemy.run) v2 (ADR-0012). It replaced the Terraform under `infra/terraform`,
+All infrastructure for Make PDF Accessible, on Cloudflare and AWS, written in TypeScript with
+[Alchemy](https://alchemy.run) v2 (ADR-0012). The platform runs on Cloudflare with a small
+serverless AWS slice and no VPC (ADR-0013). It replaced the Terraform under `infra/terraform`,
 which stays in git history (last changed in commit `0b7493e`).
 
 Nothing here is deployed by CI. Pull requests typecheck, unit-test and plan every stack against
-a local AWS emulator, which needs no AWS account and costs nothing. Deploys are manual.
+a local AWS emulator and an offline stand-in for the Cloudflare API, which need no account and
+cost nothing. Deploys are manual.
 
 ## Layout
 
-| Path                            | What it is                                                                                                                                       |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `stacks/account.ts`             | Once per AWS account (stage `nonprod` or `prod`): GitHub OIDC provider, platform VPC, subnets, NAT, gateway and interface endpoints              |
-| `stacks/platform.ts`            | Once per environment (stage `dev`, `staging` or `prod`): GitHub deploy, plan and web-deploy roles; marketing site with certificate, logs and WAF |
-| `stacks/marketing-preview.ts`   | Stage `dev`: the marketing site on its CloudFront address with its deploy role (live today, created by Terraform)                                |
-| `src/config.ts`                 | Accounts, environments and domains (what the `*.tfvars` files held). Committed: never put a secret here                                          |
-| `src/constructs/static-site.ts` | Private bucket, CloudFront with OAC, security headers and the viewer-request function (the Terraform `static-site` module)                       |
-| `src/runtime.ts`                | Providers, state tables and the wrong-account guard                                                                                              |
-| `src/platform/` (to come)       | Where build-order steps add resources (Aurora, KMS, evidence bucket, pipeline), composed by `stacks/platform.ts`                                 |
-| `test/`                         | Unit tests (vitest): domains, subnets, tags, OIDC trust, CSP and the viewer-request function run against sample requests                         |
-| `scripts/plan-offline.sh`       | Plans every stack and stage against moto                                                                                                         |
+| Path                              | What it is                                                                                                                       |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `stacks/account.ts`               | Once per AWS account (stage `nonprod` or `prod`): GitHub OIDC provider and the IAM Roles Anywhere trust anchor. No VPC or NAT    |
+| `stacks/platform.ts`              | Once per environment (stage `dev`, `staging` or `prod`): GitHub deploy and plan roles, Roles Anywhere workload roles, R2 buckets |
+| `stacks/marketing.ts`             | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export             |
+| `stacks/marketing-preview.ts`     | Stage `dev`: the marketing site on CloudFront with its deploy role (live today, created by Terraform; retired after the Worker)   |
+| `src/config.ts`                   | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here         |
+| `src/platform/`                   | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`; later specs add the API, Workflow, Queues and keys   |
+| `src/constructs/`                 | The CloudFront `StaticSite` (preview only), its viewer-request function, and the security headers both sites send                |
+| `src/runtime.ts`                  | Providers, state tables and the wrong-account guards (AWS and Cloudflare)                                                        |
+| `src/offline-cloudflare.ts`       | Offline answers for the Cloudflare API: an empty account, writes refused                                                         |
+| `certs/`                          | Public Roles Anywhere CA certificates, one per AWS account                                                                       |
+| `test/`                           | Unit tests (vitest): config, domains, tags, OIDC trust, Roles Anywhere policies, R2 rules, headers, the viewer-request function  |
+| `scripts/plan-offline.sh`         | Plans every stack and stage against moto and the offline Cloudflare API                                                          |
 
-Accounts (ADR-0010): the dev account `403030570295` hosts dev and staging; the prod account
-`774697187580` hosts prod. Each environment keeps its state in its own DynamoDB table,
+Accounts (ADR-0010, ADR-0013): the dev AWS account `403030570295` hosts dev and staging; the prod
+AWS account `774697187580` hosts prod. Each is paired with a Cloudflare account, `nonprod` and
+`prod`. Each environment keeps its state in its own DynamoDB table,
 `alchemy-state-pdf-accessibility-<env>`; the account stack uses `alchemy-state-pdf-accessibility-account`.
 
 ## Setup
@@ -36,7 +42,7 @@ pnpm install --ignore-workspace
 pnpm typecheck && pnpm test
 ```
 
-## Plan without AWS
+## Plan without AWS or Cloudflare
 
 ```bash
 python3 -m pip install "moto[server]==5.2.6"
@@ -44,9 +50,15 @@ pnpm plan:offline
 ```
 
 This starts a local AWS emulator (moto, with the shims in `scripts/offline_aws.py`), points the
-stacks at it with fake credentials, and runs `alchemy plan` for `account` (nonprod, prod),
-`platform` (dev, staging, prod) and `marketing-preview` (dev). State goes to `.alchemy/` and is
-removed afterwards. CI runs the same script.
+stacks at it with fake credentials, answers every Cloudflare API request in process as an empty
+account (`src/offline-cloudflare.ts`; writes are refused), and runs `alchemy plan` for `account`
+(nonprod, prod), `platform` and `marketing` (dev, staging, prod) and `marketing-preview` (dev).
+The account plans use a throwaway Roles Anywhere CA, the marketing plans a fixture site
+(`test/fixtures/marketing-site`), and the script fails if an account plan contains any network
+resource. State goes to `.alchemy/` and is removed afterwards. CI runs the same script.
+
+If a new Cloudflare resource fails the offline plan with a "not found" error, its service uses
+another "not found" code than 10006: add it to `NOT_FOUND_CODES` in `src/offline-cloudflare.ts`.
 
 If a new resource type fails the offline plan with "The ... action has not been implemented",
 moto lacks a read call the plan's adoption check makes: add an empty answer for it to
@@ -54,7 +66,16 @@ moto lacks a read call the plan's adoption check makes: add an empty answer for 
 
 ## Run locally
 
-`alchemy dev` runs a stack on your machine against Alchemy's floci emulator in Docker
+`alchemy dev` runs Cloudflare resources on the real Workers runtime (workerd) and needs Docker.
+Because this package also loads the AWS provider, `alchemy dev` also starts the floci AWS
+emulator, even for the marketing stack:
+
+```bash
+pnpm --filter mpa-marketing build                     # from the repository root
+pnpm alchemy dev --config stacks/marketing.ts --stage dev_$USER
+```
+
+For the AWS side, `alchemy dev` runs a stack on your machine against Alchemy's floci emulator in Docker
 (`alchemy-floci` on `localhost:4566`): Lambda and ECS run as real containers, and S3, DynamoDB,
 RDS (with the Data API), Step Functions, EventBridge, Scheduler, SQS, SNS, KMS, Secrets Manager,
 Cognito, API Gateway and CloudFront are emulated. Bedrock and Textract are only stubbed by the
@@ -63,21 +84,64 @@ a real account under your personal stage.
 
 ## Deploy
 
-Deploys cost money (the NAT gateway alone is about $35 a month per gateway), so deploy only when a
-step needs it. Sign in with an administrator profile for the target account first
-(`alchemy profile create pdf-dev`, then `alchemy profile edit --profile pdf-dev --add AWS`).
+Deploys cost little: no stack has a VPC, NAT gateway or always-on server. Sign in with an
+administrator profile for the target AWS account and its Cloudflare account first
+(`alchemy profile create pdf-dev`, then `alchemy profile edit --profile pdf-dev --add AWS` and
+`--add Cloudflare`). In CI, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` replace the
+Cloudflare profile.
 
 Order for a new account:
 
 1. State table: `pnpm alchemy state bootstrap --backend aws --profile pdf-dev` (once per account;
    the first deploy also creates it).
 2. Account layer: `pnpm alchemy deploy --config stacks/account.ts --stage nonprod --profile pdf-dev`.
-   It is the only stack with a VPC; the platform stack needs only its OIDC provider.
+   It creates the OIDC provider, and the Roles Anywhere trust anchor once
+   `certs/roles-anywhere-ca-nonprod.pem` exists.
 3. Platform: `pnpm alchemy deploy --config stacks/platform.ts --stage dev --profile pdf-dev`, then
-   `staging`. The ACM certificate waits for its DNS validation records (see DNS below).
-4. Prod: the same with `--stage prod` and the `pdf-prod` profile.
+   `staging`.
+4. Marketing site: build it (`pnpm --filter mpa-marketing build` at the repository root), then
+   `pnpm alchemy deploy --config stacks/marketing.ts --stage dev --profile pdf-dev`. Its custom
+   domain needs the zone on Cloudflare (below).
+5. Prod: the same with `--stage prod` and the `pdf-prod` profile.
 
-Every stack refuses to run with credentials for another account than its stage belongs to.
+Every stack refuses AWS credentials for another account than its stage belongs to, and, once the
+Cloudflare account ids are recorded in `src/config.ts` (`cloudflare.accountId`), Cloudflare
+credentials for another Cloudflare account.
+
+### Cloudflare accounts and tokens (owner steps, Deployment Spec 11)
+
+1. The Cloudflare `nonprod` (`8bdf17844823b3a670768deba26d5021`) and `prod`
+   (`d752af9db393a2e9fac43f60af3edcf8`) accounts exist and are recorded in `src/config.ts`. Put
+   each on Workers Paid, enable R2, and require two-factor sign-in for every member.
+2. Create one API token per GitHub environment (`<env>-infrastructure`, `<env>-web`), scoped to
+   that environment's account: Workers Scripts, Workers R2 Storage, Containers, Queues,
+   Hyperdrive and Secrets Store (Edit), Account Settings (Read); in `prod` also, on the zone, Zone
+   (Read), DNS, Workers Routes and Dynamic URL Redirects (Edit).
+   Rotate them every 90 days; they are the only long-lived deploy credentials (ADR-0013).
+3. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to each of those GitHub environments.
+4. Move the `makepdfaccessible.com` zone from DNSimple to the `prod` Cloudflare account (the
+   registrar can stay): copy every record first.
+
+### IAM Roles Anywhere CA (owner step)
+
+Cloudflare Workers and Containers get AWS credentials through IAM Roles Anywhere: each workload
+holds a certificate from our own CA and exchanges it for its role (`platform` outputs
+`rolesAnywhere`). Make one CA per AWS account, on an offline machine:
+
+```bash
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -days 1826 \
+  -subj "/CN=pdf-accessibility-nonprod roles-anywhere-ca" \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+  -keyout roles-anywhere-ca-nonprod.key -out certs/roles-anywhere-ca-nonprod.pem
+```
+
+The CN must be exactly `pdf-accessibility-<account> roles-anywhere-ca`: every workload role
+checks it. Commit the `.pem`; keep the `.key` offline and out of git. Then issue one certificate
+per workload with the CN `pdf-accessibility-<env>-<workload>` (`pipeline`, `api`, `edge`), which
+is the only subject that workload's role accepts, and store its certificate and key in the
+environment's Cloudflare Secrets Store. Workload certificates last 90 days; the trust anchor warns
+30 days before the CA certificate expires. To rotate the CA, add the new certificate next to the
+old one in the same `.pem` (a bundle), reissue the workload certificates, then remove the old one.
 
 ### GitHub secrets from stack outputs
 
@@ -85,20 +149,19 @@ Every stack refuses to run with credentials for another account than its stage b
 | ----------------------------- | ------------------------------------------------- | ---------------------- |
 | `githubDeployRoleArn`         | `AWS_INFRASTRUCTURE_CI_ROLE_ARN`                  | `<env>-infrastructure` |
 | `githubPlanRoleArn`           | `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN`                | `<env>-infrastructure` |
-| `githubWebDeployRoleArn`      | `AWS_WEB_DEPLOY_ROLE_ARN`                         | `<env>-web`            |
-| `marketingSiteBucket`         | `MARKETING_S3_BUCKET` (variable)                  | `<env>-web`            |
-| `marketingSiteDistributionId` | `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` (variable) | `<env>-web`            |
 
 The deploy role trusts only the `<env>-infrastructure` GitHub environment, so give that
 environment required reviewers and a `main`-only branch rule. The plan role trusts `main`, and in
 dev also `develop` and pull requests; it is read-only apart from its environment's state table.
 
-### DNS (DNSimple)
+### DNS
 
-DNS stays at DNSimple, so nothing here writes DNS records. On the first platform deploy the ACM
-certificate (`makepdfaccessible.com` and `*.makepdfaccessible.com`, us-east-1) prints its
-validation CNAMEs and waits; add them in DNSimple and the deploy continues. Then point each
-marketing alias at `marketingSiteDistributionDomain` (ALIAS for the apex, CNAME otherwise).
+The `makepdfaccessible.com` zone moves from DNSimple to the `prod` Cloudflare account (step 4
+above). The marketing stack attaches the apex (and the `www` redirect) to the prod Worker as
+Cloudflare custom domains, which create their own DNS records and certificates. A custom domain
+must be in a zone of the Worker's own account, so dev and staging serve on their `workers.dev`
+address until they have a zone in the `nonprod` account. Until the zone moves, the live CloudFront
+preview keeps its DNSimple records.
 
 ## Adopting what Terraform created
 
