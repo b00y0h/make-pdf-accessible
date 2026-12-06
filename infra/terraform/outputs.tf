@@ -322,10 +322,10 @@ output "resource_names" {
 # Domain URLs (from domains.tf)
 output "application_urls" {
   value = {
-    marketing_site = "https://makepdfaccessible.com"
-    www_site       = "https://www.makepdfaccessible.com"
-    dashboard      = "https://dashboard.makepdfaccessible.com"
-    api            = "https://api.makepdfaccessible.com"
+    marketing_site = "https://${local.domains.root}"
+    www_site       = local.is_production ? "https://${local.domains.www}" : null # www alias exists in production only
+    dashboard      = "https://${local.domains.dashboard}"
+    api            = "https://${local.domains.api}"
   }
   description = "Application URLs after DNS configuration"
 }
