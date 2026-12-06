@@ -206,6 +206,8 @@ No real tagging engine exists. Target: an `engine-pdfix` container image that im
 
 ## Spec 4 — veraPDF validator task and evidence pack v1
 
+**Status:** Built (2026-12-06), except the Workflow's validate step, which Spec 5 wires to these services. As built: the validator is `mpa_pipeline.validation` (runner, parser, `POST /validate` service) rather than `tasks/validate_task.py`; the schema is `src/mpa_pipeline/evidence/schema/evidence.v1.json` and the verifier `src/mpa_pipeline/evidence/verify.py` (one self-contained file), both shipped in the package; signing is behind `mpa_pipeline.signing` (`KmsSigner`, `LocalKeySigner`). Locally, moto stands in for S3 Object Lock and KMS (`docker compose --profile pipeline`, `scripts/evidence_e2e.py`, CI job `pipeline-containers`). Not done here: `docs/eval/README.md` (no eval set yet) and deleting `services/functions/validate/` (Spec 9 retires the v1 functions together).
+
 ### Problem
 
 Nothing validates the produced file; nothing durable records the result. Target: a `validator-verapdf` Container that runs veraPDF CLI against the merged PDF, plus an evidence step in the `pipeline` Container that assembles `evidence.json`, the reports and the timeline, writes a `manifest.json` listing each of them with its SHA-256, signs the manifest with KMS and writes everything to the S3 evidence bucket with Object Lock (ADR-0004: evidence stays on AWS).
@@ -240,6 +242,8 @@ Nothing validates the produced file; nothing durable records the result. Target:
 ---
 
 ## Spec 5 — Split, page fan-out, merge, and the `remediate` Workflow
+
+**Status:** Built for local use (2026-12-06); run it with `make local` (`docs/LOCAL-PIPELINE.md`). As built: the jobs API and ingest live in the TypeScript Worker (`workers/pipeline/src/api.ts`: `POST /v1/jobs`, `GET /v1/jobs[/{id}[/pages|/output|/validation]]`) rather than `services/api/app/services/ingest.py`; the Workflow is `workers/pipeline/src/remediate.ts` and its page fan-out is a pool of at most `page_concurrency` page steps; the `pipeline` Container is one HTTP server, `mpa_pipeline.tasks.server` (`split`, `tag-page`, `merge`, `evidence`), so `split_task.py` and `merge_task.py` are its routes. Containers receive and return bytes and the Workflow reads and writes R2 itself, so no step needs R2 credentials and no per-job credentials are minted; revisit when a document is too large to pass through a Worker's memory. Tables come from `services/db` (`page_tasks`, `artifact_index`, `jobs.validation`, `evidence_packs`). The end-to-end test is `tests/test_remediate_local.py` (CI job `pipeline-worker`), not `tests/test_pipeline_integration.py`. Not done yet: the OCR step (`ocr_task.py`, `Dockerfile.ocr`; scanned pages are tagged with `ocr_required`), the describe step (Spec 6), `job_events` rows and webhooks (the consumer logs events), the Alchemy module `infra/alchemy/src/platform/pipeline.ts` for deployed stages, deleting `services/functions/router`, starting a job from an object already in `incoming`, and page ranges for documents over 5,000 pages.
 
 ### Problem
 

@@ -5,16 +5,26 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "mpa-pipeline"
 version = "0.1.0"
-description = "Remediation pipeline core: engine adapter contract, models, recipe and storage keys"
+description = "Remediation pipeline core: engine adapter contract, models, recipe, storage keys, validation and evidence packs"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.13.5",
     "pikepdf>=10.18",
+    "cryptography>=46.0.3",
 ]
 
 [project.optional-dependencies]
+# AWS clients for the evidence step (KMS signing, S3 Object Lock).
+aws = [
+    "boto3>=1.42",
+]
 dev = [
+    "boto3>=1.42",
+    "boto3-stubs[kms,s3]>=1.42",
+    "moto[kms,s3,server]>=5.2.6",
+    "jsonschema>=4.25",
+    "types-jsonschema>=4.25",
     "pytest>=9.1.1",
     "mypy>=2.3.1",
     "ruff>=0.16.9",
@@ -25,7 +35,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-mpa_pipeline = ["py.typed"]
+mpa_pipeline = ["py.typed", "evidence/schema/*.json"]
 
 [tool.black]
 line-length = 88

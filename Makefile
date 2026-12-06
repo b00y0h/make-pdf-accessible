@@ -1,10 +1,12 @@
-.PHONY: init test test-dev test-pipeline typecheck-pipeline test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs
+.PHONY: local local-reset local-e2e test-worker init test test-dev test-pipeline typecheck-pipeline test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs pipeline-up evidence-e2e
 
 # Default target
 help:
 	@echo "🚀 PDF Accessibility Service - Development Commands:"
 	@echo ""
 	@echo "🎯 Quick Start:"
+	@echo "  local         - Run the remediation pipeline locally: upload a PDF at http://localhost:8787"
+	@echo "  local-e2e     - End-to-end test against a running 'make local' (second terminal)"
 	@echo "  up            - Start complete local development stack (one-command)"
 	@echo "  down          - Stop all services started with 'up'"
 	@echo "  seed          - Populate database with sample data"
@@ -37,6 +39,9 @@ help:
 	@echo "  test-dev      - Run development tests only"
 	@echo "  test-pipeline - Run the pipeline package's tests"
 	@echo "  typecheck-pipeline - Type-check the pipeline package (mypy --strict)"
+	@echo "  test-worker   - Type-check and unit-test the pipeline Worker (workers/pipeline)"
+	@echo "  pipeline-up       - Start moto, the veraPDF validator and the evidence service (Docker)"
+	@echo "  evidence-e2e      - Validate, write and verify an evidence pack against pipeline-up"
 	@echo ""
 	@echo "✨ Code Quality:"
 	@echo "  lint          - Run linters"
@@ -94,6 +99,23 @@ deploy:
 	@echo "See infra/alchemy/README.md for the order and the GitHub Infrastructure CI workflow."
 
 
+# Local remediation pipeline (docs/LOCAL-PIPELINE.md): Postgres, the Python pipeline service
+# and the Worker with the remediate Workflow under wrangler dev. No cloud account needed.
+local:
+	./scripts/local/start.sh
+
+local-reset:
+	./scripts/local/start.sh --reset
+
+local-e2e:
+	MPA_LOCAL_API=http://127.0.0.1:8787 services/pipeline/.venv/bin/pytest -c /dev/null -p no:cacheprovider -q tests/test_remediate_local.py
+
+workers/pipeline/node_modules/.modules.yaml: workers/pipeline/pnpm-lock.yaml
+	cd workers/pipeline && pnpm install --ignore-workspace --frozen-lockfile
+
+test-worker: workers/pipeline/node_modules/.modules.yaml
+	cd workers/pipeline && pnpm typecheck && pnpm test
+
 # Pipeline package (services/pipeline): installs it into venv/ in editable mode
 venv/.mpa-pipeline-installed: services/pipeline/pyproject.toml
 	./venv/bin/pip install -e "services/pipeline[dev]"
@@ -133,6 +155,13 @@ db-reset:
 
 db-psql:
 	docker-compose exec -e PGPASSWORD=app_rw_dev postgres psql -h localhost -U app_rw -d mpa
+# Pipeline Spec 4 services: moto (S3 Object Lock + KMS), validator-verapdf, evidence
+pipeline-up:
+	docker compose --profile pipeline up -d --build --wait moto validator-verapdf evidence
+
+evidence-e2e: venv/.mpa-pipeline-installed
+	./venv/bin/pip install -q -e "services/pipeline[aws]"
+	./venv/bin/python services/pipeline/scripts/evidence_e2e.py
 
 # Run linters
 lint:

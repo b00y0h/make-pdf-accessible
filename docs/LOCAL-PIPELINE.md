@@ -1,0 +1,115 @@
+# Run the remediation pipeline locally
+
+One command starts the whole pipeline on your machine: upload a PDF, watch it go through split, per-page tagging, merge, veraPDF validation and the signed evidence pack, and download the result. Nothing touches a Cloudflare or AWS account and nothing costs money.
+
+```bash
+make local
+```
+
+Then open **http://localhost:8787/**, pick a PDF and press **Upload and remediate**. The table refreshes while the job runs; when it finishes, **Download PDF** gets the output.
+
+Stop everything with Ctrl-C. Postgres keeps running in Docker (`docker compose stop postgres` stops it).
+
+## What you need
+
+| Tool                       | Version | Why                                                                |
+| -------------------------- | ------- | ------------------------------------------------------------------ |
+| Docker (Desktop or Engine) | any     | Postgres 17, the veraPDF validator and moto (S3 and KMS stand-ins) |
+| Node.js                    | 22.12+  | `wrangler dev`, which runs the Worker on the real Workers runtime  |
+| pnpm                       | 8+      | the Worker's dependencies (`corepack enable` installs it)          |
+| Python                     | 3.11+   | the pipeline service (split, tag, merge, evidence)                 |
+
+The first run takes a few minutes: it builds the validator image (Java and veraPDF), creates `services/pipeline/.venv` and installs the Worker's packages. Later runs start in seconds.
+
+## What runs
+
+```
+browser / curl
+     │  POST /v1/jobs (PDF)
+     ▼
+pipeline Worker (wrangler dev, :8787) ── Postgres 17 (:5432, row-level security)
+  jobs API: hash, cache lookup ──────── R2 buckets (local, .wrangler/state)
+  remediate Workflow:
+    split ─► page 1 … page N (at most page_concurrency at once) ─► merge
+          ─► validate ─► evidence ─► finish
+     │                      │            │
+     ▼                      ▼            ▼
+pipeline service (:8080)  validator   evidence step (in the pipeline service)
+split, tag-page, merge    veraPDF     signs with KMS, writes S3 Object Lock
+FakeEngine                (:8090)     moto (:5050)
+```
+
+| Piece                 | Where                                                      | Deployed as (ADR-0013)                                   |
+| --------------------- | ---------------------------------------------------------- | -------------------------------------------------------- |
+| Jobs API and Workflow | `workers/pipeline` (TypeScript)                            | a Worker with the `remediate` Workflow                   |
+| Pipeline service      | `services/pipeline`, `python -m mpa_pipeline.tasks.server` | the `pipeline` Container (`Dockerfile.pipeline`)         |
+| Validator             | `services/pipeline`, `Dockerfile.validator-verapdf`        | the `validator-verapdf` Container                        |
+| Evidence store        | moto in Docker                                             | S3 with Object Lock and KMS in the AWS account           |
+| Database              | Postgres 17 in Docker, migrated by `services/db`           | Neon through Hyperdrive                                  |
+| Files                 | local R2 under `workers/pipeline/.wrangler/state`          | R2 buckets `incoming`, `originals`, `artifacts`, `pages` |
+
+The tagging engine is the **fake engine**: it builds a real structure tree but does not tag page content, so veraPDF reports the output as non-compliant. That is expected until the PDFix engine (Pipeline Spec 3) is wired in. Every job says so in its `remediation.reason`.
+
+## Use the API
+
+The console is a thin page over the API, so anything it does works from `curl`. Locally every request runs as the seeded demo tenant (`00000000-0000-4000-8000-000000000001`); there is no sign-in yet.
+
+```bash
+# Upload (raw body or multipart). 202 with the job, or 200 at once on a cache hit.
+curl -s -F file=@services/pipeline/tests/fixtures/born-digital-40p.pdf http://localhost:8787/v1/jobs
+
+curl -s http://localhost:8787/v1/jobs                    # recent jobs
+curl -s http://localhost:8787/v1/jobs/<id>               # status, page counts, validation, evidence
+curl -s http://localhost:8787/v1/jobs/<id>/pages         # one row per page: status, attempts, errors
+curl -s -o out.pdf http://localhost:8787/v1/jobs/<id>/output
+curl -s http://localhost:8787/v1/jobs/<id>/validation    # the veraPDF report
+```
+
+Upload options, as form fields or query parameters:
+
+| Field              | Values                                                                 | Default            |
+| ------------------ | ---------------------------------------------------------------------- | ------------------ |
+| `profile`          | `pdf_ua1_standard`, `pdf_ua2_math`, `forms`                            | `pdf_ua1_standard` |
+| `title`, `lang`    | document title and language                                            | from the PDF       |
+| `tier`             | `free` (10 pages at once), `team` (50), `campus` (200), `system` (500) | the tenant's plan  |
+| `debug_fail_pages` | e.g. `2` or `3,9`: those pages fail every retry                        | none               |
+
+`tier` and `debug_fail_pages` work only locally. A job with a failed page ends as `partial`: the other pages are merged, the failed ones are listed in `failed_pages`, and the evidence pack records the gap.
+
+Uploading the same bytes with the same settings again is served from the content-hash cache: `cache_hit: true`, no Workflow runs. Change any byte, the profile, the engine or the validator and it runs again.
+
+## Check it end to end
+
+With `make local` running, in a second terminal:
+
+```bash
+make local-e2e
+```
+
+It checks Pipeline Spec 5's acceptance criteria against the running stack: a 40-page PDF completes with 40 succeeded pages, page concurrency stays within the tier's limit, a page that fails every attempt makes the job `partial`, a second upload of the same bytes is a cache hit with no Workflow, encrypted and non-PDF uploads are refused, and the job carries the veraPDF report and a signed evidence pack.
+
+## Options
+
+```bash
+./scripts/local/start.sh --containers     # run the Python steps as a Cloudflare Container (Docker), as deployed
+./scripts/local/start.sh --no-validation  # skip the validator and evidence store (faster first start)
+make local-reset                          # delete local R2, Workflow and Queue state first
+make db-reset                             # throw the database away and set it up again
+```
+
+## Where things are kept
+
+- Database: `make db-psql` opens psql as `app_rw`, so row-level security applies; run `SELECT set_config('app.tenant_id', '00000000-0000-4000-8000-000000000001', false);` first to see the demo tenant's rows.
+- Files: `workers/pipeline/.wrangler/state` (delete it, or use `make local-reset`, to start clean).
+- Evidence packs: in moto's S3 bucket `mpa-evidence-local`, which is in memory, so restarting moto empties it.
+- Logs: the terminal running `make local` shows the Worker's requests, Workflow steps and job events.
+
+## Troubleshooting
+
+| Symptom                                       | Fix                                                                                        |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `port 5432 is already allocated`              | Another Postgres is running; stop it, or stop the old container with `docker compose down` |
+| `password authentication failed for "app_rw"` | The database volume predates `services/db`; run `make db-reset`                            |
+| Jobs stay in `splitting`                      | The pipeline service is not running; check the `make local` output for a Python error      |
+| `validation.status` is `not_run`              | The validator did not start; check `docker compose --profile pipeline ps`                  |
+| `ENCRYPTED_PDF`                               | Remove the password from the PDF first; encrypted files are refused at ingest              |

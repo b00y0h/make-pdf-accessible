@@ -64,10 +64,24 @@ def evidence_prefix(tenant_id: UUID, sha256: str, recipe: str, job_id: UUID) -> 
     )
 
 
-def page_key(tenant_id: UUID, job_id: UUID, page_number: int) -> str:
-    """A split single-page PDF in the temporary bucket."""
+def _page(page_number: int) -> str:
     if isinstance(page_number, bool) or not isinstance(page_number, int):
         raise ValueError("page_number must be an int")
     if not 1 <= page_number <= 99_999:
         raise ValueError("page_number must be between 1 and 99999")
-    return f"{_tenant(tenant_id)}/pages/{_uuid(job_id, 'job_id')}/{page_number:05d}.pdf"
+    return f"{page_number:05d}"
+
+
+def page_key(tenant_id: UUID, job_id: UUID, page_number: int) -> str:
+    """A split single-page PDF in the temporary bucket."""
+    return (
+        f"{_tenant(tenant_id)}/pages/{_uuid(job_id, 'job_id')}/{_page(page_number)}.pdf"
+    )
+
+
+def tagged_page_key(tenant_id: UUID, job_id: UUID, page_number: int) -> str:
+    """A page after the tag step, beside the split pages."""
+    return (
+        f"{_tenant(tenant_id)}/pages/{_uuid(job_id, 'job_id')}/tagged/"
+        f"{_page(page_number)}.pdf"
+    )

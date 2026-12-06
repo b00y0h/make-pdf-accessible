@@ -100,10 +100,19 @@ export const workloadPolicy = (env: EnvironmentConfig, workload: Workload) => {
       dataKeys(["kms:GenerateDataKey", "kms:Decrypt"]),
       evidenceKey(["kms:Sign", "kms:GetPublicKey"]),
       {
+        // PutObjectRetention is required to set a retain-until date on PutObject (Spec 4).
         Sid: "WriteEvidence",
         Effect: "Allow",
-        Action: ["s3:PutObject", "s3:GetObject"],
+        Action: ["s3:PutObject", "s3:PutObjectRetention", "s3:GetObject"],
         Resource: [bucket(names.evidenceBucket), bucket(names.auditExportBucket)],
+      },
+      {
+        // Without ListBucket a missing key reads as AccessDenied, not NoSuchKey; the evidence
+        // step checks for an existing pack before writing one, so a retried step is a no-op.
+        Sid: "ListEvidence",
+        Effect: "Allow",
+        Action: ["s3:ListBucket"],
+        Resource: [`arn:aws:s3:::${names.evidenceBucket}`],
       },
       {
         // US cross-region inference profiles route to models in several US regions (ADR-0011).
