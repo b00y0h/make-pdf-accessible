@@ -23,6 +23,7 @@ from .routes import (
     demo,
     documents,
     feedback,
+    public,
     quotas,
     registration,
     reports,
@@ -30,6 +31,7 @@ from .routes import (
     webhooks,
 )
 from .services import AWSServiceError
+from .services.public_intake import validate_intake_settings
 
 # Initialize Powertools
 logger = Logger(service=settings.powertools_service_name)
@@ -122,6 +124,10 @@ def _validate_startup_configuration():
             )
             logger.error(error_msg)
             raise RuntimeError(error_msg)
+
+    # CRM and CAPTCHA providers are checked in every environment: an unknown
+    # provider would otherwise only fail on a visitor's request.
+    validate_intake_settings(settings)
 
     logger.info("Configuration validation passed")
 
@@ -374,6 +380,8 @@ app.include_router(quotas.router, prefix="/v1")
 app.include_router(api_keys.router, prefix="/v1")
 app.include_router(admin.router, prefix="/v1")
 app.include_router(search.router, prefix="/v1")
+# Public marketing routes: no API key or session; off until PUBLIC_*_ENABLED is set.
+app.include_router(public.router, prefix="/v1")
 app.include_router(feedback.router)
 app.include_router(client.router)
 app.include_router(registration.router)

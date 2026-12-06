@@ -42,6 +42,11 @@ tags:
     description: Analytics and reporting endpoints
   - name: webhooks
     description: Webhook endpoints for external callbacks
+  - name: public
+    description: >-
+      Unauthenticated routes for the marketing site. Each is off until its
+      PUBLIC_*_ENABLED setting is true, and every error body carries a
+      human-readable `message`.
 
 paths:
   # Health and Status
@@ -444,6 +449,72 @@ paths:
                 type: object
                 additionalProperties: true
 
+  # Public (marketing site; no API key or session)
+  /v1/public/site-report:
+    post:
+      tags: [public]
+      summary: Request a free PDF inventory report for a website
+      description: |
+        Queues a crawl report for the site's normalized hostname (lowercased,
+        port and a leading `www.` removed). Limited to
+        PUBLIC_SITE_REPORT_PER_DOMAIN_PER_DAY requests per hostname in 24 hours.
+        Returns 503 until PUBLIC_SITE_REPORT_ENABLED is true.
+      operationId: request_site_report
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SiteReportRequest'
+      responses:
+        '202':
+          description: Report request accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SiteReportAccepted'
+        '400':
+          $ref: '#/components/responses/PublicBadRequest'
+        '422':
+          $ref: '#/components/responses/PublicValidationError'
+        '429':
+          $ref: '#/components/responses/PublicRateLimited'
+        '503':
+          $ref: '#/components/responses/PublicUnavailable'
+
+  /v1/public/leads:
+    post:
+      tags: [public]
+      summary: Send a pilot or contact request
+      description: |
+        Accepts a pilot or contact request. Limited to
+        PUBLIC_LEADS_PER_IP_PER_HOUR requests per client IP in an hour.
+        Returns 503 until PUBLIC_LEADS_ENABLED is true.
+      operationId: create_lead
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeadRequest'
+      responses:
+        '202':
+          description: Lead accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeadAccepted'
+        '400':
+          $ref: '#/components/responses/PublicBadRequest'
+        '422':
+          $ref: '#/components/responses/PublicValidationError'
+        '429':
+          $ref: '#/components/responses/PublicRateLimited'
+        '503':
+          $ref: '#/components/responses/PublicUnavailable'
+
 components:
   securitySchemes:
     BetterAuthJWTBearer:
@@ -480,6 +551,36 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/HTTPValidationError'
+
+    PublicBadRequest:
+      description: CAPTCHA_PROVIDER is set and no captcha_token was sent
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    PublicValidationError:
+      description: >-
+        The body is not valid. `message` is one sentence the form can show; the
+        submitted values are never echoed back.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    PublicRateLimited:
+      description: The rate limit for this hostname or client IP was reached
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+    PublicUnavailable:
+      description: The route is turned off (its PUBLIC_*_ENABLED setting is false)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
 
   schemas:
     # Health and Status
@@ -759,6 +860,92 @@ components:
           type: string
           format: date-time
           description: Error timestamp
+
+    # Public marketing routes
+    SiteReportRequest:
+      type: object
+      required: [site_url, email, consent]
+      properties:
+        site_url:
+          type: string
+          maxLength: 2048
+          description: http(s) URL of the site to crawl
+          example: https://www.example.edu
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Where the report is sent
+        institution_type:
+          type: string
+          maxLength: 120
+          default: ''
+        consent:
+          type: boolean
+          const: true
+          description: The visitor confirmed they may request a crawl of this site
+        source:
+          type: string
+          maxLength: 64
+          default: marketing-site
+        captcha_token:
+          type: string
+          maxLength: 4096
+          description: Required when CAPTCHA_PROVIDER is not `none`
+
+    SiteReportAccepted:
+      type: object
+      required: [report_id]
+      properties:
+        report_id:
+          type: string
+          format: uuid
+
+    LeadRequest:
+      type: object
+      required: [name, email, institution, message, source, consent]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        institution:
+          type: string
+          minLength: 1
+          maxLength: 200
+        website:
+          type: string
+          maxLength: 2048
+          description: Optional http(s) URL
+        role:
+          type: string
+          maxLength: 200
+        message:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        source:
+          type: string
+          enum: [pilot, contact]
+        consent:
+          type: boolean
+          const: true
+        captcha_token:
+          type: string
+          maxLength: 4096
+          description: Required when CAPTCHA_PROVIDER is not `none`
+
+    LeadAccepted:
+      type: object
+      required: [lead_id]
+      properties:
+        lead_id:
+          type: string
+          format: uuid
 
     HTTPValidationError:
       type: object

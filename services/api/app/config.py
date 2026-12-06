@@ -68,6 +68,26 @@ class Settings(BaseSettings):
     )
     cors_origins: Optional[list[str]] = Field(None, env="CORS_ORIGINS")
 
+    # Public marketing routes (/v1/public/*). Off by default: a deployed API must
+    # not accept a request it cannot fulfil yet.
+    public_site_report_enabled: bool = Field(False, env="PUBLIC_SITE_REPORT_ENABLED")
+    public_leads_enabled: bool = Field(False, env="PUBLIC_LEADS_ENABLED")
+    public_site_report_per_domain_per_day: int = Field(
+        1, env="PUBLIC_SITE_REPORT_PER_DOMAIN_PER_DAY"
+    )
+    public_leads_per_ip_per_hour: int = Field(5, env="PUBLIC_LEADS_PER_IP_PER_HOUR")
+    # Lead forwarding and CAPTCHA vendors are not chosen yet; only "none" exists.
+    crm_provider: str = Field("none", env="CRM_PROVIDER")
+    captcha_provider: str = Field("none", env="CAPTCHA_PROVIDER")
+    captcha_secret_key: Optional[str] = Field(None, env="CAPTCHA_SECRET_KEY")
+
+    @field_validator("crm_provider", "captcha_provider", mode="before")
+    @classmethod
+    def normalize_provider_name(cls, v):
+        if isinstance(v, str):
+            return v.strip().lower()
+        return v
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, v):
