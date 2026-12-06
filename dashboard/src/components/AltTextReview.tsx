@@ -40,6 +40,8 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import toast from 'react-hot-toast';
+import axios from 'axios';
+import { useApiService } from '@/hooks/useApi';
 
 interface AltTextVersion {
   version: number;
@@ -130,131 +132,33 @@ export function AltTextReview({ documentId, className }: AltTextReviewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showKeyboardHelp, setShowKeyboardHelp] = useState(false);
 
-  // Mock API calls - replace with actual API service calls
+  const apiService = useApiService();
+
+  // Load the document's alt text from the API. A document with no generated
+  // alt text has none to show: there is no sample data.
   const loadAltTextData = useCallback(async () => {
+    if (!apiService) return;
     try {
       setIsLoading(true);
       setError(null);
-
-      // TODO: Replace with actual API call
-      // const response = await apiService.getDocumentAltText(documentId)
-
-      // Mock data for development
-      setTimeout(() => {
-        const mockData: AltTextDocumentResponse = {
-          doc_id: documentId,
-          figures: [
-            {
-              figure_id: 'figure-1',
-              status: 'needs_review',
-              current_version: 1,
-              ai_text:
-                'Bar chart displaying accessibility compliance scores across different product areas. Web products show 94% compliance, mobile apps show 87% compliance, and desktop applications show 91% compliance.',
-              approved_text: undefined,
-              confidence: 0.92,
-              generation_method: 'bedrock_vision',
-              versions: [
-                {
-                  version: 1,
-                  text: 'Bar chart displaying accessibility compliance scores across different product areas. Web products show 94% compliance, mobile apps show 87% compliance, and desktop applications show 91% compliance.',
-                  editor_id: 'system',
-                  editor_name: 'AI System',
-                  timestamp: new Date().toISOString(),
-                  comment: 'AI generated (bedrock_vision)',
-                  is_ai_generated: true,
-                  confidence: 0.92,
-                },
-              ],
-              context: { page: 5, section: 'Compliance Overview' },
-              bounding_box: { left: 0.1, top: 0.3, width: 0.8, height: 0.4 },
-              page_number: 5,
-            },
-            {
-              figure_id: 'figure-2',
-              status: 'edited',
-              current_version: 2,
-              ai_text:
-                'Line graph showing improvement in accessibility metrics over the past year.',
-              approved_text: undefined,
-              confidence: 0.87,
-              generation_method: 'bedrock_vision',
-              versions: [
-                {
-                  version: 1,
-                  text: 'Line graph showing improvement in accessibility metrics over the past year.',
-                  editor_id: 'system',
-                  editor_name: 'AI System',
-                  timestamp: new Date(Date.now() - 86400000).toISOString(),
-                  comment: 'AI generated (bedrock_vision)',
-                  is_ai_generated: true,
-                  confidence: 0.87,
-                },
-                {
-                  version: 2,
-                  text: 'Line graph showing improvement in accessibility metrics over the past year, with scores rising from 78% in January to 94% in December.',
-                  editor_id: 'user-123',
-                  editor_name: 'John Doe',
-                  timestamp: new Date(Date.now() - 3600000).toISOString(),
-                  comment: 'Added specific data points for clarity',
-                  is_ai_generated: false,
-                  confidence: undefined,
-                },
-              ],
-              context: { page: 8, section: 'Yearly Progress' },
-              bounding_box: { left: 0.15, top: 0.2, width: 0.7, height: 0.35 },
-              page_number: 8,
-            },
-            {
-              figure_id: 'figure-3',
-              status: 'approved',
-              current_version: 1,
-              ai_text:
-                'Pie chart breaking down accessibility issues by category.',
-              approved_text:
-                'Pie chart breaking down accessibility issues by category.',
-              confidence: 0.94,
-              generation_method: 'bedrock_vision',
-              versions: [
-                {
-                  version: 1,
-                  text: 'Pie chart breaking down accessibility issues by category.',
-                  editor_id: 'system',
-                  editor_name: 'AI System',
-                  timestamp: new Date(Date.now() - 172800000).toISOString(),
-                  comment: 'AI generated (bedrock_vision)',
-                  is_ai_generated: true,
-                  confidence: 0.94,
-                },
-              ],
-              context: { page: 12, section: 'Issue Analysis' },
-              bounding_box: { left: 0.2, top: 0.25, width: 0.6, height: 0.5 },
-              page_number: 12,
-            },
-          ],
-          total_figures: 3,
-          pending_review: 1,
-          approved: 1,
-          edited: 1,
-          last_updated: new Date().toISOString(),
-        };
-
-        setAltTextData(mockData);
-        setIsLoading(false);
-      }, 1000);
+      const response: AltTextDocumentResponse =
+        await apiService.getDocumentAltText(documentId);
+      setAltTextData(response);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
+      if (axios.isAxiosError(err) && err.response?.status === 404) {
+        setAltTextData(null);
+      } else {
+        setError(err instanceof Error ? err.message : 'Unknown error');
+      }
+    } finally {
       setIsLoading(false);
     }
-  }, [documentId]);
+  }, [apiService, documentId]);
 
-  // Mock save function - replace with actual API call
   const saveEdit = async (figureId: string, text: string, comment?: string) => {
+    if (!apiService) return;
     try {
-      // TODO: Replace with actual API call
-      // await apiService.updateAltText(documentId, figureId, text, comment)
-
-      // Mock API delay
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await apiService.editFigureAltText(documentId, figureId, text, comment);
 
       // Update local state to reflect changes
       setAltTextData((prev) => {
@@ -298,12 +202,16 @@ export function AltTextReview({ documentId, className }: AltTextReviewProps) {
     }
   };
 
-  // Mock bulk status update
   const updateStatus = useCallback(
     async (figureIds: string[], status: string, comment?: string) => {
+      if (!apiService) return;
       try {
-        // TODO: Replace with actual API call
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        await apiService.updateFigureStatus(
+          documentId,
+          figureIds,
+          status,
+          comment
+        );
 
         setAltTextData((prev) => {
           if (!prev) return prev;
@@ -348,7 +256,7 @@ export function AltTextReview({ documentId, className }: AltTextReviewProps) {
         toast.error(error);
       }
     },
-    []
+    [apiService, documentId]
   );
 
   // Start editing
@@ -506,10 +414,11 @@ export function AltTextReview({ documentId, className }: AltTextReviewProps) {
         <CardContent className="flex flex-col items-center justify-center py-12">
           <Eye className="h-12 w-12 text-muted-foreground mb-4" />
           <h3 className="text-lg font-semibold mb-2">
-            No alt-text data available
+            No alt text for this document
           </h3>
           <p className="text-muted-foreground text-center">
-            Alt-text will appear here after processing is complete.
+            Alt text generation is not configured yet, so none has been
+            produced.
           </p>
         </CardContent>
       </Card>

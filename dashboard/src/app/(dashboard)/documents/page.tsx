@@ -199,13 +199,16 @@ export default function DocumentsPage() {
 
   const completedDocs = documents.filter((doc) => doc.status === 'completed');
   const failedDocs = documents.filter((doc) => doc.status === 'failed');
+  // Only scores a validator produced count. Documents without one are left
+  // out rather than averaged in as zero.
+  const scoredDocs = documents.filter(
+    (doc) => typeof doc.scores?.overall === 'number'
+  );
   const avgScore =
-    completedDocs.length > 0
-      ? completedDocs.reduce(
-          (sum, doc) => sum + (doc.scores?.overall || 0),
-          0
-        ) / completedDocs.length
-      : 0;
+    scoredDocs.length > 0
+      ? scoredDocs.reduce((sum, doc) => sum + (doc.scores?.overall ?? 0), 0) /
+        scoredDocs.length
+      : null;
 
   return (
     <div className="space-y-6">
@@ -251,8 +254,14 @@ export default function DocumentsPage() {
             <CheckCircle className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{Math.round(avgScore)}%</div>
-            <p className="text-xs text-muted-foreground">Accessibility score</p>
+            <div className="text-2xl font-bold">
+              {avgScore === null ? '—' : `${Math.round(avgScore)}%`}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {avgScore === null
+                ? 'No validated documents yet'
+                : `Across ${scoredDocs.length} validated documents`}
+            </p>
           </CardContent>
         </Card>
 
@@ -265,14 +274,13 @@ export default function DocumentsPage() {
             <div className="text-2xl font-bold">
               {
                 documents.filter(
-                  (doc) =>
-                    (doc.scores?.overall && doc.scores.overall >= 85) ||
-                    doc.wcagLevel === 'AA' ||
-                    doc.wcagLevel === 'AAA'
+                  (doc) => doc.wcagLevel === 'AA' || doc.wcagLevel === 'AAA'
                 ).length
               }
             </div>
-            <p className="text-xs text-muted-foreground">Compliant documents</p>
+            <p className="text-xs text-muted-foreground">
+              Documents with a validator result
+            </p>
           </CardContent>
         </Card>
 
@@ -358,20 +366,13 @@ export default function DocumentsPage() {
                           {doc.filename || 'Untitled Document'}
                         </Link>
                         {getStatusBadge(doc.status)}
-                        {((doc.scores?.overall && doc.scores.overall >= 85) ||
-                          doc.wcagLevel === 'AA') && (
-                          <Badge variant="success">WCAG AA</Badge>
-                        )}
-                        {((doc.scores?.overall && doc.scores.overall >= 95) ||
-                          doc.wcagLevel === 'AAA') && (
-                          <Badge variant="success">WCAG AAA</Badge>
-                        )}
+                        {getWcagBadge(doc.wcagLevel ?? null)}
                       </div>
                       <div className="flex items-center gap-4 text-sm text-muted-foreground">
                         <span>
                           {formatBytes(doc.metadata?.originalSize || 0)}
                         </span>
-                        {doc.scores?.overall && (
+                        {typeof doc.scores?.overall === 'number' && (
                           <span
                             className={getAccessibilityScoreColor(
                               doc.scores.overall
@@ -408,19 +409,21 @@ export default function DocumentsPage() {
                     </Link>
                     {doc.status === 'completed' && doc.artifacts && (
                       <>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            // Download accessible PDF
-                            window.open(
-                              `/api/v1/documents/${doc.doc_id}/downloads?document_type=accessible_pdf`,
-                              '_blank'
-                            );
-                          }}
-                        >
-                          <Download className="h-4 w-4" />
-                        </Button>
+                        {doc.artifacts.accessible_pdf && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label="Download accessible PDF"
+                            onClick={() => {
+                              window.open(
+                                `/api/v1/documents/${doc.doc_id}/downloads?document_type=accessible_pdf`,
+                                '_blank'
+                              );
+                            }}
+                          >
+                            <Download className="h-4 w-4" />
+                          </Button>
+                        )}
                         <Link href={`/documents/${doc.doc_id}`}>
                           <Button variant="ghost" size="sm">
                             <ExternalLink className="h-4 w-4" />
