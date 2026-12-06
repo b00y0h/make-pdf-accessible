@@ -39,11 +39,10 @@ VERIFIED_PER_PAGE = 2.50
 
 PRESIGN_EXPIRES_SECONDS = 15 * 60
 
+# The API role holds s3:ListBucket on the temp bucket, so a missing key is a
+# 404. A 403 means credentials, KMS or policy trouble, and is reported as such
+# (CheckUnavailable), never as an unknown check.
 _MISSING_CODES = {"404", "NoSuchKey", "NotFound"}
-# The API role holds s3:ListBucket on the temp bucket today, so a missing key is
-# a 404. Without ListBucket S3 answers 403 instead; treat that as missing too,
-# so a role change can't turn an unknown check into a server error.
-_DENIED_CODES = {"403", "AccessDenied", "Forbidden"}
 
 _TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
 
@@ -80,14 +79,16 @@ def get_s3_client():
     (the bucket's regional domain name), so the URL handed to the browser must
     use that host, including in us-east-1, where botocore would otherwise sign
     for the global ``<bucket>.s3.amazonaws.com``.
+
+    Credentials come from boto3's default chain, not from settings: on Lambda
+    they are temporary role credentials, and the presigned URL must carry their
+    session token, which passing the key pair explicitly would drop.
     """
     region = settings.aws_region
     return boto3.client(
         "s3",
         region_name=region,
         endpoint_url=settings.aws_endpoint_url or f"https://s3.{region}.amazonaws.com",
-        aws_access_key_id=settings.aws_access_key_id,
-        aws_secret_access_key=settings.aws_secret_access_key,
         config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
     )
 
@@ -133,15 +134,12 @@ def _error_code(exc: ClientError) -> str:
 
 
 def _is_missing(exc: ClientError) -> bool:
-    code = _error_code(exc)
-    if code in _DENIED_CODES:
-        logger.warning("S3 denied a public check lookup; treating it as missing")
-        return True
-    return code in _MISSING_CODES
+    return _error_code(exc) in _MISSING_CODES
 
 
 def _unavailable(exc: Exception) -> CheckUnavailable:
-    logger.error("Public PDF check S3 error: %s", type(exc).__name__)
+    code = _error_code(exc) if isinstance(exc, ClientError) else ""
+    logger.error("Public PDF check S3 error: %s %s", type(exc).__name__, code)
     return CheckUnavailable()
 
 

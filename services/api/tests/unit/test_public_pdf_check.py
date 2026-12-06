@@ -115,9 +115,17 @@ def check_settings(monkeypatch):
     monkeypatch.setattr(settings, "pdf_temp_bucket", BUCKET)
     monkeypatch.setattr(settings, "aws_region", "us-east-1")
     monkeypatch.setattr(settings, "aws_endpoint_url", None)
-    # Fake credentials so presigning works offline; never real values.
+    # Fake credentials so presigning works offline; never real values. They are
+    # in the environment (as on Lambda) and in settings, which reads that env.
+    for name in ("AWS_SESSION_TOKEN", "AWS_SECURITY_TOKEN", "AWS_PROFILE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIDEXAMPLE")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test-secret-placeholder")
     monkeypatch.setattr(settings, "aws_access_key_id", "AKIDEXAMPLE")
     monkeypatch.setattr(settings, "aws_secret_access_key", "test-secret-placeholder")
+    # boto3's default session caches the credentials it first resolves; start
+    # each test with a fresh one so it reads this test's environment.
+    monkeypatch.setattr(boto3, "DEFAULT_SESSION", None)
     monkeypatch.setattr(settings, "captcha_provider", "none")
     public.limiter.reset()
     yield
@@ -274,6 +282,20 @@ class TestPresign:
         assert "content-type" in signed
         assert "content-length" in signed
 
+    def test_url_carries_the_session_token_of_temporary_credentials(
+        self, client, s3, monkeypatch
+    ):
+        # Lambda's role credentials are temporary: without the token the
+        # browser's PUT is rejected.
+        monkeypatch.setenv("AWS_SESSION_TOKEN", "test-session-token-placeholder")
+
+        response = client.post(
+            PRESIGN, json={"filename": "Syllabus.pdf", "byte_size": 10}
+        )
+
+        query = parse_qs(urlsplit(response.json()["upload_url"]).query)
+        assert query["X-Amz-Security-Token"] == ["test-session-token-placeholder"]
+
     def test_url_host_follows_the_configured_region(self, client, s3, monkeypatch):
         monkeypatch.setattr(settings, "aws_region", "us-west-2")
 
@@ -349,7 +371,9 @@ class TestPresignValidation:
             PRESIGN, json={"filename": "a.pdf", "byte_size": byte_size}
         )
 
-        assert_message(response, 422)
+        message = assert_message(response, 422)
+        assert "size" in message.lower()
+        assert "MB" not in message
         assert s3.presigned == []
 
     @pytest.mark.parametrize(
@@ -510,13 +534,15 @@ class TestRunCheck:
         assert "upload" in assert_message(response, 404).lower()
         assert_neutral(response)
 
-    def test_access_denied_on_a_missing_key_is_404(self, client, s3):
+    def test_access_denied_is_503_not_404(self, client, s3):
+        # The API role can list the bucket, so a missing key is a 404; a 403
+        # means credentials, KMS or policy trouble and must not look like one.
         s3.missing_code = "403"
         s3.missing_get_code = "AccessDenied"
 
         response = client.post(CHECK, json={"check_id": new_check_id()})
 
-        assert "upload" in assert_message(response, 404).lower()
+        assert_message(response, 503)
 
     @pytest.mark.parametrize(
         "check_id", ["not-a-uuid", "../secret", "", 123, None, "a" * 36]

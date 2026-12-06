@@ -34,6 +34,7 @@ from typing import Any, Callable, Literal, Optional
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -286,6 +287,8 @@ def _validation_message(kind: str, error: ValidationError) -> str:
         return _CONSENT_MESSAGES[kind]
     if kind == "site_report" and name == "source":
         return _GENERIC_INVALID
+    if name == "byte_size" and first.get("type") != "value_error":
+        return "We could not read the file size. Choose the PDF again."
     if name == "byte_size":
         return (
             f"Choose a PDF of {pdf_check.max_megabytes()} MB or smaller. "
@@ -480,8 +483,11 @@ async def presign_pdf_check(request: Request) -> PdfCheckPresigned:
 
     check_id = pdf_check.new_check_id()
     try:
-        upload_url = pdf_check.presign_upload(
-            pdf_check.get_s3_client(), check_id, body.byte_size
+        upload_url = await run_in_threadpool(
+            pdf_check.presign_upload,
+            pdf_check.get_s3_client(),
+            check_id,
+            body.byte_size,
         )
     except Exception as exc:  # noqa: BLE001 - e.g. no credentials in the runtime
         logger.error("Presigning a public check failed: %s", type(exc).__name__)
@@ -502,7 +508,10 @@ async def run_pdf_check(request: Request) -> PdfCheckResult:
     _require_pdf_check_enabled()
     body: PdfCheckRequest = await _parse(request, PdfCheckRequest, "pdf_check")
     try:
-        result = pdf_check.run_check(pdf_check.get_s3_client(), body.check_id)
+        # boto3 and pikepdf block, so keep them off the event loop.
+        result = await run_in_threadpool(
+            pdf_check.run_check, pdf_check.get_s3_client(), body.check_id
+        )
     except pdf_check.CheckNotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND, _PDF_CHECK_NOT_FOUND) from None
     except pdf_check.CheckUnavailable:
@@ -524,7 +533,9 @@ async def get_pdf_check(check_id: str) -> PdfCheckResult:
     if canonical is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, _PDF_CHECK_NOT_FOUND)
     try:
-        result = pdf_check.get_status(pdf_check.get_s3_client(), canonical)
+        result = await run_in_threadpool(
+            pdf_check.get_status, pdf_check.get_s3_client(), canonical
+        )
     except pdf_check.CheckNotFound:
         raise HTTPException(status.HTTP_404_NOT_FOUND, _PDF_CHECK_NOT_FOUND) from None
     except pdf_check.CheckUnavailable:
