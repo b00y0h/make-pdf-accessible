@@ -206,6 +206,8 @@ No real tagging engine exists. Target: an `engine-pdfix` container image that im
 
 ## Spec 4 — veraPDF validator task and evidence pack v1
 
+**Status:** Built (2026-12-06), except the Workflow's validate step, which Spec 5 wires to these services. As built: the validator is `mpa_pipeline.validation` (runner, parser, `POST /validate` service) rather than `tasks/validate_task.py`; the schema is `src/mpa_pipeline/evidence/schema/evidence.v1.json` and the verifier `src/mpa_pipeline/evidence/verify.py` (one self-contained file), both shipped in the package; signing is behind `mpa_pipeline.signing` (`KmsSigner`, `LocalKeySigner`). Locally, moto stands in for S3 Object Lock and KMS (`docker compose --profile pipeline`, `scripts/evidence_e2e.py`, CI job `pipeline-containers`). Not done here: `docs/eval/README.md` (no eval set yet) and deleting `services/functions/validate/` (Spec 9 retires the v1 functions together).
+
 ### Problem
 
 Nothing validates the produced file; nothing durable records the result. Target: a `validator-verapdf` Container that runs veraPDF CLI against the merged PDF, plus an evidence step in the `pipeline` Container that assembles `evidence.json`, the reports and the timeline, writes a `manifest.json` listing each of them with its SHA-256, signs the manifest with KMS and writes everything to the S3 evidence bucket with Object Lock (ADR-0004: evidence stays on AWS).
