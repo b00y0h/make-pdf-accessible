@@ -10,7 +10,7 @@
 
 ## CONTEXT
 
-Authentication is split three ways: the dashboard uses BetterAuth with Prisma (`dashboard/src/lib/auth-server.ts`, `dashboard/src/lib/auth-client.ts`, `dashboard/better-auth_migrations/`), the API validates BetterAuth HS256 JWTs (`services/api/app/auth.py`) and API keys (`services/api/app/middleware/api_key_auth.py`), and Terraform provisions a Cognito user pool with Google and SAML providers (`infra/terraform/cognito.tf`) that the worker's JWT code targets. Persistence is split as well: MongoDB in development (`services/shared/mongo/`), DocumentDB and DynamoDB in Terraform, PostgreSQL for BetterAuth, OpenSearch Serverless for embeddings. Quotas (`services/shared/quota_enforcement.py`, `services/api/app/routes/quotas.py`) and API keys exist; billing does not (the dashboard shows a placeholder "Professional - $99/month"). RBAC is admin/viewer. The audit log does not exist. Environments share one AWS account with an `environment` variable. There is no SLO definition, no DR runbook and no compliance program.
+Authentication is split three ways: the dashboard uses BetterAuth (Prisma was removed on 2026-09-28; `dashboard/src/lib/auth-server.ts`, `dashboard/src/lib/auth-client.ts`, `dashboard/better-auth_migrations/`), the API validates BetterAuth HS256 JWTs (`services/api/app/auth.py`) and API keys (`services/api/app/middleware/api_key_auth.py`), and Terraform provisions a Cognito user pool with Google and SAML providers (`infra/terraform/cognito.tf`) that the worker's JWT code targets. Persistence is split as well: MongoDB in development (`services/shared/mongo/`), DocumentDB and DynamoDB in Terraform, PostgreSQL for BetterAuth, OpenSearch Serverless for embeddings. Quotas (`services/shared/quota_enforcement.py`, `services/api/app/routes/quotas.py`) and API keys exist; billing does not (the dashboard shows a placeholder "Professional - $99/month"). RBAC is admin/viewer. The audit log does not exist. Environments share one AWS account with an `environment` variable. There is no SLO definition, no DR runbook and no compliance program.
 
 Higher-education procurement asks for: SSO through the campus IdP (SAML via InCommon/Shibboleth, Microsoft Entra ID, Google Workspace), a VPAT/ACR, HECVAT, SOC 2, a FERPA addendum, data residency and retention statements, an accessibility statement, and an SLA.
 
@@ -24,14 +24,14 @@ The motivating gaps:
 
 ### Locked Scope Decisions
 
-1. **Amazon Cognito is the only identity provider for humans**: hosted UI with OIDC for the dashboard, SAML 2.0 and OIDC federation per tenant (InCommon metadata, Entra ID, Google), MFA for non-federated users, RS256 JWTs validated by the API through JWKS. BetterAuth and its tables are removed. (ADR-0007)
+1. **Identity is not locked yet.** ADR-0007 (Cognito with per-tenant SAML/OIDC federation) is Proposed and on hold until it is revised to the research model and Prototype 2 passes. The Cognito design in Feature 1 is the working direction, not a decision; BetterAuth stays until ADR-0007 is accepted. Until then the API resolves the tenant from `memberships` and API keys, so row-level security does not wait on identity. (ADR-0007)
 2. **API keys and connector keys remain our own**, stored hashed, scoped, and tenant-bound (`services/api/app/routes/api_keys.py` is kept and extended).
-3. **Aurora PostgreSQL Serverless v2 is the system of record**; DynamoDB holds pipeline state and the artifact index; MongoDB, DocumentDB, dual-write and OpenSearch Serverless are removed. Row-level security enforces `tenant_id` on every table. (ADR-0006)
-4. **Pooled multi-tenancy with tenant-scoped encryption**: one platform, S3 prefixes per tenant, a KMS key per tenant tier (Team/Campus share a key with per-tenant encryption context; System tier gets a dedicated key, optionally a dedicated AWS account). (ADR-0008)
-5. **Three AWS accounts (dev, staging, prod) under AWS Organizations**, Terraform state per account in S3 with DynamoDB locking, GitHub OIDC roles per account, no long-lived credentials anywhere. (ADR-0010)
+3. **Aurora PostgreSQL Serverless v2 is the system of record**; DynamoDB holds pipeline state and the artifact index; MongoDB, DocumentDB, dual-write and OpenSearch Serverless are removed. Row-level security enforces `tenant_id` on every table. Lambda functions, including the API (deployed on Lambda through Mangum), reach Aurora through the RDS Data API; only Fargate tasks use connection pools. (ADR-0006)
+4. **Pooled multi-tenancy with tenant-scoped encryption**: one platform, S3 prefixes per tenant, one KMS key per tier (one for Team, one for Campus) and a dedicated key per System tenant, every use carrying a `tenant_id` encryption context; a System-tier customer may also buy a dedicated AWS account. (ADR-0008)
+5. **Two workload accounts (dev and prod) under AWS Organizations, with staging in the dev account** on its own Terraform state, data, keys and deploy roles; GitHub OIDC roles per environment; no long-lived credentials anywhere. Staging moves to its own account only if a customer or auditor requires it. (ADR-0010)
 6. **Metering is the source of truth for invoices.** Every page processed writes a usage record; Stripe Billing handles subscriptions, invoices, and tax; overages are usage-based line items.
 7. **Roles are fixed for v1**: `owner`, `admin`, `editor`, `reviewer`, `viewer`, `billing`. Custom roles are out of scope.
-8. **Evidence is immutable**: S3 Object Lock in compliance mode, KMS-signed manifests, retention configurable per tenant (1 to 7 years).
+8. **Evidence is immutable**: S3 Object Lock in compliance mode in prod (governance mode in dev and staging), KMS-signed manifests, retention 3 years by default and extendable per tenant up to 7 years, never shortened. (ADR-0004)
 9. **We define SLOs before we sell an SLA**; error budgets gate releases.
 
 ### What This Is NOT
@@ -52,7 +52,7 @@ The motivating gaps:
 4. Every state change (documents, decisions, publications, review resolutions, roles, keys, settings, billing) writes an `audit_log` row with actor, tenant, action, target, before/after (redacted for secrets), IP and user agent; the log is exportable and retained 7 years.
 5. Usage records exist per page per stage per tenant; the dashboard's usage view, the monthly Stripe invoice and the `usage_meters` table agree to the page; quotas stop new jobs at the plan limit with a clear message and an upgrade path, and overage is billed at the published rate.
 6. Plans (Free, Team, Campus, System) and the Verified add-on are configured in Stripe; upgrades, downgrades, proration, failed payments and dunning work end to end in Stripe's test clock scenarios; invoices are downloadable in `/settings/billing`.
-7. Dev, staging and prod are separate AWS accounts; `terraform plan` for prod runs only from `main` through the GitHub OIDC role; production applies require an environment approval; no IAM user access keys exist in any account.
+7. Dev and prod are separate AWS accounts and staging is isolated inside the dev account (own state, data, keys and roles); `terraform plan` for prod runs only from `main` through the GitHub OIDC role; production applies require an environment approval; no IAM user access keys exist in any account.
 8. SLOs are defined and measured: API availability 99.9% (30-day), dashboard availability 99.9%, job success rate 99% (excluding customer-caused failures), upload-to-evidence p95 10 minutes for 50-page born-digital documents; dashboards and burn-rate alerts exist; the status page reflects them.
 9. Backups: Aurora point-in-time recovery (35 days) and daily snapshots copied cross-region; S3 versioning with cross-region replication for originals, accessible outputs and evidence; a documented, tested restore achieves RPO 1 hour and RTO 4 hours in a staging game day each quarter.
 10. Compliance artifacts exist and are current: ACR/VPAT for the dashboard and marketing site, HECVAT Full, security whitepaper, FERPA DPA template, subprocessors list, accessibility statement, incident response plan; SOC 2 Type I report within 9 months of launch and Type II within 18.
@@ -74,7 +74,7 @@ tenants
   - region: text                                     // data residency; v1: us-east-1
   - kms_key_arn: text                                // tier key or dedicated key
   - compliance_date: date                            // default 2027-04-26
-  - evidence_retention_years: int [1..7]
+  - evidence_retention_years: int [1..7], default 3  // increase-only
   - sso_required: bool
   - stripe_customer_id, stripe_subscription_id: text
   - status: enum(trial, active, past_due, suspended, deleted)
@@ -84,7 +84,8 @@ tenants
 ### New tables — `users`, `memberships`, `sso_configs`
 
 ```
-users: id, cognito_sub [unique], email, name, last_login_at, created_at
+users: id, email, name, last_login_at, created_at
+user_identities: id, user_id, provider: text, subject: text, created_at   // unique (provider, subject); one user, many sign-in identities
 memberships: user_id, tenant_id, role: enum(owner, admin, editor, reviewer, viewer, billing), invited_by, created_at   // pk (user_id, tenant_id)
 sso_configs: tenant_id [pk], kind: enum(saml, oidc), cognito_provider_name, metadata_url|metadata_xml_ref, domains: text[], jit_role, enforced: bool, tested_at
 ```
@@ -106,6 +107,8 @@ invoices: id, tenant_id, stripe_invoice_id, period_start, period_end, pages_incl
 
 ## FEATURE 1 — IDENTITY AND SSO
 
+_Working direction only: ADR-0007 is on hold, so this feature is not built until it is accepted._
+
 - Cognito user pool per environment (existing `infra/terraform/cognito.tf`), hosted UI on `auth.makepdfaccessible.com`, app clients for dashboard (PKCE) and LTI tool.
 - Per-tenant identity providers created through the API (`POST /v1/tenants/{id}/sso`) using Cognito's `CreateIdentityProvider` with SAML metadata or OIDC settings; identifier-first login by email domain; attribute mapping for email, name, and an optional `eduPersonAffiliation`.
 - MFA (TOTP) required for non-federated `owner`/`admin`/`billing` users.
@@ -113,7 +116,7 @@ invoices: id, tenant_id, stripe_invoice_id, period_start, period_end, pages_incl
 
 ## FEATURE 2 — TENANCY, RBAC AND AUDIT
 
-- `tenant_id` on every row; Postgres RLS with `SET app.tenant_id` per request; S3 keys prefixed `{tenant_id}/`; IAM session tags (`tenant_id`) on Lambda invocations for S3 access with ABAC conditions.
+- `tenant_id` on every row; Postgres RLS with `SET LOCAL app.tenant_id` as the first statement of every transaction (never per connection or per request), issued by one shared Data API helper; S3 keys laid out as `{tenant_id}/{kind}/...` by one shared key-builder; ABAC through role chaining: a Lambda function or ECS task assumes a tenant-scoped role with `sts:TagSession` allowed in its trust policy, passing the `tenant_id` session tag, and S3 and KMS policies condition on that tag.
 - Role permissions matrix (v1):
 
 | Capability                                   | owner | admin | editor | reviewer | viewer | billing |
@@ -136,8 +139,8 @@ invoices: id, tenant_id, stripe_invoice_id, period_start, period_end, pages_incl
 
 ## FEATURE 4 — ENVIRONMENTS, DELIVERY AND SECRETS
 
-- AWS Organizations with `dev`, `staging`, `prod` accounts; SCPs deny public S3, deny IAM users, restrict regions.
-- Terraform: `backend.tf` partial S3 backend configured per environment (`infra/terraform/environments/*.backend.hcl`), tfvars per environment, one workspace per account; state buckets with versioning and Object Lock.
+- AWS Organizations with `dev` and `prod` member accounts (staging runs in dev); SCPs deny public S3, deny IAM users, restrict regions.
+- Terraform: `backend.tf` partial S3 backend configured per environment (`infra/terraform/environments/*.backend.hcl`), tfvars per environment, no workspaces; state buckets with versioning and Object Lock.
 - GitHub Actions: existing OIDC roles (`infra/terraform/github_oidc.tf`) instantiated per account; `infra-ci.yml` plans on PR and applies on `main` with environment protection for `prod`.
 - Secrets in AWS Secrets Manager only (engine licenses, Adobe, Stripe, CRM, LTI keys); rotation for database credentials via Aurora managed rotation.
 
@@ -193,14 +196,14 @@ invoices: id, tenant_id, stripe_invoice_id, period_start, period_end, pages_incl
 
 ## MILESTONES / ROLLOUT PLAN
 
-| Slice                           | Scope                                                                                       | Value delivered alone             |
-| ------------------------------- | ------------------------------------------------------------------------------------------- | --------------------------------- |
-| E1 — Data consolidation         | Aurora schema, migrations from Mongo, RLS, DynamoDB pipeline tables; dual-write removed     | One database to reason about      |
-| E2 — Identity                   | Cognito everywhere, SAML/OIDC per tenant, RS256 in the API, BetterAuth removed, role matrix | Campus SSO works                  |
-| E3 — Audit + metering + quotas  | audit_log, usage_meters, plan enforcement                                                   | Trust and invoiceable usage       |
-| E4 — Billing                    | Stripe products, checkout, invoicing, overage meters, `/settings/billing`                   | Revenue                           |
-| E5 — Environments + reliability | Three accounts, backends, SLOs, alarms, DR replication, status page                         | Operable and sellable with an SLA |
-| E6 — Compliance                 | Policies, SOC 2 Type I, HECVAT, ACR, DPA                                                    | Procurement can say yes           |
+| Slice                                      | Scope                                                                                                                | Value delivered alone             |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| E1 — Data consolidation                    | Aurora schema, RLS, DynamoDB pipeline tables; Mongo and dual-write removed (nothing deployed, so nothing to migrate) | One database to reason about      |
+| E2 — Identity (after ADR-0007 is accepted) | Cognito everywhere, SAML/OIDC per tenant, RS256 in the API, BetterAuth removed, role matrix                          | Campus SSO works                  |
+| E3 — Audit + metering + quotas             | audit_log, usage_meters, plan enforcement                                                                            | Trust and invoiceable usage       |
+| E4 — Billing                               | Stripe products, checkout, invoicing, overage meters, `/settings/billing`                                            | Revenue                           |
+| E5 — Environments + reliability            | Two accounts (staging in dev), backends, SLOs, alarms, DR replication, status page                                   | Operable and sellable with an SLA |
+| E6 — Compliance                            | Policies, SOC 2 Type I, HECVAT, ACR, DPA                                                                             | Procurement can say yes           |
 
 ## OPEN QUESTIONS
 

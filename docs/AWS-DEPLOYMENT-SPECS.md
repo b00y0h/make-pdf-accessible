@@ -68,7 +68,7 @@ Specs 1 to 5 were implemented in the same change that introduced this document; 
 
 ## Spec 3 — Environment-aware domains and the static-site module for the marketing site
 
-**Status:** Done.
+**Status:** Done, except `outputs.tf` `application_urls`, which is still hard-coded to the production hostnames instead of the domain locals.
 
 ### Problem
 
@@ -119,7 +119,7 @@ locals {
 
 ## Spec 4 — Remote state per environment and CI wiring
 
-**Status:** Done (Terraform side); the GitHub environments and account bootstrap are operator steps.
+**Status:** Done (Terraform side); the GitHub environments and account bootstrap are operator steps. Operator state on 2026-10-11: the dev account is bootstrapped for dev and staging and has the GitHub OIDC provider; the prod account exists but has no bootstrap, account layer or roles; the `<env>-infrastructure` and `<env>-api` GitHub environments do not exist yet; no plan role is defined.
 
 ### Problem
 
@@ -144,14 +144,14 @@ State was local; `infra-ci.yml` ran `terraform init` and `terraform plan` with n
 
 ### Implementation
 
-4A. Operator: create the AWS Organization and the dev and prod accounts (ADR-0010); in each, run `bootstrap` (one workspace per account, see `infra/terraform/README.md`) and then the `account` layer with an administrator credential; run the first `terraform apply` of the root from a workstation so the OIDC roles exist; add the GitHub secrets at the scopes listed in `infra/terraform/GITHUB_OIDC_SETUP.md`. `AWS_INFRASTRUCTURE_CI_ROLE_ARN` (dev's role) and `AWS_REGION` go at repository level, because `security-monitoring` declares no environment, and `AWS_INFRASTRUCTURE_CI_ROLE_ARN` again on each `<env>-infrastructure` environment with that environment's role for `terraform-apply`. `terraform-plan` reads the repository secret `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN`, a read-only role that no Terraform defines yet; until it is set, pull requests skip the plan. `AWS_WEB_DEPLOY_ROLE_ARN` goes on each `<env>-web` environment, because the web role trusts only that environment. `AWS_ACCOUNT_ID` goes at repository level for `build-and-deploy-lambda.yml`.
+4A. Operator: create the AWS Organization and the dev and prod accounts (ADR-0010); in each, run `bootstrap` with that account's environments (dev and staging in the dev account, prod in the prod account; see `infra/terraform/README.md`) and then the `account` layer with an administrator credential; run the first `terraform apply` of the root from a workstation so the OIDC roles exist; add the GitHub secrets at the scopes listed in `infra/terraform/GITHUB_OIDC_SETUP.md`. `AWS_INFRASTRUCTURE_CI_ROLE_ARN` (dev's role) and `AWS_REGION` go at repository level, because `security-monitoring` declares no environment, and `AWS_INFRASTRUCTURE_CI_ROLE_ARN` again on each `<env>-infrastructure` environment with that environment's role for `terraform-apply`. `terraform-plan` reads the repository secret `AWS_INFRASTRUCTURE_PLAN_ROLE_ARN`, a read-only role that no Terraform defines yet; until it is set, pull requests skip the plan. `AWS_WEB_DEPLOY_ROLE_ARN` goes on each `<env>-web` environment, because the web role trusts only that environment. `AWS_ACCOUNT_ID` goes at repository level for `build-and-deploy-lambda.yml`.
 4B. The workflow edits are in place; environment names follow the existing `<env>-infrastructure` convention.
 
 ---
 
 ## Spec 5 — Marketing site app and deploy workflow
 
-**Status:** Done (scaffold with the core pages; content slices M2 to M5 follow the PRD).
+**Status:** Done (Next.js 16 and Tailwind CSS 4 static export with 13 routes after the redesign in PR 67; content slices M2 to M5 follow the PRD).
 
 ### Problem
 
@@ -159,12 +159,12 @@ No marketing site exists; `web/` is a demo app with a deploy path that cannot ru
 
 ### Files to touch
 
-| File                                   | Action                                                                                                                                                                                         |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm-workspace.yaml`                  | Add `apps/*`                                                                                                                                                                                   |
-| `apps/marketing/**`                    | Create: Next.js 15 static export (home, product, pricing, free-report, check, trust, accessibility, security, bot, 404), design tokens, components, banned-phrase check, Playwright + axe test |
-| `.github/workflows/marketing-site.yml` | Create: lint, typecheck, banned phrases, build, axe, deploy on `main` via OIDC to `MARKETING_S3_BUCKET`, invalidate `MARKETING_CLOUDFRONT_DISTRIBUTION_ID`                                     |
-| `tsconfig.json` (root)                 | Add the project reference                                                                                                                                                                      |
+| File                                   | Action                                                                                                                                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm-workspace.yaml`                  | Add `apps/*`                                                                                                                                                                                |
+| `apps/marketing/**`                    | Create: Next.js static export (home, product, pricing, free-report, check, trust, accessibility, security, bot, 404), design tokens, components, banned-phrase check, Playwright + axe test |
+| `.github/workflows/marketing-site.yml` | Create: lint, typecheck, banned phrases, build, axe, deploy on `main` via OIDC to `MARKETING_S3_BUCKET`, invalidate `MARKETING_CLOUDFRONT_DISTRIBUTION_ID`                                  |
+| `tsconfig.json` (root)                 | Add the project reference                                                                                                                                                                   |
 
 ### Acceptance criteria
 
@@ -177,7 +177,7 @@ No marketing site exists; `web/` is a demo app with a deploy path that cannot ru
 
 5A. `next.config.mjs`: `output: 'export'`, `trailingSlash: true`, `images: { unoptimized: true }`, `reactStrictMode: true`.
 5B. Cache headers on upload (workflow): `_next/static/**` and other hashed assets `public, max-age=31536000, immutable`; `*.html` and `*.txt`/`*.xml` `public, max-age=0, must-revalidate`.
-5C. Repository variables `MARKETING_S3_BUCKET` and `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` come from `terraform output marketing_site_bucket` and `marketing_site_distribution_id`; the workflow falls back to discovery by the `Name` tag when they are unset.
+5C. Repository variables `MARKETING_S3_BUCKET` and `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` come from `terraform output marketing_site_bucket` and `marketing_site_distribution_id`; the workflow falls back to tag-based discovery when they are unset.
 5D. Until `AWS_WEB_DEPLOY_ROLE_ARN` is set for the target environment (4A), a push to `main` skips the deploy job's steps with a notice rather than failing; a manual run fails with the same message.
 
 ---
@@ -207,7 +207,7 @@ No marketing site exists; `web/` is a demo app with a deploy path that cannot ru
 
 ## Spec 7 — Multi-account guardrails
 
-**Status:** Follow-up.
+**Status:** Follow-up. The prod account exists; the branch rules are done (PR 91 limits `develop` and pull-request trust to dev's roles), so only the organisation layer remains.
 
 ### Problem
 
@@ -215,10 +215,9 @@ ADR-0010 requires SCPs and cross-account roles that do not exist yet.
 
 ### Files to touch
 
-| File                             | Action                                                                                                                 |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `infra/terraform/org/**`         | Create: AWS Organizations OUs, SCPs (deny public S3, deny IAM users, region allow-list), CloudTrail organization trail |
-| `infra/terraform/github_oidc.tf` | Parameterize allowed branches per account (dev: `develop` and PRs; prod: `main` only)                                  |
+| File                     | Action                                                                                                                 |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `infra/terraform/org/**` | Create: AWS Organizations OUs, SCPs (deny public S3, deny IAM users, region allow-list), CloudTrail organization trail |
 
 ### Acceptance criteria
 
@@ -229,7 +228,7 @@ ADR-0010 requires SCPs and cross-account roles that do not exist yet.
 
 ## Spec 8 — Staging in the dev account
 
-**Status:** Done in code. Bootstrap applied in the dev account on 10 October 2026 for dev and staging; the account layer is planned there but not yet applied.
+**Status:** Done in code. Bootstrap applied in the dev account on 10 October 2026 for dev and staging. The account layer has been applied there only partly: the GitHub OIDC provider exists, the network (VPC and NAT) does not, so the platform root cannot be applied yet.
 
 ### Problem
 
@@ -237,13 +236,13 @@ ADR-0010 deferred staging until it had its own account. The owner wants staging 
 
 ### Files to touch
 
-| File | Action |
-| --- | --- |
-| `infra/terraform/bootstrap/*` | A set of environments per run (dev and staging in the dev account), `staging` mapped to the dev account, `prevent_destroy` on buckets and tables, `business_unit = "RnD"` (AWS rejects `&` in tag values) |
-| `infra/terraform/account/**` | Create: GitHub OIDC provider and the platform network (VPC, /20 private subnets, NAT count and interface endpoints per account, free S3 and DynamoDB gateway endpoints), pinned with `allowed_account_ids` |
-| `infra/terraform/vpc.tf` | Delete; `network.tf` looks the network up by tag |
-| `infra/terraform/github_oidc.tf`, `iam.tf` | Look up the provider; staging's roles drop `develop` and pull requests; state access limited to the environment's own bucket key and lock table |
-| `infra/terraform/environments/staging.tfvars` | `aws_account_id` of the dev account |
+| File                                          | Action                                                                                                                                                                                                     |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `infra/terraform/bootstrap/*`                 | A set of environments per run (dev and staging in the dev account), `staging` mapped to the dev account, `prevent_destroy` on buckets and tables, `business_unit = "RnD"` (AWS rejects `&` in tag values)  |
+| `infra/terraform/account/**`                  | Create: GitHub OIDC provider and the platform network (VPC, /20 private subnets, NAT count and interface endpoints per account, free S3 and DynamoDB gateway endpoints), pinned with `allowed_account_ids` |
+| `infra/terraform/vpc.tf`                      | Delete; `network.tf` looks the network up by tag                                                                                                                                                           |
+| `infra/terraform/github_oidc.tf`, `iam.tf`    | Look up the provider; staging's roles drop `develop` and pull requests; state access limited to the environment's own bucket key and lock table                                                            |
+| `infra/terraform/environments/staging.tfvars` | `aws_account_id` of the dev account                                                                                                                                                                        |
 
 ### Acceptance criteria
 
@@ -251,6 +250,27 @@ ADR-0010 deferred staging until it had its own account. The owner wants staging 
 2. A pull request or `develop` job can assume dev roles but not staging roles.
 3. Each environment's infrastructure role can't read another environment's state.
 4. Container image repositories stay per environment until the v2 pipeline promotes images by digest.
+
+---
+
+## Spec 9 — Marketing preview root for non-production environments
+
+**Status:** Done (PR 67). The dev preview is live on its CloudFront address.
+
+### Problem
+
+The platform root cannot be applied until the account network exists, but the marketing site needed a hosted preview.
+
+### Files to touch
+
+| File                                   | Action                                                                                                                                                                                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `infra/terraform/marketing-preview/**` | Create: a separate root with its own state key that hosts the marketing site for a non-production environment on the `modules/static-site` module, without a custom domain, certificate, WAF or log bucket, plus the `<env>-web` deploy role |
+
+### Acceptance criteria
+
+1. Applying it never touches the platform, account or bootstrap state.
+2. `marketing-site.yml` deploys to it through the `<env>-web` GitHub environment.
 
 ---
 

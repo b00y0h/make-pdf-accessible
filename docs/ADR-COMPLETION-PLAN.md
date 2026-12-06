@@ -59,6 +59,8 @@ This is document and decision work with no code dependency. It goes first becaus
 
 ### 2.2 Specs and PRDs to bring in line with the ratified ADRs
 
+**Update 2026-12-06:** the documents below were brought in line with the ratified ADRs, and the recommended resolutions in section 2.1 were written into the specs, PRDs and ADRs 0001, 0002, 0006 and 0008, except per-path pricing, the Redis, corpus-task and `structure` dispositions (listed as choices in Pipeline Spec 9) and the ADR-0007 revision, which remain open.
+
 These are the places where someone building from the document today would build the wrong thing.
 
 | Document                                         | What is wrong                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |

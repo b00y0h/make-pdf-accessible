@@ -31,7 +31,7 @@ The motivating gaps:
 6. **AWS-native, Terraform-managed, multi-account.** Prod has its own AWS account; dev and staging share the dev account, each with its own state, data and deploy roles. See ADR-0010.
 7. **No "automatic compliance" language anywhere**, in code, UI, docs or marketing. We say "remediated and validated" and "verified by a reviewer." Rationale: FTC v. accessiBe.
 8. **Higher education first**, then K-12 and local government using the same product with different packaging. Healthcare, federal and publishers are later.
-9. **Identity is open.** Campus SSO (SAML and OIDC federation) is required and BetterAuth is retired, but the identity layer itself (Cognito or an alternative) is on hold pending research. See ADR-0007.
+9. **Identity is open.** Campus SSO (SAML and OIDC federation) is a requirement and replacing BetterAuth is the intent, but both wait on ADR-0007, which is Proposed and on hold until it is revised to the research model and Prototype 2 passes. BetterAuth stays until then. See ADR-0007.
 10. **Aurora PostgreSQL is the system of record; DynamoDB holds high-write pipeline state; MongoDB/DocumentDB and OpenSearch Serverless are retired.** See ADR-0006.
 
 ### What This Is NOT
@@ -52,7 +52,7 @@ The motivating gaps:
 2. Every inventoried document has a triage decision (`delete`, `archive`, `convert_html`, `remediate_pdf`, `review`, `exempt_third_party`) with a stored rationale and a per-document cost estimate, and the plan totals are visible on the Triage view.
 3. Submitting a born-digital PDF produces a tagged PDF whose veraPDF PDF/UA-1 report (stored in the evidence pack) shows zero failed rules, for at least 95% of documents in the public eval set (`docs/eval/`), measured monthly and published.
 4. Submitting the same file twice (same SHA-256) does not run the pipeline twice; the second request returns the cached artifact set and the evidence pack references the original job id.
-5. Every completed document has an evidence pack: `evidence.json` (schema-versioned), the raw validator reports, the semantic QA scores per element, tool and model versions, and, for verified documents, the reviewer id and timestamp; the pack is signed and stored with S3 Object Lock in compliance mode for the retention period.
+5. Every completed document has an evidence pack: `evidence.json` (schema-versioned), the raw validator reports, the semantic QA scores per element, tool and model versions, and, for verified documents, the reviewer id and timestamp; the pack's manifest is KMS-signed and the pack is stored with S3 Object Lock for the retention period (compliance mode in prod, governance mode in dev and staging; 3 years by default, extendable per tenant and never shortened; ADR-0004).
 6. A text-heavy PDF converted to HTML publishes into a connected WordPress site as a page, with a 301 redirect from the old PDF URL and a link to the original PDF, within one click from the dashboard, and the published page passes axe-core with zero violations.
 7. An "Accessible Link" (`https://a11y.<tenant-domain>/d/<hash>` or the API equivalent) for any inventoried PDF URL serves the remediated version; the first request remediates on demand and later requests are served from cache with p50 latency under 300 ms.
 8. Elements below the semantic confidence threshold appear in the review workbench; a reviewer can approve, edit or reject each one, and the document is marked `verified` only when no open items remain.
