@@ -42,7 +42,7 @@ DEPLOYMENT_WEBHOOK_URL=https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK
 DEPLOYMENT_WEBHOOK_URL=https://outlook.office.com/webhook/YOUR/TEAMS/WEBHOOK
 ```
 
-Security monitoring runs with the AWS role of the workflow it belongs to. The AWS secrets it needs (`AWS_REGION`, `AWS_ACCOUNT_ID` and the role ARNs) are listed, with whether each goes on the repository or on a GitHub environment, in [GITHUB_OIDC_SETUP.md](../../infra/terraform/GITHUB_OIDC_SETUP.md#3-configure-github-secrets).
+Security monitoring runs with the AWS role of the workflow it belongs to. The AWS secrets it needs (`AWS_REGION`, `AWS_ACCOUNT_ID` and the role ARNs) are listed, with whether each goes on the repository or on a GitHub environment, in [GITHUB_OIDC_SETUP.md](../../infra/alchemy/GITHUB_OIDC_SETUP.md#secrets).
 
 ### Slack Webhook Setup
 

@@ -81,11 +81,12 @@ build:
 	pnpm -r build
 	@echo "✅ All services built!"
 
-# Deploy to production
+# Infrastructure deploys are manual and per stack (infra/alchemy/README.md, ADR-0012)
 deploy:
-	@echo "🚀 Deploying to production..."
-	cd infra/terraform && terraform apply -auto-approve
-	@echo "✅ Deployment complete!"
+	@echo "Infrastructure is deployed with Alchemy, one stack at a time:"
+	@echo "  cd infra/alchemy && pnpm alchemy deploy --config stacks/platform.ts --stage <env> --profile <profile>"
+	@echo "See infra/alchemy/README.md for the order and the GitHub Infrastructure CI workflow."
+
 
 # Pipeline package (services/pipeline): installs it into venv/ in editable mode
 venv/.mpa-pipeline-installed: services/pipeline/pyproject.toml

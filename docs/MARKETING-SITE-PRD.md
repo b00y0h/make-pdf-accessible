@@ -23,7 +23,7 @@ The motivating gaps:
 
 ### Locked Scope Decisions
 
-1. **Static export of a Next.js app (`output: 'export'`) deployed to S3 behind CloudFront**, in its own bucket and distribution, in the same Terraform root as the platform (module `infra/terraform/modules/static-site`). No server runtime for the site itself. (ADR-0009)
+1. **Static export of a Next.js app (`output: 'export'`) deployed to S3 behind CloudFront**, in its own bucket and distribution, in the same infrastructure stack as the platform (the `StaticSite` construct, `infra/alchemy/src/constructs/static-site.ts`; ADR-0012). No server runtime for the site itself. (ADR-0009)
 2. **Separate app `apps/marketing` in the pnpm workspace**, not a rewrite of `web/`. `web/` is retired once the marketing site and the dashboard cover its functions.
 3. **Forms post to the platform API** (`POST /v1/public/site-report`, `POST /v1/public/leads`, `POST /v1/public/pdf-check`), not to a third-party form service; the API forwards leads to the CRM.
 4. **Content lives in the repo as MDX** for v1; a headless CMS is an open question, not a requirement.
@@ -129,25 +129,25 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 
 - **App:** `apps/marketing` (Next.js 16, React 19, TypeScript, Tailwind CSS 4, `output: 'export'`, `trailingSlash: true` so S3 keys map to `index.html`, `images.unoptimized: true`). MDX via `@next/mdx` in a later slice; v1 pages are TSX with content constants.
 - **Design system:** tokens in `apps/marketing/src/styles/tokens.css` (color, type scale, spacing, motion), dark mode via `prefers-color-scheme`, focus ring token, minimum 44×44 px targets, system font stack (no third-party font requests) with an optional self-hosted variable font.
-- **Infrastructure:** `infra/terraform/modules/static-site` creates the private S3 bucket (SSE-S3, versioning, OAC-only bucket policy), CloudFront distribution (HTTP/3, TLS 1.2_2021, compression, response headers policy with CSP/HSTS, CloudFront Function that rewrites `/path` → `/path/index.html` and redirects `www` → apex, WAF association, standard logging to the existing logs bucket), and outputs bucket name and distribution id. `infra/terraform/marketing.tf` instantiates it with the existing ACM certificate from `domains.tf`.
+- **Infrastructure:** the `StaticSite` construct (`infra/alchemy/src/constructs/static-site.ts`) creates the private S3 bucket (SSE-S3, versioning, OAC-only bucket policy), CloudFront distribution (HTTP/3, TLS 1.2_2021, compression, response headers policy with CSP/HSTS, CloudFront Function that rewrites `/path` → `/path/index.html` and redirects `www` → apex, WAF association, standard logging to the existing logs bucket), and outputs bucket name and distribution id. The platform stack (`infra/alchemy/stacks/platform.ts`) instantiates it with the environment's ACM certificate.
 - **DNS:** DNSimple (existing runbook): ALIAS apex → distribution, CNAME `www` → distribution.
 - **CI/CD:** `.github/workflows/marketing-site.yml`: lint, typecheck, build, axe over every exported page (Playwright + `@axe-core/playwright` against a local static server), banned-phrase check, Lighthouse CI budgets; on `main`, assume `AWS_WEB_DEPLOY_ROLE_ARN` via OIDC, `aws s3 sync` with cache headers, CloudFront invalidation of `/*`, deployment summary.
-- **Environments:** dev and staging run in the dev account (ADR-0010; dev is previewed today on its CloudFront address through the `infra/terraform/marketing-preview` root) and production in the prod account; `staging.makepdfaccessible.com` once its DNS exists; preview builds as artifacts on pull requests.
+- **Environments:** dev and staging run in the dev account (ADR-0010; dev is previewed today on its CloudFront address through the `infra/alchemy/stacks/marketing-preview.ts` stack) and production in the prod account; `staging.makepdfaccessible.com` once its DNS exists; preview builds as artifacts on pull requests.
 - **Analytics:** CloudFront standard logs to the logs bucket plus a cookieless analytics script (self-hosted or a privacy-focused vendor) loaded only after consent-free evaluation; no PII in analytics.
 - **Forms security:** rate limits in the API, honeypot, CAPTCHA with accessible alternative, CSP `connect-src` limited to the API host.
 
 ## ENVIRONMENT VARIABLES
 
-| Var                                                  | Purpose                              | Example (placeholder)                              |
-| ---------------------------------------------------- | ------------------------------------ | -------------------------------------------------- |
-| `NEXT_PUBLIC_API_BASE_URL`                           | Platform API for forms and PDF check | `https://api.makepdfaccessible.com`                |
-| `NEXT_PUBLIC_APP_URL`                                | Dashboard link                       | `https://dashboard.makepdfaccessible.com`          |
-| `NEXT_PUBLIC_SITE_URL`                               | Canonical base for sitemap and OG    | `https://makepdfaccessible.com`                    |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                     | CAPTCHA site key (public)            | `0x...`                                            |
-| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`                     | Cookieless analytics collector       | `https://...`                                      |
-| `MARKETING_S3_BUCKET` (CI variable)                  | Deploy target                        | Terraform output `marketing_site_bucket`           |
-| `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` (CI variable) | Invalidation target                  | Terraform output `marketing_site_distribution_id`  |
-| `AWS_WEB_DEPLOY_ROLE_ARN` (CI secret)                | OIDC role (exists)                   | `arn:aws:iam::...:role/...-github-web-deploy-role` |
+| Var                                                  | Purpose                              | Example (placeholder)                               |
+| ---------------------------------------------------- | ------------------------------------ | --------------------------------------------------- |
+| `NEXT_PUBLIC_API_BASE_URL`                           | Platform API for forms and PDF check | `https://api.makepdfaccessible.com`                 |
+| `NEXT_PUBLIC_APP_URL`                                | Dashboard link                       | `https://dashboard.makepdfaccessible.com`           |
+| `NEXT_PUBLIC_SITE_URL`                               | Canonical base for sitemap and OG    | `https://makepdfaccessible.com`                     |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                     | CAPTCHA site key (public)            | `0x...`                                             |
+| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`                     | Cookieless analytics collector       | `https://...`                                       |
+| `MARKETING_S3_BUCKET` (CI variable)                  | Deploy target                        | Platform stack output `marketingSiteBucket`         |
+| `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` (CI variable) | Invalidation target                  | Platform stack output `marketingSiteDistributionId` |
+| `AWS_WEB_DEPLOY_ROLE_ARN` (CI secret)                | OIDC role (exists)                   | `arn:aws:iam::...:role/...-github-web-deploy-role`  |
 
 ## TESTING STRATEGY
 
@@ -155,7 +155,7 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 - **Accessibility:** axe on every exported route in CI; manual screen-reader pass (NVDA + Firefox, VoiceOver + Safari) before launch and each quarter; contrast checks in the token file's tests.
 - **Performance:** Lighthouse CI with budgets (JS ≤ 120 KB gzipped on the home page, no render-blocking third-party requests).
 - **E2E:** Playwright: home → free report submit (mocked API) → confirmation; PDF check happy path with a fixture PDF; pricing calculator.
-- **Infra:** `terraform validate` and `tflint` in `infra-ci.yml`; a post-deploy smoke test hits `/`, `/pricing`, `/free-report` and checks headers.
+- **Infra:** typecheck, unit tests (CSP and the viewer-request function) and an offline `alchemy plan` in `infra-ci.yml`; a post-deploy smoke test hits `/`, `/pricing`, `/free-report` and checks headers.
 
 ## MILESTONES / ROLLOUT PLAN
 
@@ -187,4 +187,4 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 - `docs/INVENTORY-TRIAGE-PRD.md` — free website report backend
 - `docs/adr/0009-marketing-site-static-export-on-s3-cloudfront.md`
 - `docs/AWS-DEPLOYMENT-SPECS.md` — infrastructure and workflow specs (Specs 3 to 5)
-- `infra/terraform/DNSIMPLE_SETUP.md` — DNS runbook
+- `infra/alchemy/README.md` (DNS) — DNS runbook

@@ -27,15 +27,14 @@ aws iam list-open-id-connect-providers
 
 2. **Create OIDC Provider with the account layer:**
 
-The provider exists once per AWS account and is managed by `infra/terraform/account`; the environment roles only look it up. Create it there rather than with the AWS CLI, or the account layer's next apply fails because the provider already exists:
+The provider exists once per AWS account and is managed by the account stack (`infra/alchemy/stacks/account.ts`); the environment roles only reference it. Create it there rather than with the AWS CLI (if it already exists, deploy with `--adopt`):
 
 ```bash
-cd infra/terraform/account
-terraform init -reconfigure -backend-config=environments/nonprod.backend.hcl
-terraform apply -var-file=environments/nonprod.tfvars -target=aws_iam_openid_connect_provider.github
+cd infra/alchemy
+pnpm alchemy deploy --config stacks/account.ts --stage nonprod --profile pdf-dev --include GithubOidc
 ```
 
-Use `prod.backend.hcl` and `prod.tfvars` in the prod account.
+Use `--stage prod` and the prod profile in the prod account.
 
 ### Error: "Not authorized to perform sts:AssumeRoleWithWebIdentity"
 
@@ -75,11 +74,11 @@ gh secret list | grep ROLE_ARN
 gh secret list --env dev-web
 ```
 
-Each secret's scope (repository or environment) is listed in [GITHUB_OIDC_SETUP.md](../../infra/terraform/GITHUB_OIDC_SETUP.md#3-configure-github-secrets).
+Each secret's scope (repository or environment) is listed in [GITHUB_OIDC_SETUP.md](../../infra/alchemy/GITHUB_OIDC_SETUP.md#secrets).
 
 4. **Update Trust Policy:**
 
-The trusted subjects are managed in `github_role_subjects` in `infra/terraform/github_oidc.tf`. Change them there and apply; a console edit is overwritten by the next apply.
+The trusted subjects are managed in `roleSubjects` in `infra/alchemy/src/github.ts`. Change them there and deploy the platform stack; a console edit is overwritten by the next deploy.
 
 ### Error: "Token audience validation failed"
 
@@ -572,7 +571,7 @@ gh secret list --env prod-infrastructure
 gh secret list --env prod-web
 ```
 
-3. **Set Missing Secret** at the scope listed in [GITHUB_OIDC_SETUP.md](../../infra/terraform/GITHUB_OIDC_SETUP.md#3-configure-github-secrets):
+3. **Set Missing Secret** at the scope listed in [GITHUB_OIDC_SETUP.md](../../infra/alchemy/GITHUB_OIDC_SETUP.md#secrets):
 
 ```bash
 # Repository secret, for jobs that declare no environment

@@ -206,7 +206,7 @@ Scheduled re-crawls per site; drift detection (new, changed, removed); intake ho
 
 | Var                                                  | Purpose                            | Example (placeholder)                                           |
 | ---------------------------------------------------- | ---------------------------------- | --------------------------------------------------------------- |
-| `CRAWLER_TASK_DEFINITION_ARN`, `CRAWLER_CLUSTER_ARN` | Fargate crawler                    | ARNs from Terraform                                             |
+| `CRAWLER_TASK_DEFINITION_ARN`, `CRAWLER_CLUSTER_ARN` | Fargate crawler                    | ARNs from the platform stack outputs                            |
 | `CRAWL_FRONTIER_TABLE`                               | DynamoDB frontier                  | table name                                                      |
 | `CRAWLER_USER_AGENT`                                 | Bot identity                       | `MakePDFAccessibleBot/1.0 (+https://makepdfaccessible.com/bot)` |
 | `CRAWLER_DEFAULT_RPS`                                | Politeness                         | `4`                                                             |

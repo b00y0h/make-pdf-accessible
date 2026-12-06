@@ -5,10 +5,10 @@ This directory contains comprehensive documentation and configuration for secure
 ## 📋 Quick Start
 
 1. **Setup OIDC Integration**
-   - Terraform creates the OIDC provider and one IAM role per workflow (`infra/terraform/github_oidc.tf`); see [GITHUB_OIDC_SETUP.md](../../infra/terraform/GITHUB_OIDC_SETUP.md)
+   - Alchemy creates the OIDC provider (`infra/alchemy/stacks/account.ts`) and each environment's roles (`infra/alchemy/stacks/platform.ts`); see [GITHUB_OIDC_SETUP.md](../../infra/alchemy/GITHUB_OIDC_SETUP.md)
 
 2. **Configure Secrets**
-   - Set the role ARN secrets at the scopes listed in [GITHUB_OIDC_SETUP.md](../../infra/terraform/GITHUB_OIDC_SETUP.md#3-configure-github-secrets): some on the repository, some on the `<env>-infrastructure`, `<env>-api` and `<env>-web` environments
+   - Set the role ARN secrets at the scopes listed in [GITHUB_OIDC_SETUP.md](../../infra/alchemy/GITHUB_OIDC_SETUP.md#secrets): some on the repository, some on the `<env>-infrastructure`, `<env>-api` and `<env>-web` environments
    - Follow the [Secrets Configuration Guide](SECRETS.md) for the other secrets
 
 3. **Test Setup**
@@ -18,12 +18,12 @@ This directory contains comprehensive documentation and configuration for secure
 
 ### Core Documentation
 
-| Document                                                       | Purpose                                      |
-| -------------------------------------------------------------- | -------------------------------------------- |
-| [OIDC Setup Guide](../../infra/terraform/GITHUB_OIDC_SETUP.md) | IAM roles, trusted subjects and role secrets |
-| [Secrets Configuration](SECRETS.md)                            | GitHub Secrets setup and management          |
-| [Security Best Practices](SECURITY_BEST_PRACTICES.md)          | Security guidelines and recommendations      |
-| [Troubleshooting Guide](TROUBLESHOOTING.md)                    | Common issues and solutions                  |
+| Document                                                     | Purpose                                      |
+| ------------------------------------------------------------ | -------------------------------------------- |
+| [OIDC Setup Guide](../../infra/alchemy/GITHUB_OIDC_SETUP.md) | IAM roles, trusted subjects and role secrets |
+| [Secrets Configuration](SECRETS.md)                          | GitHub Secrets setup and management          |
+| [Security Best Practices](SECURITY_BEST_PRACTICES.md)        | Security guidelines and recommendations      |
+| [Troubleshooting Guide](TROUBLESHOOTING.md)                  | Common issues and solutions                  |
 
 ### Configuration Templates
 
@@ -35,18 +35,17 @@ This directory contains comprehensive documentation and configuration for secure
 
 ### IAM Policies
 
-| Policy                                                                  | Purpose                             |
-| ----------------------------------------------------------------------- | ----------------------------------- |
-| [infrastructure-policy.json](policies/infrastructure-policy.json)       | Terraform infrastructure deployment |
-| [lambda-deployment-policy.json](policies/lambda-deployment-policy.json) | Lambda function deployment          |
-| [web-deployment-policy.json](policies/web-deployment-policy.json)       | Web application deployment          |
-| [api-deployment-policy.json](policies/api-deployment-policy.json)       | API deployment with blue/green      |
+| Policy                                                                  | Purpose                        |
+| ----------------------------------------------------------------------- | ------------------------------ |
+| [lambda-deployment-policy.json](policies/lambda-deployment-policy.json) | Lambda function deployment     |
+| [web-deployment-policy.json](policies/web-deployment-policy.json)       | Web application deployment     |
+| [api-deployment-policy.json](policies/api-deployment-policy.json)       | API deployment with blue/green |
 
 ## 🔧 Setup
 
 Follow these guides in order:
 
-1. [OIDC Setup Guide](../../infra/terraform/GITHUB_OIDC_SETUP.md) - Create the OIDC provider and IAM roles with Terraform, then set the role secrets at the right scope
+1. [OIDC Setup Guide](../../infra/alchemy/GITHUB_OIDC_SETUP.md) - Create the OIDC provider and IAM roles with Alchemy, then set the role secrets at the right scope
 2. [Secrets Configuration](SECRETS.md) - Configure the other GitHub Secrets
 3. [Security Best Practices](SECURITY_BEST_PRACTICES.md) - Apply security configurations
 
@@ -103,9 +102,9 @@ graph TB
 
 ### Infrastructure CI (`infra-ci.yml`)
 
-- Terraform validation and planning
-- Manual approval for production changes
-- State management with S3 backend
+- Typecheck, unit tests and an offline plan of every Alchemy stack (no AWS credentials)
+- Manual plan or deploy of one stack in the `<env>-infrastructure` environment
+- State in a DynamoDB table per environment
 
 ### Lambda Build & Deploy (`build-and-deploy-lambda.yml`)
 
@@ -173,7 +172,7 @@ graph TB
 
 - AWS CLI (v2.0+)
 - GitHub CLI (v2.0+)
-- Terraform (v1.0+)
+- Node.js (v24.11.1+) and pnpm, for `infra/alchemy`
 - Docker (v20.0+)
 
 ### AWS Permissions
@@ -193,12 +192,12 @@ graph TB
 ### Pre-deployment Validation
 
 ```bash
-# Validate Terraform configuration
-terraform validate
+# Typecheck, test and plan the infrastructure offline
+(cd infra/alchemy && pnpm typecheck && pnpm test && pnpm plan:offline)
 
 # Check IAM policies
 aws iam simulate-principal-policy \
-  --policy-source-arn arn:aws:iam::ACCOUNT:role/pdf-accessibility-dev-github-infra-ci-role \
+  --policy-source-arn arn:aws:iam::ACCOUNT:role/pdf-accessibility-dev-github-deploy-role \
   --action-names ec2:CreateVpc \
   --resource-arns "*"
 
@@ -222,7 +221,7 @@ curl -f https://api.yourdomain.com/health
 
 1. **OIDC Authentication Failures** - See [Troubleshooting Guide](TROUBLESHOOTING.md#oidc-authentication-issues)
 2. **Permission Denied Errors** - Check IAM policies and trust relationships
-3. **Terraform State Issues** - Verify S3 backend configuration
+3. **Infrastructure State Issues** - See `infra/alchemy/README.md`
 4. **Container Build Failures** - Check Dockerfile and dependencies
 
 ### Getting Help
@@ -311,7 +310,7 @@ gh variable set ACTIONS_RUNNER_DEBUG --body "true"
 
 - [AWS OIDC Documentation](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html)
 - [GitHub Actions Security](https://docs.github.com/en/actions/security-guides)
-- [Terraform Best Practices](https://www.terraform.io/docs/cloud/guides/recommended-practices/index.html)
+- [Alchemy](https://alchemy.run)
 - [Container Security](https://docs.docker.com/engine/security/)
 
 ---

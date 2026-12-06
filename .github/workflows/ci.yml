@@ -507,58 +507,12 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # Deploy to staging
-  deploy-staging:
-    runs-on: ubuntu-latest
-    needs: [build, test-e2e, security]
-    if: success() && github.ref == 'refs/heads/develop'
-    environment: staging
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-east-1
-
-      - name: Deploy to staging
-        run: |
-          cd infra/terraform
-          terraform init
-          terraform workspace select staging || terraform workspace new staging
-          terraform plan -var-file="staging.tfvars"
-          terraform apply -var-file="staging.tfvars" -auto-approve
-
-  # Deploy to production
-  deploy-production:
-    runs-on: ubuntu-latest
-    needs: [build, test-e2e, security]
-    if: success() && github.ref == 'refs/heads/main'
-    environment: production
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-east-1
-
-      - name: Deploy to production
-        run: |
-          cd infra/terraform
-          terraform init
-          terraform workspace select production || terraform workspace new production
-          terraform plan -var-file="production.tfvars"
-          terraform apply -var-file="production.tfvars" -auto-approve
+  # Infrastructure deploys run by hand from infra-ci.yml (infra/alchemy, ADR-0012).
 
   # Notification
   notify:
     runs-on: ubuntu-latest
-    needs: [security, lint, test-unit, test-integration, build, deploy-staging, deploy-production]
+    needs: [security, lint, test-unit, test-integration, build]
     if: always()
     steps:
       - name: Determine workflow status

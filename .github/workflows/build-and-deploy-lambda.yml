@@ -639,7 +639,7 @@ jobs:
             else
               echo "### ⚠️ Deployment Skipped" >> $GITHUB_STEP_SUMMARY
               echo "**Reason:** Lambda function does not exist in AWS" >> $GITHUB_STEP_SUMMARY
-              echo "**Action Required:** Create function via Terraform first" >> $GITHUB_STEP_SUMMARY
+              echo "**Action Required:** Create the function in infra/alchemy first" >> $GITHUB_STEP_SUMMARY
             fi
           fi
 

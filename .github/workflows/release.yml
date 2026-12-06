@@ -71,37 +71,11 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  deploy-production:
-    runs-on: ubuntu-latest
-    needs: [create-release, build-and-push-images]
-    environment: production
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: us-east-1
-
-      - name: Extract version from tag
-        id: get_version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/v}" >> $GITHUB_OUTPUT
-
-      - name: Deploy to production
-        run: |
-          cd infra/terraform
-          terraform init
-          terraform workspace select production
-          terraform apply \
-            -var="image_tag=${{ steps.get_version.outputs.VERSION }}" \
-            -var-file="production.tfvars" \
-            -auto-approve
+  # Infrastructure deploys run by hand from infra-ci.yml (infra/alchemy, ADR-0012).
 
   notify-release:
     runs-on: ubuntu-latest
-    needs: [create-release, deploy-production]
+    needs: [create-release]
     if: always()
     steps:
       - name: Extract version from tag

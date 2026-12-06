@@ -1,0 +1,3 @@
+node_modules/
+# Local state written by offline plans (Alchemy.localState()); real state lives in DynamoDB.
+.alchemy/
