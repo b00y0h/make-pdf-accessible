@@ -9,6 +9,11 @@ COPY api/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt --target "${LAMBDA_TASK_ROOT}" \
     && rm /tmp/requirements.txt
 
+# Postgres layer shared with the pipeline: migrations, RLS helpers (services/db)
+COPY db/ /tmp/mpa-db/
+RUN pip install --no-cache-dir /tmp/mpa-db --target "${LAMBDA_TASK_ROOT}" \
+    && rm -rf /tmp/mpa-db
+
 # Copy application code
 COPY api/app/ ${LAMBDA_TASK_ROOT}/app/
 COPY api/main.py ${LAMBDA_TASK_ROOT}/
