@@ -5,6 +5,7 @@ import {
   accountOf,
   domainsFor,
   awsSliceNames,
+  databaseFor,
   ENVIRONMENTS,
   environmentFor,
   r2BucketNames,
@@ -81,5 +82,20 @@ describe("domains (AWS deployment Spec 3)", () => {
     expect(dev.marketingRedirectHosts).toEqual([]);
     expect(dev.dashboard).toBe("dashboard-dev.makepdfaccessible.com");
     expect(domainsFor(ENVIRONMENTS.staging).api).toBe("api-staging.makepdfaccessible.com");
+  });
+});
+
+describe("database (Neon, Enterprise Spec 1)", () => {
+  it("gives dev and staging their own branch in the nonprod project, and prod its own project", () => {
+    expect(databaseFor(ENVIRONMENTS.dev)).toMatchObject({
+      project: "pdf-accessibility-nonprod",
+      branch: "dev",
+    });
+    expect(databaseFor(ENVIRONMENTS.staging).branch).toBe("staging");
+    expect(databaseFor(ENVIRONMENTS.prod)).toMatchObject({
+      project: "pdf-accessibility-prod",
+      branch: "main",
+      region: "aws-us-east-1",
+    });
   });
 });

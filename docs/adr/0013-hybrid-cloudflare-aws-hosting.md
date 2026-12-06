@@ -44,7 +44,7 @@ We will run the platform on Cloudflare and keep a small, serverless-only AWS sli
 
 ### Database
 
-The system of record is a managed PostgreSQL service (PostgreSQL 16 or later) outside both clouds' compute: Workers reach it through Hyperdrive, Containers over TLS with a pool. PlanetScale Postgres (billable through Cloudflare) is the default candidate and Neon the alternative; Enterprise Spec 1 picks one against row-level security, pgvector, point-in-time recovery, US region, SOC 2 report and scale-to-zero price. ADR-0006's data model, RLS with `SET LOCAL` per transaction and the `app_rw` role stay. The Aurora Data API goes away. The DynamoDB tables (`page_tasks`, `artifact_index`, `idempotency`, `crawl_frontier`) become Postgres tables. A Durable Object is used only where a measured hot spot needs one.
+The system of record is a managed PostgreSQL service (PostgreSQL 16 or later) outside both clouds' compute: Workers reach it through Hyperdrive, Containers over TLS with a pool. The provider is Neon (chosen 6 December 2026, over PlanetScale Postgres), in AWS `us-east-1`: one Neon project per Cloudflare account (`nonprod` with a branch each for dev and staging, `prod` with its own), Hyperdrive on the direct (unpooled) endpoint because Hyperdrive pools itself, Containers on Neon's pooled endpoint, migrations on the direct endpoint. ADR-0006's data model, RLS with `SET LOCAL` per transaction and the `app_rw` role stay. The Aurora Data API goes away. The DynamoDB tables (`page_tasks`, `artifact_index`, `idempotency`, `crawl_frontier`) become Postgres tables. A Durable Object is used only where a measured hot spot needs one.
 
 ### The AWS slice
 
@@ -111,3 +111,7 @@ Cloudflare has two accounts mirroring ADR-0010: `nonprod` (dev and staging, sepa
 - Add Cloudflare and the chosen database vendor to the subprocessor list, the security whitepaper and the HECVAT.
 - A System-tier customer who wants a dedicated deployment gets a dedicated Cloudflare account and AWS account from the same stacks.
 - Revisit if Cloudflare offers compliance-mode bucket locks or hardware-backed keys; the AWS slice could then shrink to Bedrock.
+
+## Amendments
+
+- 2026-12-06: The database provider is Neon. PlanetScale Postgres was the default candidate; the owner chose Neon. The connection layout is in the Database section and Enterprise Spec 1.
