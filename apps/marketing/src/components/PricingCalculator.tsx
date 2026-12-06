@@ -2,6 +2,7 @@
 
 import { useId, useState } from 'react';
 import { CALCULATOR_RATES } from '@/content/site';
+import { estimate } from '@/lib/calculator';
 
 const money = (value: number) =>
   value.toLocaleString('en-US', {
@@ -15,16 +16,8 @@ export function PricingCalculator() {
   const [pages, setPages] = useState(10000);
   const [verifiedShare, setVerifiedShare] = useState(20);
 
-  const verifiedPages = Math.round((pages * verifiedShare) / 100);
-  const automatedPages = pages - verifiedPages;
-  const low =
-    automatedPages * CALCULATOR_RATES.automatedLow +
-    verifiedPages * CALCULATOR_RATES.verifiedFlagged;
-  const high =
-    automatedPages * CALCULATOR_RATES.automatedHigh +
-    verifiedPages * CALCULATOR_RATES.verifiedFlagged;
-  const manualLow = pages * CALCULATOR_RATES.manualLow;
-  const manualHigh = pages * CALCULATOR_RATES.manualHigh;
+  const { low, high, manualLow, manualHigh, verifiedPages, automatedPages } =
+    estimate(pages, verifiedShare, CALCULATOR_RATES);
 
   return (
     <div className="rounded-sm border border-line bg-bg p-6 sm:p-8">

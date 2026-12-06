@@ -568,3 +568,39 @@ describe('Lighthouse gate (U11)', () => {
     assert.doesNotMatch(text, /Spec 3B locals/);
   });
 });
+
+describe('Unit tests in the build job (U7 AC-5)', () => {
+  test('the build job runs test:unit, before the export is uploaded', () => {
+    const build = job('build');
+    const at = build.findIndex(
+      (line) => line.trim() === 'run: pnpm --filter mpa-marketing test:unit'
+    );
+    assert.notEqual(at, -1, 'build job step running test:unit');
+    const install = build.findIndex((line) =>
+      line.includes('pnpm install --frozen-lockfile')
+    );
+    const upload = build.findIndex(
+      (line) => line.trim() === '- name: Upload site export'
+    );
+    assert.ok(install < at, 'test:unit runs after dependencies are installed');
+    assert.ok(at < upload, 'test:unit runs before the export is uploaded');
+  });
+
+  test('no other job runs test:unit', () => {
+    const count = LINES.filter((line) => line.includes('test:unit')).length;
+    assert.equal(count, 1);
+  });
+
+  test('the package scripts strip types for test:unit and keep the U5 tests in test', () => {
+    const { scripts } = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+    );
+    assert.equal(
+      scripts['test:unit'],
+      "node --experimental-strip-types --test 'tests/unit/*.test.mjs'"
+    );
+    assert.match(scripts.test, /pnpm run check:copy/);
+    assert.match(scripts.test, /node --test scripts\/\*\.test\.mjs/);
+    assert.match(scripts.test, /pnpm run test:unit/);
+  });
+});
