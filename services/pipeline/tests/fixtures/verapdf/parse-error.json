@@ -1,0 +1,13 @@
+{
+  "report": {
+    "buildInformation": {"releaseDetails": [{"id": "gui", "version": "1.30.4"}]},
+    "jobs": [
+      {
+        "itemDetails": {"name": "document.pdf", "size": 12},
+        "taskException": [
+          {"type": "PARSE", "isExecuted": true, "isSuccess": false, "exceptionMessage": "Couldn't parse stream: PDF header is missing"}
+        ]
+      }
+    ]
+  }
+}

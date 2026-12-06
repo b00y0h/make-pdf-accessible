@@ -402,6 +402,61 @@ services:
     restart: unless-stopped
 
   # =============================================================================
+  # PIPELINE v2 (profile "pipeline"): docker compose --profile pipeline up
+  # =============================================================================
+
+  # moto: the AWS slice the pipeline keeps (ADR-0013) without an AWS account.
+  # S3 with Object Lock for evidence packs and KMS for manifest signing.
+  # In-memory: restarting it empties the bucket and replaces the key.
+  moto:
+    image: motoserver/moto:5.2.6
+    profiles: ['pipeline']
+    container_name: pdf-accessibility-moto
+    ports:
+      - '5050:5000'
+    healthcheck:
+      test: ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/moto-api/', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # veraPDF PDF/UA validator (Pipeline Spec 4): POST /validate?profile=...
+  validator-verapdf:
+    build:
+      context: ./services/pipeline
+      dockerfile: Dockerfile.validator-verapdf
+    profiles: ['pipeline']
+    container_name: pdf-accessibility-validator-verapdf
+    ports:
+      - '8090:8080'
+
+  # Evidence step (Pipeline Spec 4): POST /evidence writes a signed pack to the
+  # Object-Locked bucket in moto. Same code as prod, where it signs with KMS and
+  # writes to S3 using IAM Roles Anywhere credentials.
+  evidence:
+    build:
+      context: ./services/pipeline
+      dockerfile: Dockerfile.evidence
+    profiles: ['pipeline']
+    container_name: pdf-accessibility-evidence
+    ports:
+      - '8091:8080'
+    environment:
+      - AWS_ENDPOINT_URL=http://moto:5000
+      - AWS_ACCESS_KEY_ID=testing
+      - AWS_SECRET_ACCESS_KEY=testing
+      - AWS_DEFAULT_REGION=us-east-1
+      - EVIDENCE_BOOTSTRAP_LOCAL=1
+      - EVIDENCE_BUCKET=mpa-evidence-local
+      - EVIDENCE_KMS_KEY_ID=alias/mpa-evidence-local
+      - EVIDENCE_KMS_RAW_MESSAGES=1
+      - EVIDENCE_OBJECT_LOCK_MODE=GOVERNANCE
+      - EVIDENCE_RETENTION_DAYS=1
+    depends_on:
+      moto:
+        condition: service_healthy
+
+  # =============================================================================
   # FRONTEND APPLICATIONS
   # =============================================================================
   # Note: Dashboard and Web apps now run with pnpm dev (see Makefile)
