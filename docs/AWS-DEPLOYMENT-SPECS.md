@@ -313,7 +313,7 @@ Not ported (rebuilt by the step that needs them, against the ratified ADRs): Lam
 
 ## Spec 11 — Hybrid hosting: Cloudflare platform and the serverless AWS slice
 
-**Status:** Follow-up (ADR-0013, decided 6 December 2026). Nothing is deployed on Cloudflare yet.
+**Status:** In progress. The Alchemy groundwork is done (Cloudflare provider, offline Cloudflare plans, account stack without a network, Roles Anywhere trust anchor, workload roles and profiles, R2 buckets, the marketing Worker as `stacks/marketing.ts`); the Cloudflare accounts exist. Nothing is deployed on Cloudflare yet. Still open: the workflow changes for `marketing-site.yml`, retiring the CloudFront preview, the zone move, and custom hostnames for dev and staging (a custom domain must be in a zone of the Worker's own account, and the zone moves to the `prod` account).
 
 ### Problem
 
