@@ -26,7 +26,8 @@ function startServer(overrides = {}) {
     headers: { ...GOOD_HEADERS },
     missingStatus: 404,
     wwwStatus: 301,
-    wwwLocation: null, // null: the correct https://<apex>/pricing/
+    // null: the correct https://<apex>/pricing/; false: no header; a function gets the apex.
+    wwwLocation: null,
     ...overrides,
   };
   const requests = [];
@@ -35,7 +36,10 @@ function startServer(overrides = {}) {
     const apex = `127.0.0.1:${server.address().port}`;
     if (req.url === '/pricing') {
       const headers = {};
-      const location = config.wwwLocation ?? `https://${apex}/pricing/`;
+      const location =
+        typeof config.wwwLocation === 'function'
+          ? config.wwwLocation(apex)
+          : (config.wwwLocation ?? `https://${apex}/pricing/`);
       if (location !== false) headers.location = location;
       res.writeHead(config.wwwStatus, headers);
       res.end();
@@ -74,7 +78,11 @@ async function check(overrides, options = {}) {
       wwwBaseUrl: server.base,
       ...options,
     });
-    return { ...result, requests: server.requests };
+    return {
+      ...result,
+      requests: server.requests,
+      apex: server.base.replace('http://', ''),
+    };
   } finally {
     await server.close();
   }
@@ -177,14 +185,13 @@ describe('runSmokeChecks', () => {
   });
 
   test('fails when the www redirect drops the trailing slash (two hops)', async () => {
-    const server = await startServer({});
-    const apex = server.base.replace('http://', '');
-    await server.close();
-    const result = await check({ wwwLocation: `https://${apex}/pricing` });
-    assertOnlyFailure(
-      result,
-      /location: https:\/\/127\.0\.0\.1:\d+\/pricing \(expected https:\/\/127\.0\.0\.1:\d+\/pricing\/\)/
-    );
+    // Same server, same port: only the missing trailing slash differs.
+    const result = await check({
+      wwwLocation: (apex) => `https://${apex}/pricing`,
+    });
+    assert.deepEqual(result.failures, [
+      `www redirect location: https://${result.apex}/pricing (expected https://${result.apex}/pricing/)`,
+    ]);
   });
 
   test('fails when the www redirect points at another host', async () => {
@@ -206,7 +213,11 @@ describe('runSmokeChecks', () => {
     const base = server.base;
     await server.close();
     const result = await runSmokeChecks({ siteUrl: base, timeoutMs: 2000 });
-    assert.ok(result.failures.length >= 1);
+    // The three pages and the 404 probe each report the failed request.
+    assert.equal(result.failures.length, 4, JSON.stringify(result.failures));
+    for (const failure of result.failures) {
+      assert.match(failure, / -> request failed: /);
+    }
   });
 });
 

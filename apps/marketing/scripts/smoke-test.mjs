@@ -122,6 +122,11 @@ async function main() {
   for (const line of failures) console.error(`FAIL ${line}`);
   if (failures.length > 0) {
     console.error(`\n${failures.length} smoke check(s) failed for ${siteUrl}`);
+    console.error(
+      'Headers come from the CloudFront response headers policy; the 404 page and the www ' +
+        'redirect come from the distribution and its viewer-request function ' +
+        '(infra/terraform/modules/static-site).'
+    );
     process.exit(1);
   }
   console.log(`\nAll ${passes.length} smoke checks passed for ${siteUrl}`);

@@ -225,6 +225,23 @@ describe('Resolve environment step (AC-1, AC-2)', () => {
     assert.deepEqual(r.githubEnv, {});
   });
 
+  for (const bad of [
+    'http://d.example',
+    'javascript:alert(1)',
+    'd.example',
+    'https://',
+  ]) {
+    test(`rejects a value that is not an https URL: ${bad}`, () => {
+      const r = dispatch('dev', { MARKETING_APP_URL: bad });
+      assert.notEqual(r.status, 0);
+      assert.match(
+        r.stderr,
+        /::error::MARKETING_APP_URL for dev must start with https:\/\//
+      );
+      assert.deepEqual(r.githubEnv, {});
+    });
+  }
+
   test('the build step takes its values from the resolve step, not from vars', () => {
     const build = step('Build static export');
     for (const name of [
@@ -339,5 +356,27 @@ describe('Smoke test step (AC-4, AC-5)', () => {
         deploy.indexOf('actions/download-artifact'),
       'checkout must come before the artifact download, or it would clean out/'
     );
+  });
+
+  test('the deploy checkout leaves no token behind', () => {
+    const deploy = job('deploy');
+    const checkout = deploy.findIndex((line) =>
+      line.includes('actions/checkout')
+    );
+    const next = deploy.findIndex(
+      (line, i) => i > checkout && line.trim().startsWith('- ')
+    );
+    const block = deploy.slice(checkout, next).map((line) => line.trim());
+    assert.ok(block.includes('persist-credentials: false'), block.join('\n'));
+  });
+});
+
+describe('Playwright config (AC-6)', () => {
+  test('matches only *.spec.ts, so tests/unit/*.test.mjs stay under node:test', () => {
+    const config = readFileSync(
+      new URL('../../playwright.config.ts', import.meta.url),
+      'utf8'
+    );
+    assert.match(config, /^\s*testMatch: '\*\*\/\*\.spec\.ts',$/m);
   });
 });
