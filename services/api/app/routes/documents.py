@@ -916,9 +916,9 @@ async def demo_get_download_url(
     import boto3
     from botocore.config import Config
 
-    # S3 key mappings for different document types
+    # S3 key mappings for the artifacts the worker produces. There is no
+    # accessible PDF until a tagging engine is configured, so it is not listed.
     s3_keys = {
-        "accessible_pdf": f"accessible/{doc_id}/accessible.pdf",
         "preview": f"previews/{doc_id}/preview.png",
         "html": f"exports/{doc_id}/document.html",
         "text": f"exports/{doc_id}/document.txt",
@@ -930,15 +930,6 @@ async def demo_get_download_url(
         raise HTTPException(
             status_code=400, detail=f"Invalid document type: {document_type}"
         )
-
-    # For accessible_pdf, require authentication
-    if document_type == "accessible_pdf":
-        # Check for authenticated user header from the frontend
-        auth_header = request.headers.get("X-Authenticated-User") if request else None
-        if not auth_header:
-            raise HTTPException(
-                status_code=403, detail="Sign in required to download accessible PDF"
-            )
 
     try:
         # Create S3 client with settings-based configuration
@@ -1305,77 +1296,7 @@ async def generate_document_preview(
     description="Get the list of processing steps for the PDF accessibility pipeline",
 )
 async def get_processing_steps(current_user: User = Depends(get_current_user)):
-    """Get the actual processing pipeline steps for authenticated users"""
+    """The steps the worker runs today"""
+    from ..processing_steps import processing_steps_response
 
-    return {
-        "steps": [
-            {
-                "step": 0,
-                "title": "Document Upload",
-                "description": "Securely uploading your PDF document...",
-                "estimated_duration": "5-10 seconds",
-            },
-            {
-                "step": 1,
-                "title": "File Validation",
-                "description": "Validating file format and security...",
-                "estimated_duration": "2-5 seconds",
-            },
-            {
-                "step": 2,
-                "title": "Content Extraction",
-                "description": "Extracting text, images, and structural elements...",
-                "estimated_duration": "10-30 seconds",
-            },
-            {
-                "step": 3,
-                "title": "OCR Processing",
-                "description": "Running OCR on images and scanned content...",
-                "estimated_duration": "20-60 seconds",
-            },
-            {
-                "step": 4,
-                "title": "Structure Analysis",
-                "description": "Analyzing document structure and layout...",
-                "estimated_duration": "15-30 seconds",
-            },
-            {
-                "step": 5,
-                "title": "AI Content Tagging",
-                "description": "Adding semantic tags using AI analysis...",
-                "estimated_duration": "30-90 seconds",
-            },
-            {
-                "step": 6,
-                "title": "Alt Text Generation",
-                "description": "Creating descriptive text for images with AI...",
-                "estimated_duration": "20-60 seconds",
-            },
-            {
-                "step": 7,
-                "title": "Color & Contrast",
-                "description": "Optimizing colors for accessibility compliance...",
-                "estimated_duration": "10-20 seconds",
-            },
-            {
-                "step": 8,
-                "title": "Accessibility Validation",
-                "description": "Verifying WCAG 2.1 AA compliance...",
-                "estimated_duration": "15-30 seconds",
-            },
-            {
-                "step": 9,
-                "title": "Export Generation",
-                "description": "Creating accessible formats (HTML, CSV, Text)...",
-                "estimated_duration": "20-45 seconds",
-            },
-            {
-                "step": 10,
-                "title": "Processing Complete",
-                "description": "Your accessible document is ready for download!",
-                "estimated_duration": "Complete",
-            },
-        ],
-        "total_estimated_time": "2-6 minutes",
-        "pipeline_version": "v2.1.0",
-    }
+    return processing_steps_response()
