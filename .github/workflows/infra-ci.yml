@@ -1,23 +1,27 @@
 name: Infrastructure CI
 
+# Infrastructure is TypeScript under infra/alchemy, deployed with Alchemy (ADR-0012).
+#
+# Pull requests and pushes to main typecheck, unit-test and plan every stack against a local AWS
+# emulator (moto), so they need no AWS credentials and cost nothing. A manual run can also plan
+# against the real account with the read-only plan role, or deploy one stack to one environment
+# with the deploy role in the `<env>-infrastructure` GitHub environment (required reviewers).
+# Nothing deploys on its own.
+
 on:
   pull_request:
     paths:
-      - 'infra/terraform/**'
+      - 'infra/alchemy/**'
       - '.github/workflows/infra-ci.yml'
-      - '.tflint.hcl'
-      - '.checkov.yaml'
   push:
     branches: [main]
     paths:
-      - 'infra/terraform/**'
+      - 'infra/alchemy/**'
       - '.github/workflows/infra-ci.yml'
-      - '.tflint.hcl'
-      - '.checkov.yaml'
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Environment to deploy to'
+        description: 'Environment (dev and staging share the dev account; prod has its own)'
         required: true
         default: 'dev'
         type: choice
@@ -25,903 +29,153 @@ on:
           - dev
           - staging
           - prod
-      dry_run:
-        description: 'Perform dry run (plan only)'
-        required: false
-        default: false
-        type: boolean
-      emergency_deployment:
-        description: 'Emergency deployment (bypasses some checks for non-prod)'
-        required: false
-        default: false
-        type: boolean
+      stack:
+        description: 'Stack: platform is per environment; account is per AWS account'
+        required: true
+        default: 'platform'
+        type: choice
+        options:
+          - platform
+          - account
+          - marketing-preview
+      action:
+        description: 'plan reads the real account with the plan role; deploy changes it'
+        required: true
+        default: 'plan'
+        type: choice
+        options:
+          - plan
+          - deploy
 
 permissions:
-  id-token: write
   contents: read
-  pull-requests: write
+
+concurrency:
+  # One deploy per environment at a time; Alchemy also leases its state table.
+  group: infra-${{ github.event_name == 'workflow_dispatch' && inputs.environment || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  TF_VERSION: '1.5.7'
-  TF_WORKING_DIR: 'infra/terraform'
+  NODE_VERSION: '24'
+  MOTO_VERSION: '5.2.6'
+  ALCHEMY_TELEMETRY_DISABLED: '1'
+  DO_NOT_TRACK: '1'
+
+defaults:
+  run:
+    working-directory: infra/alchemy
 
 jobs:
-  setup-environment:
-    name: Setup Environment Configuration
+  check:
+    name: Typecheck, test and offline plan
     runs-on: ubuntu-latest
-    outputs:
-      require_approval: ${{ steps.env-config.outputs.require_approval }}
-      security_threshold: ${{ steps.env-config.outputs.security_threshold }}
-      deployment_strategy: ${{ steps.env-config.outputs.deployment_strategy }}
-      resource_prefix: ${{ steps.env-config.outputs.resource_prefix }}
-      notification_config: ${{ steps.env-config.outputs.notification_config }}
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: Setup environment configuration
-        id: env-config
-        uses: ./.github/actions/setup-environment
+      - uses: pnpm/action-setup@v6
         with:
-          # Pull requests only plan, and terraform-plan plans them against dev, so load the
-          # dev config for them. Pushes to main resolve to prod, which only main may deploy.
-          environment: ${{ inputs.environment || (github.event_name == 'pull_request' && 'dev' || 'prod') }}
+          package_json_file: infra/alchemy/package.json
 
-  terraform-validate:
-    name: Terraform Validate
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: infra/alchemy/pnpm-lock.yaml
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install
+        run: |
+          pnpm install --ignore-workspace --frozen-lockfile
+          python -m pip install "moto[server]==${MOTO_VERSION}"
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Plan every stack offline
+        run: pnpm plan:offline
+
+  aws:
+    name: ${{ inputs.action }} ${{ inputs.stack }} (${{ inputs.environment }})
     runs-on: ubuntu-latest
-    outputs:
-      tf_fmt_check: ${{ steps.fmt.outcome }}
-      tf_validate_check: ${{ steps.validate.outcome }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-
-      - name: Terraform Format Check
-        id: fmt
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-          terraform fmt -check -recursive
-        continue-on-error: true
-
-      - name: Terraform Init
-        id: init
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-          terraform init -backend=false
-
-      - name: Terraform Validate
-        id: validate
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-          terraform validate
-
-  terraform-plan:
-    name: Terraform Plan
-    runs-on: ubuntu-latest
-    needs: [setup-environment, terraform-validate]
-    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
-    outputs:
-      plan_outcome: ${{ steps.plan.outcome }}
-      plan_summary: ${{ steps.plan-summary.outputs.summary }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      # The plan needs a role that can read the target environment's Terraform state and take its
-      # state lock (get, put and delete items in the lock table), with read-only access to everything
-      # else; don't reuse the platform's infra-ci role, which can write state. Until
-      # AWS_INFRASTRUCTURE_PLAN_ROLE_ARN is set, pull requests skip the plan with a notice instead of
-      # failing; Dependabot and fork pull requests never receive secrets, so they always skip. A manual
-      # run still fails, because someone asked for a plan. The check runs inside the job because
-      # secrets can't be read in a job-level if.
-      - name: Check plan configuration
-        id: preflight
-        env:
-          PLAN_ROLE_ARN: ${{ secrets.AWS_INFRASTRUCTURE_PLAN_ROLE_ARN }}
-          TARGET_ENVIRONMENT: ${{ inputs.environment || 'dev' }}
-        run: |
-          if [ -n "$PLAN_ROLE_ARN" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "enabled=false" >> "$GITHUB_OUTPUT"
-          MESSAGE="Terraform plan skipped for $TARGET_ENVIRONMENT: AWS_INFRASTRUCTURE_PLAN_ROLE_ARN is not available to this run, so it has no AWS credentials."
-          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "::error::$MESSAGE"
-            exit 1
-          fi
-          MESSAGE="$MESSAGE Format, validate, TFLint, Checkov and Trivy still run."
-          echo "::notice::$MESSAGE"
-          {
-            echo "## Terraform plan skipped"
-            echo ""
-            echo "$MESSAGE"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Configure AWS credentials
-        if: steps.preflight.outputs.enabled == 'true'
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ secrets.AWS_INFRASTRUCTURE_PLAN_ROLE_ARN }}
-          aws-region: ${{ secrets.AWS_REGION || 'us-east-1' }}
-          role-session-name: GitHubActions-InfraCI-Plan-${{ github.run_id }}
-
-      - name: Setup Terraform
-        if: steps.preflight.outputs.enabled == 'true'
-        uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-
-      - name: Terraform Init
-        id: init
-        if: steps.preflight.outputs.enabled == 'true'
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-          terraform init -input=false -backend-config="environments/${{ inputs.environment || 'dev' }}.backend.hcl"
-
-      - name: Terraform Plan
-        id: plan
-        if: steps.preflight.outputs.enabled == 'true'
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-          terraform plan -input=false -detailed-exitcode -out=tfplan -var-file="environments/${{ inputs.environment || 'dev' }}.tfvars" 2>&1 | tee plan_output.txt
-          echo "plan_exitcode=${PIPESTATUS[0]}" >> $GITHUB_OUTPUT
-        continue-on-error: true
-
-      - name: Generate Plan Summary
-        id: plan-summary
-        if: steps.preflight.outputs.enabled == 'true'
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-
-          # Extract key information from plan output
-          if [ -f plan_output.txt ]; then
-            # Count resources
-            TO_ADD=$(grep -c "will be created" plan_output.txt || echo "0")
-            TO_CHANGE=$(grep -c "will be updated" plan_output.txt || echo "0")
-            TO_DESTROY=$(grep -c "will be destroyed" plan_output.txt || echo "0")
-
-            # Check for destructive changes
-            DESTRUCTIVE_CHANGES=""
-            if [ "$TO_DESTROY" -gt 0 ]; then
-              DESTRUCTIVE_CHANGES="⚠️ **WARNING: This plan includes destructive changes!**\n\n"
-              DESTRUCTIVE_CHANGES+="Resources to be destroyed:\n"
-              grep -A 1 "will be destroyed" plan_output.txt | grep -E "^[[:space:]]*#" | head -10 >> destructive_changes.txt || true
-              if [ -f destructive_changes.txt ]; then
-                DESTRUCTIVE_CHANGES+="$(cat destructive_changes.txt)\n"
-              fi
-            fi
-
-            # Create summary
-            SUMMARY="## Terraform Plan Summary\n\n"
-            SUMMARY+="$DESTRUCTIVE_CHANGES"
-            SUMMARY+="📊 **Resource Changes:**\n"
-            SUMMARY+="- 🟢 To Add: $TO_ADD\n"
-            SUMMARY+="- 🟡 To Change: $TO_CHANGE\n"
-            SUMMARY+="- 🔴 To Destroy: $TO_DESTROY\n\n"
-
-            if [ "${{ steps.plan.outputs.plan_exitcode }}" -eq 0 ]; then
-              SUMMARY+="✅ **Plan Status:** No changes detected\n"
-            elif [ "${{ steps.plan.outputs.plan_exitcode }}" -eq 2 ]; then
-              SUMMARY+="📋 **Plan Status:** Changes detected\n"
-            else
-              SUMMARY+="❌ **Plan Status:** Plan failed\n"
-            fi
-
-            # Add validation results
-            SUMMARY+="\n## Validation Results\n"
-            if [ "${{ needs.terraform-validate.outputs.tf_fmt_check }}" == "success" ]; then
-              SUMMARY+="✅ Terraform Format: Passed\n"
-            else
-              SUMMARY+="❌ Terraform Format: Failed\n"
-            fi
-
-            if [ "${{ needs.terraform-validate.outputs.tf_validate_check }}" == "success" ]; then
-              SUMMARY+="✅ Terraform Validate: Passed\n"
-            else
-              SUMMARY+="❌ Terraform Validate: Failed\n"
-            fi
-
-            echo "summary<<EOF" >> $GITHUB_OUTPUT
-            echo -e "$SUMMARY" >> $GITHUB_OUTPUT
-            echo "EOF" >> $GITHUB_OUTPUT
-          else
-            echo "summary=❌ Plan output not found" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Upload Plan Artifact
-        if: steps.plan.outputs.plan_exitcode == '2'
-        uses: actions/upload-artifact@v7
-        with:
-          name: terraform-plan-${{ github.run_id }}
-          path: |
-            ${{ env.TF_WORKING_DIR }}/tfplan
-            ${{ env.TF_WORKING_DIR }}/plan_output.txt
-          retention-days: 30
-
-      # The plan step keeps going on error so the summary (and the PR comment built from it) can
-      # report the failure; fail the job here, last, so a broken plan doesn't pass the check.
-      - name: Fail on plan error
-        if: steps.preflight.outputs.enabled == 'true' && steps.plan.outputs.plan_exitcode != '0' && steps.plan.outputs.plan_exitcode != '2'
-        env:
-          PLAN_EXITCODE: ${{ steps.plan.outputs.plan_exitcode }}
-        run: |
-          echo "::error::terraform plan failed (exit code ${PLAN_EXITCODE:-unknown}); see the Terraform Plan step."
-          exit 1
-
-  comment-pr:
-    name: Comment on PR
-    runs-on: ubuntu-latest
-    needs: [terraform-validate, terraform-plan]
-    # Comment only when a plan ran, including a failed one. A skipped plan leaves no summary, and
-    # Dependabot and fork pull requests (which always skip) can't comment anyway.
-    if: github.event_name == 'pull_request' && !cancelled() && needs.terraform-plan.outputs.plan_summary != ''
-
-    steps:
-      - name: Comment PR
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const summary = `${{ needs.terraform-plan.outputs.plan_summary }}`;
-
-            // Find existing comment
-            const comments = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-            });
-
-            const botComment = comments.data.find(comment =>
-              comment.user.type === 'Bot' &&
-              comment.body.includes('Terraform Plan Summary')
-            );
-
-            const commentBody = `${summary}
-
-            <details>
-            <summary>📋 View Full Plan Output</summary>
-
-            \`\`\`
-            Plan generated at: ${{ github.event.pull_request.head.sha }}
-            Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-            \`\`\`
-
-            </details>
-
-            ---
-            *Automatically generated by Infrastructure CI workflow*`;
-
-            if (botComment) {
-              // Update existing comment
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: botComment.id,
-                body: commentBody
-              });
-            } else {
-              // Create new comment
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body: commentBody
-              });
-            }
-
-  environment-gate:
-    name: Environment Deployment Gate
-    runs-on: ubuntu-latest
-    needs:
-      [
-        setup-environment,
-        terraform-validate,
-        terraform-plan,
-        terraform-test,
-        security-scan,
-      ]
-    if: |
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
-    outputs:
-      gate_passed: ${{ steps.gate.outputs.gate_passed }}
-      approval_required: ${{ steps.gate.outputs.approval_required }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Run environment gate
-        id: gate
-        uses: ./.github/actions/environment-gate
-        with:
-          environment: ${{ inputs.environment || 'prod' }}
-          require_approval: ${{ needs.setup-environment.outputs.require_approval }}
-          security_threshold: ${{ needs.setup-environment.outputs.security_threshold }}
-          deployment_type: 'infrastructure'
-
-  terraform-apply:
-    name: Terraform Apply
-    runs-on: ubuntu-latest
-    needs:
-      [
-        setup-environment,
-        terraform-validate,
-        terraform-plan,
-        terraform-test,
-        environment-gate,
-      ]
-    if: |
-      needs.environment-gate.outputs.gate_passed == 'true' &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' ||
-       (github.event_name == 'workflow_dispatch' && !inputs.dry_run))
-    environment:
-      name: ${{ inputs.environment || 'prod' }}-infrastructure
-      url: ${{ steps.apply.outputs.web_app_url }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ secrets.AWS_INFRASTRUCTURE_CI_ROLE_ARN }}
-          aws-region: ${{ secrets.AWS_REGION }}
-          role-session-name: GitHubActions-InfraCI-Apply-${{ github.run_id }}
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-          terraform_wrapper: false
-
-      - name: Terraform Init
-        id: init
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-          terraform init -input=false -backend-config="environments/${{ inputs.environment || 'prod' }}.backend.hcl"
-
-      - name: Download Plan Artifact (if available)
-        if: github.event_name == 'workflow_dispatch'
-        uses: actions/download-artifact@v8
-        with:
-          name: terraform-plan-${{ github.run_id }}
-          path: ${{ env.TF_WORKING_DIR }}
-        continue-on-error: true
-
-      - name: Terraform Apply
-        id: apply
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-
-          if [ -f tfplan ] && [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            echo "Applying existing plan..."
-            terraform apply tfplan
-          else
-            echo "Creating new plan and applying..."
-            terraform apply -input=false -auto-approve -var-file="environments/${{ inputs.environment || 'prod' }}.tfvars"
-          fi
-
-          # Capture outputs
-          WEB_APP_URL=$(terraform output -raw web_app_url 2>/dev/null || echo "")
-          API_GATEWAY_URL=$(terraform output -raw api_gateway_url 2>/dev/null || echo "")
-
-          echo "web_app_url=$WEB_APP_URL" >> $GITHUB_OUTPUT
-          echo "api_gateway_url=$API_GATEWAY_URL" >> $GITHUB_OUTPUT
-
-      - name: Generate Deployment Summary
-        id: summary
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-
-          echo "## 🚀 Infrastructure Deployment Complete" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Deployment Details:**" >> $GITHUB_STEP_SUMMARY
-          echo "- 🌍 Environment: ${{ inputs.environment || 'production' }}" >> $GITHUB_STEP_SUMMARY
-          echo "- 📅 Deployed at: $(date -u '+%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_STEP_SUMMARY
-          echo "- 🔗 Commit: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          # Test results summary
-          echo "### 🧪 Quality Assurance Results" >> $GITHUB_STEP_SUMMARY
-          echo "| Test Suite | Status |" >> $GITHUB_STEP_SUMMARY
-          echo "|------------|--------|" >> $GITHUB_STEP_SUMMARY
-
-          # Validation results
-          if [ "${{ needs.terraform-validate.outputs.tf_fmt_check }}" == "success" ]; then
-            echo "| Terraform Format | ✅ Passed |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Terraform Format | ❌ Failed |" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          if [ "${{ needs.terraform-validate.outputs.tf_validate_check }}" == "success" ]; then
-            echo "| Terraform Validate | ✅ Passed |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Terraform Validate | ❌ Failed |" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          # Test results
-          TEST_RESULTS="${{ needs.terraform-test.outputs.test_results || 'Not available' }}"
-          echo "| Infrastructure Tests | $TEST_RESULTS |" >> $GITHUB_STEP_SUMMARY
-
-          # Security scan results
-          if [ "${{ needs.security-scan.result }}" == "success" ]; then
-            echo "| Security Scan | ✅ Completed |" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "| Security Scan | ⚠️ Issues found |" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          if [ -n "${{ steps.apply.outputs.web_app_url }}" ]; then
-            echo "**Application URLs:**" >> $GITHUB_STEP_SUMMARY
-            echo "- 🌐 Web App: ${{ steps.apply.outputs.web_app_url }}" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          if [ -n "${{ steps.apply.outputs.api_gateway_url }}" ]; then
-            echo "- 🔌 API Gateway: ${{ steps.apply.outputs.api_gateway_url }}" >> $GITHUB_STEP_SUMMARY
-          fi
-
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Resource Summary:**" >> $GITHUB_STEP_SUMMARY
-
-          # Get resource counts from state
-          RESOURCE_COUNT=$(terraform state list | wc -l)
-          echo "- 📦 Total Resources: $RESOURCE_COUNT" >> $GITHUB_STEP_SUMMARY
-
-  terraform-test:
-    name: Terraform Testing
-    runs-on: ubuntu-latest
-    needs: terraform-validate
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-    outputs:
-      test_results: ${{ steps.test-summary.outputs.results }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
-        with:
-          terraform_version: ${{ env.TF_VERSION }}
-
-      - name: Install testing tools
-        env:
-          # Pinned so a new TFLint release cannot break CI unannounced (0.54 removed an
-          # attribute .tflint.hcl relied on). Bump together with the aws plugin in .tflint.hcl.
-          TFLINT_VERSION: v0.64.0
-        run: |
-          # Install terraform testing tools
-          curl -fsSL "https://github.com/terraform-linters/tflint/releases/download/${TFLINT_VERSION}/tflint_linux_amd64.zip" -o tflint.zip
-          unzip tflint.zip
-          sudo mv tflint /usr/local/bin/
-
-          # Install checkov for additional security scanning
-          pip install checkov
-
-      - name: Run TFLint with tag validation
-        id: tflint
-        env:
-          # tflint --init downloads plugins through the GitHub API; a token avoids rate limits.
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-
-          echo "Running TFLint with AWS cost-allocation tag validation..."
-          tflint --init --config=../../.tflint.hcl
-          tflint --config=../../.tflint.hcl --format=json > tflint-results.json || echo "tflint_failed=true" >> $GITHUB_OUTPUT
-
-          # Generate human-readable report
-          tflint --config=../../.tflint.hcl --format=compact > tflint-report.txt || true
-
-          # Count issues
-          if [ -f tflint-results.json ]; then
-            ISSUES=$(jq '.issues | length' tflint-results.json 2>/dev/null || echo "0")
-            echo "tflint_issues=$ISSUES" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Run Checkov Security Scan with tag validation
-        id: checkov
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-
-          echo "Running Checkov security scan with cost-allocation tag validation..."
-          checkov -d . --config-file ../../.checkov.yaml --output json --output-file checkov-results.json \
-            --soft-fail || echo "checkov_failed=true" >> $GITHUB_OUTPUT
-
-          # Generate summary report
-          checkov -d . --config-file ../../.checkov.yaml --compact --quiet > checkov-report.txt || true
-
-          # Count failed checks
-          if [ -f checkov-results.json ]; then
-            FAILED_CHECKS=$(jq '.results.failed_checks | length' checkov-results.json 2>/dev/null || echo "0")
-            PASSED_CHECKS=$(jq '.results.passed_checks | length' checkov-results.json 2>/dev/null || echo "0")
-            echo "checkov_failed_checks=$FAILED_CHECKS" >> $GITHUB_OUTPUT
-            echo "checkov_passed_checks=$PASSED_CHECKS" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Run Terraform Configuration Tests
-        id: config-tests
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-
-          echo "Running Terraform configuration tests..."
-
-          # Test 1: Check for required providers
-          echo "Checking required providers..."
-          if ! grep -q "required_providers" *.tf; then
-            echo "❌ No required_providers block found"
-            echo "config_tests_failed=true" >> $GITHUB_OUTPUT
-          fi
-
-          # Test 2: Check for version constraints
-          echo "Checking version constraints..."
-          if ! grep -q "required_version" *.tf; then
-            echo "⚠️ No Terraform version constraint found"
-          fi
-
-          # Test 3: Check for backend configuration
-          echo "Checking backend configuration..."
-          if ! grep -q "backend" *.tf; then
-            echo "⚠️ No backend configuration found"
-          fi
-
-          # Test 4: Check for resource naming conventions
-          echo "Checking resource naming conventions..."
-          INVALID_NAMES=$(grep -E "resource \"[^\"]*\" \"[^a-z0-9_-]*\"" *.tf | wc -l || echo "0")
-          if [ "$INVALID_NAMES" -gt 0 ]; then
-            echo "⚠️ Found $INVALID_NAMES resources with non-standard names"
-          fi
-
-          # Test 5: Check for hardcoded values
-          echo "Checking for hardcoded sensitive values..."
-          HARDCODED_SECRETS=$(grep -iE "(password|secret|key).*=.*\"[^$]" *.tf | grep -v "var\." | wc -l || echo "0")
-          if [ "$HARDCODED_SECRETS" -gt 0 ]; then
-            echo "❌ Found $HARDCODED_SECRETS potential hardcoded secrets"
-            echo "config_tests_failed=true" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: terraform-test-results-${{ github.run_id }}
-          path: |
-            ${{ env.TF_WORKING_DIR }}/tflint-results.json
-            ${{ env.TF_WORKING_DIR }}/tflint-report.txt
-            ${{ env.TF_WORKING_DIR }}/checkov-results.json
-            ${{ env.TF_WORKING_DIR }}/checkov-report.txt
-          retention-days: 30
-
-      - name: Generate test summary
-        id: test-summary
-        run: |
-          cd ${{ env.TF_WORKING_DIR }}
-
-          TFLINT_STATUS="✅ Passed"
-          CHECKOV_STATUS="✅ Passed"
-          CONFIG_STATUS="✅ Passed"
-
-          TFLINT_ISSUES="${{ steps.tflint.outputs.tflint_issues || '0' }}"
-          CHECKOV_FAILED="${{ steps.checkov.outputs.checkov_failed_checks || '0' }}"
-          CHECKOV_PASSED="${{ steps.checkov.outputs.checkov_passed_checks || '0' }}"
-
-          if [ "${{ steps.tflint.outputs.tflint_failed }}" == "true" ] || [ "$TFLINT_ISSUES" -gt 0 ]; then
-            TFLINT_STATUS="❌ Failed ($TFLINT_ISSUES issues)"
-          fi
-
-          if [ "${{ steps.checkov.outputs.checkov_failed }}" == "true" ] || [ "$CHECKOV_FAILED" -gt 0 ]; then
-            CHECKOV_STATUS="⚠️ Issues found ($CHECKOV_FAILED failed, $CHECKOV_PASSED passed)"
-          fi
-
-          if [ "${{ steps.config-tests.outputs.config_tests_failed }}" == "true" ]; then
-            CONFIG_STATUS="❌ Failed"
-          fi
-
-          RESULTS="TFLint: $TFLINT_STATUS | Checkov: $CHECKOV_STATUS | Config: $CONFIG_STATUS"
-          echo "results=$RESULTS" >> $GITHUB_OUTPUT
-
-          echo "## 🧪 Terraform Test Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "| Test Suite | Status | Details |" >> $GITHUB_STEP_SUMMARY
-          echo "|------------|--------|---------|" >> $GITHUB_STEP_SUMMARY
-          echo "| TFLint | $TFLINT_STATUS | Code quality and best practices |" >> $GITHUB_STEP_SUMMARY
-          echo "| Checkov | $CHECKOV_STATUS | Security and compliance |" >> $GITHUB_STEP_SUMMARY
-          echo "| Configuration | $CONFIG_STATUS | Terraform configuration validation |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-  security-scan:
-    name: Infrastructure Security Scan
-    runs-on: ubuntu-latest
-    needs: terraform-validate
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
-    # Uploading SARIF to code scanning needs security-events: write, and
-    # actions: read in private repositories. The workflow-level token grants
-    # neither, so the upload failed on every push to main.
+    needs: check
+    if: github.event_name == 'workflow_dispatch'
+    # The deploy role trusts only this environment, so give it required reviewers and a
+    # main-only branch rule. The plan role also lives there.
+    environment: ${{ inputs.environment }}-infrastructure
     permissions:
       contents: read
-      actions: read
-      security-events: write
-
+      id-token: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
 
-      - name: Run Trivy Security Scan
-        uses: aquasecurity/trivy-action@v0.36.0
-        with:
-          scan-type: 'config'
-          scan-ref: 'infra/terraform'
-          format: 'sarif'
-          output: 'trivy-results.sarif'
-          severity: 'CRITICAL,HIGH,MEDIUM'
-
-      - name: Run Trivy with JSON output for summary
-        id: trivy-json
+      - name: Resolve stage and role
+        id: target
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          STACK: ${{ inputs.stack }}
+          ACTION: ${{ inputs.action }}
+          REF: ${{ github.ref }}
+          PLAN_ROLE_ARN: ${{ secrets.AWS_INFRASTRUCTURE_PLAN_ROLE_ARN }}
+          DEPLOY_ROLE_ARN: ${{ secrets.AWS_INFRASTRUCTURE_CI_ROLE_ARN }}
         run: |
-          docker run --rm -v "$PWD:/workspace" aquasec/trivy config /workspace/infra/terraform \
-            --format json --output /workspace/trivy-results.json \
-            --severity CRITICAL,HIGH,MEDIUM || echo "trivy_failed=true" >> $GITHUB_OUTPUT
-
-          if [ -f trivy-results.json ]; then
-            # Count vulnerabilities by severity
-            CRITICAL=$(jq '[.Results[]?.Misconfigurations[]? | select(.Severity == "CRITICAL")] | length' trivy-results.json 2>/dev/null || echo "0")
-            HIGH=$(jq '[.Results[]?.Misconfigurations[]? | select(.Severity == "HIGH")] | length' trivy-results.json 2>/dev/null || echo "0")
-            MEDIUM=$(jq '[.Results[]?.Misconfigurations[]? | select(.Severity == "MEDIUM")] | length' trivy-results.json 2>/dev/null || echo "0")
-
-            echo "trivy_critical=$CRITICAL" >> $GITHUB_OUTPUT
-            echo "trivy_high=$HIGH" >> $GITHUB_OUTPUT
-            echo "trivy_medium=$MEDIUM" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Run Checkov security scan
-        id: checkov
-        run: |
-          pip install checkov
-
-          echo "Running Checkov security scan on Terraform..."
-          checkov -d infra/terraform --framework terraform \
-            --output json --output-file checkov-results.json \
-            --soft-fail || echo "checkov_failed=true" >> $GITHUB_OUTPUT
-
-          if [ -f checkov-results.json ]; then
-            FAILED_CHECKS=$(jq '.results.failed_checks | length' checkov-results.json 2>/dev/null || echo "0")
-            PASSED_CHECKS=$(jq '.results.passed_checks | length' checkov-results.json 2>/dev/null || echo "0")
-
-            echo "checkov_failed_checks=$FAILED_CHECKS" >> $GITHUB_OUTPUT
-            echo "checkov_passed_checks=$PASSED_CHECKS" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Run TFSec security scan
-        id: tfsec
-        run: |
-          # Install tfsec
-          curl -s https://raw.githubusercontent.com/aquasecurity/tfsec/master/scripts/install_linux.sh | bash
-
-          echo "Running tfsec security scan..."
-          tfsec infra/terraform --format json --out tfsec-results.json \
-            --soft-fail || echo "tfsec_failed=true" >> $GITHUB_OUTPUT
-
-          if [ -f tfsec-results.json ]; then
-            TFSEC_ISSUES=$(jq '.results | length' tfsec-results.json 2>/dev/null || echo "0")
-            echo "tfsec_issues=$TFSEC_ISSUES" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Upload Trivy scan results
-        uses: github/codeql-action/upload-sarif@v4
-        if: always()
-        with:
-          sarif_file: 'trivy-results.sarif'
-          category: 'terraform-security'
-
-      - name: Upload security scan artifacts
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: infrastructure-security-results-${{ github.run_id }}
-          path: |
-            trivy-results.json
-            checkov-results.json
-            tfsec-results.json
-          retention-days: 30
-
-      - name: Generate Security Summary
-        run: |
-          CRITICAL="${{ steps.trivy-json.outputs.trivy_critical || '0' }}"
-          HIGH="${{ steps.trivy-json.outputs.trivy_high || '0' }}"
-          MEDIUM="${{ steps.trivy-json.outputs.trivy_medium || '0' }}"
-          CHECKOV_FAILED="${{ steps.checkov.outputs.checkov_failed_checks || '0' }}"
-          TFSEC_ISSUES="${{ steps.tfsec.outputs.tfsec_issues || '0' }}"
-
-          echo "## 🔒 Infrastructure Security Scan Results" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Trivy Infrastructure Scan" >> $GITHUB_STEP_SUMMARY
-          echo "| Severity | Count |" >> $GITHUB_STEP_SUMMARY
-          echo "|----------|-------|" >> $GITHUB_STEP_SUMMARY
-          echo "| Critical | $CRITICAL |" >> $GITHUB_STEP_SUMMARY
-          echo "| High | $HIGH |" >> $GITHUB_STEP_SUMMARY
-          echo "| Medium | $MEDIUM |" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Additional Security Tools" >> $GITHUB_STEP_SUMMARY
-          echo "- **Checkov Failed Checks:** $CHECKOV_FAILED" >> $GITHUB_STEP_SUMMARY
-          echo "- **TFSec Issues:** $TFSEC_ISSUES" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          if [ "$CRITICAL" -gt 0 ]; then
-            echo "🚨 **Critical security issues found!** Immediate action required." >> $GITHUB_STEP_SUMMARY
-          elif [ "$HIGH" -gt 0 ]; then
-            echo "⚠️ **High severity issues found!** Review the Security tab for details." >> $GITHUB_STEP_SUMMARY
-          elif [ "$MEDIUM" -gt 0 ] || [ "$CHECKOV_FAILED" -gt 0 ] || [ "$TFSEC_ISSUES" -gt 0 ]; then
-            echo "⚠️ **Medium severity or policy issues found.** Consider reviewing the Security tab." >> $GITHUB_STEP_SUMMARY
-          else
-            echo "✅ **No critical, high, or medium severity issues found.**" >> $GITHUB_STEP_SUMMARY
-          fi
-
-  security-monitoring:
-    name: Security Monitoring
-    runs-on: ubuntu-latest
-    needs: [terraform-apply]
-    if: always() && needs.terraform-apply.result == 'success'
-    env:
-      HAS_WEBHOOK: ${{ secrets.DEPLOYMENT_WEBHOOK_URL != '' }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v6
-        with:
-          role-to-assume: ${{ secrets.AWS_INFRASTRUCTURE_CI_ROLE_ARN }}
-          aws-region: ${{ secrets.AWS_REGION }}
-          role-session-name: GitHubActions-InfraCI-Security-${{ github.run_id }}
-
-      - name: Monitor security events
-        if: env.HAS_WEBHOOK == 'true'
-        uses: ./.github/actions/security-monitor
-        with:
-          webhook_url: ${{ secrets.DEPLOYMENT_WEBHOOK_URL }}
-          aws_region: ${{ secrets.AWS_REGION }}
-          monitoring_duration: '10'
-          service_name: 'infrastructure'
-
-  notify-deployment:
-    name: Notify Deployment
-    runs-on: ubuntu-latest
-    needs: [terraform-apply, terraform-test, security-scan, security-monitoring]
-    if: always() && needs.terraform-apply.result != 'skipped'
-    env:
-      HAS_WEBHOOK: ${{ secrets.DEPLOYMENT_WEBHOOK_URL != '' }}
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Notify deployment start
-        if: env.HAS_WEBHOOK == 'true' && github.event_name != 'pull_request'
-        uses: ./.github/actions/notify-deployment
-        with:
-          webhook_url: ${{ secrets.DEPLOYMENT_WEBHOOK_URL }}
-          notification_type: 'start'
-          service_name: 'infrastructure'
-          environment: ${{ inputs.environment || 'production' }}
-          version: ${{ github.sha }}
-          commit_sha: ${{ github.sha }}
-          workflow_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-
-      - name: Notify manual approval required
-        if: env.HAS_WEBHOOK == 'true' && github.event_name == 'workflow_dispatch' && !inputs.dry_run
-        uses: ./.github/actions/notify-deployment
-        with:
-          webhook_url: ${{ secrets.DEPLOYMENT_WEBHOOK_URL }}
-          notification_type: 'approval_required'
-          service_name: 'infrastructure'
-          environment: ${{ inputs.environment || 'production' }}
-          version: ${{ github.sha }}
-          commit_sha: ${{ github.sha }}
-          approval_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          workflow_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          additional_context: |
-            {
-              "deployment_type": "infrastructure",
-              "requires_approval": true,
-              "dry_run": ${{ inputs.dry_run || false }}
-            }
-
-      - name: Notify deployment success
-        if: env.HAS_WEBHOOK == 'true' && needs.terraform-apply.result == 'success'
-        uses: ./.github/actions/notify-deployment
-        with:
-          webhook_url: ${{ secrets.DEPLOYMENT_WEBHOOK_URL }}
-          notification_type: 'success'
-          service_name: 'infrastructure'
-          environment: ${{ inputs.environment || 'production' }}
-          version: ${{ github.sha }}
-          commit_sha: ${{ github.sha }}
-          deployment_url: ${{ needs.terraform-apply.outputs.web_app_url }}
-          workflow_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          additional_context: |
-            {
-              "deployment_type": "infrastructure",
-              "test_results": "${{ needs.terraform-test.outputs.test_results }}",
-              "security_scan": "${{ needs.security-scan.result }}",
-              "security_monitoring": "${{ needs.security-monitoring.outputs.security_status || 'not_run' }}"
-            }
-
-      - name: Notify deployment failure
-        if: env.HAS_WEBHOOK == 'true' && needs.terraform-apply.result == 'failure'
-        uses: ./.github/actions/notify-deployment
-        with:
-          webhook_url: ${{ secrets.DEPLOYMENT_WEBHOOK_URL }}
-          notification_type: 'failure'
-          service_name: 'infrastructure'
-          environment: ${{ inputs.environment || 'production' }}
-          version: ${{ github.sha }}
-          commit_sha: ${{ github.sha }}
-          workflow_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          error_details: |
-            Infrastructure deployment failed. Check the following:
-            - Terraform validation: ${{ needs.terraform-validate.result }}
-            - Terraform tests: ${{ needs.terraform-test.result }}
-            - Security scan: ${{ needs.security-scan.result }}
-            - Terraform apply: ${{ needs.terraform-apply.result }}
-          additional_context: |
-            {
-              "deployment_type": "infrastructure",
-              "failure_stage": "terraform_apply",
-              "rollback_required": true
-            }
-
-      - name: Notify security alerts
-        if: env.HAS_WEBHOOK == 'true' && needs.security-monitoring.outputs.security_status == 'alert'
-        uses: ./.github/actions/notify-deployment
-        with:
-          webhook_url: ${{ secrets.DEPLOYMENT_WEBHOOK_URL }}
-          notification_type: 'security_alert'
-          service_name: 'infrastructure'
-          environment: ${{ inputs.environment || 'production' }}
-          version: ${{ github.sha }}
-          commit_sha: ${{ github.sha }}
-          workflow_url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          security_event: |
-            High-priority security events detected during infrastructure deployment.
-            Security monitoring status: ${{ needs.security-monitoring.outputs.security_status }}
-            Events detected: ${{ needs.security-monitoring.outputs.security_events_detected }}
-          additional_context: |
-            {
-              "deployment_type": "infrastructure",
-              "security_level": "high",
-              "immediate_action_required": true
-            }
-
-      - name: Log notification summary
-        run: |
-          echo "## 📢 Notification Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Deployment Status:** ${{ needs.terraform-apply.result }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Security Status:** ${{ needs.security-monitoring.outputs.security_status || 'not_monitored' }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Notifications Sent:** ${{ env.HAS_WEBHOOK == 'true' && 'Yes' || 'No (webhook not configured)' }}" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-
-          if [ "${{ needs.terraform-apply.result }}" = "success" ]; then
-            echo "✅ **Infrastructure deployment completed successfully**" >> $GITHUB_STEP_SUMMARY
-            if [ -n "${{ needs.terraform-apply.outputs.web_app_url }}" ]; then
-              echo "🌐 **Application URL:** ${{ needs.terraform-apply.outputs.web_app_url }}" >> $GITHUB_STEP_SUMMARY
+          case "$STACK" in
+            account) STAGE=$([ "$ENVIRONMENT" = prod ] && echo prod || echo nonprod) ;;
+            marketing-preview)
+              if [ "$ENVIRONMENT" != dev ]; then
+                echo "::error::marketing-preview exists only in dev."; exit 1
+              fi
+              STAGE=dev ;;
+            *) STAGE="$ENVIRONMENT" ;;
+          esac
+          if [ "$ACTION" = deploy ]; then
+            if [ "$REF" != refs/heads/main ]; then
+              echo "::error::Deploy only from main."; exit 1
             fi
+            ROLE="$DEPLOY_ROLE_ARN"; NAME=AWS_INFRASTRUCTURE_CI_ROLE_ARN
           else
-            echo "❌ **Infrastructure deployment failed**" >> $GITHUB_STEP_SUMMARY
-            echo "📋 **Action Required:** Review workflow logs and address issues" >> $GITHUB_STEP_SUMMARY
+            ROLE="$PLAN_ROLE_ARN"; NAME=AWS_INFRASTRUCTURE_PLAN_ROLE_ARN
+          fi
+          if [ -z "$ROLE" ]; then
+            echo "::error::$NAME is not set on the $ENVIRONMENT-infrastructure environment. Deploy the platform stack by hand first (infra/alchemy/README.md)."
+            exit 1
+          fi
+          echo "stage=$STAGE" >> "$GITHUB_OUTPUT"
+          echo "role=$ROLE" >> "$GITHUB_OUTPUT"
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ steps.target.outputs.role }}
+          aws-region: us-east-1
+          role-session-name: GitHubActions-Infra-${{ inputs.action }}-${{ github.run_id }}
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: infra/alchemy/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: infra/alchemy/pnpm-lock.yaml
+
+      - name: Install
+        run: pnpm install --ignore-workspace --frozen-lockfile
+
+      - name: Alchemy ${{ inputs.action }}
+        env:
+          CI: 'true'
+          STAGE: ${{ steps.target.outputs.stage }}
+          STACK: ${{ inputs.stack }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          if [ "$ACTION" = deploy ]; then
+            pnpm exec alchemy deploy --config "stacks/$STACK.ts" --stage "$STAGE" --yes --no-input
+          else
+            pnpm exec alchemy plan --config "stacks/$STACK.ts" --stage "$STAGE" --no-input
           fi

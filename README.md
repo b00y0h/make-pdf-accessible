@@ -37,7 +37,7 @@ A comprehensive monorepo for PDF accessibility tools and services, providing mic
 ```
 .
 ├── infra/
-│   └── terraform/           # Infrastructure as Code (Terraform)
+│   └── alchemy/             # Infrastructure as Code (Alchemy, TypeScript)
 ├── services/
 │   ├── api/                 # Main API gateway service
 │   ├── worker/              # Background job processing
@@ -111,7 +111,7 @@ A comprehensive monorepo for PDF accessibility tools and services, providing mic
 
 ### Infrastructure
 
-- **Terraform** (`infra/terraform/`): Cloud infrastructure provisioning and management
+- **Alchemy** (`infra/alchemy/`): Cloud infrastructure provisioning and management in TypeScript (ADR-0012)
 - **Docker Compose**: Local development environment orchestration
 - **GitHub Actions** (`.github/workflows/`): CI/CD pipelines
 
@@ -249,23 +249,17 @@ make dev
 
 ### Staging/Production
 
-Dev and staging share the dev AWS account and prod has its own; every environment has its own Terraform state (see `infra/terraform/README.md`):
+Dev and staging share the dev AWS account and prod has its own; every environment has its own Alchemy state table (see `infra/alchemy/README.md`). Pull requests plan every stack offline, with no AWS account; deploys are manual:
 
 ```bash
-# Once per account: a state bucket and lock table for each environment it hosts
-cd infra/terraform/bootstrap && terraform init && terraform workspace new dev
-AWS_PROFILE=pdf-dev terraform apply -var 'environments=["dev","staging"]'
+cd infra/alchemy && pnpm install --ignore-workspace
+pnpm plan:offline                      # plan every stack against a local emulator
 
 # Once per account: the shared GitHub OIDC provider and network
-cd ../account
-AWS_PROFILE=pdf-dev terraform init -backend-config=environments/nonprod.backend.hcl
-AWS_PROFILE=pdf-dev terraform apply -var-file=environments/nonprod.tfvars
+pnpm alchemy deploy --config stacks/account.ts --stage nonprod --profile pdf-dev
 
-# Platform
-cd infra/terraform
-terraform init -backend-config=environments/dev.backend.hcl
-terraform plan -var-file=environments/dev.tfvars
-terraform apply -var-file=environments/dev.tfvars
+# Platform, per environment
+pnpm alchemy deploy --config stacks/platform.ts --stage dev --profile pdf-dev
 
 # Marketing site: .github/workflows/marketing-site.yml deploys apps/marketing on merge to main
 ```
@@ -298,7 +292,7 @@ Start at [`docs/README.md`](docs/README.md). Highlights:
 - **Execution specs**: `docs/*-SPECS.md`, starting with [`docs/AWS-DEPLOYMENT-SPECS.md`](docs/AWS-DEPLOYMENT-SPECS.md)
 - **Research**: [`docs/research/`](docs/research/) (market, regulation, the ITHAKA pipeline benchmark)
 - **API reference**: auto-generated with FastAPI/Swagger at `/docs` on the API
-- **Infrastructure**: [`infra/terraform/README.md`](infra/terraform/README.md)
+- **Infrastructure**: [`infra/alchemy/README.md`](infra/alchemy/README.md)
 - **Marketing site**: [`apps/marketing/README.md`](apps/marketing/README.md)
 
 ## 🤝 Contributing

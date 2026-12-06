@@ -1,14 +1,14 @@
 name: Marketing Site
 
 # Builds the static marketing site (apps/marketing), checks copy and accessibility, and on main
-# deploys the export to the S3 bucket served by CloudFront (infra/terraform/marketing.tf).
+# deploys the export to the S3 bucket served by CloudFront (infra/alchemy/stacks/platform.ts).
 # Deploy targets come from repository variables MARKETING_S3_BUCKET and
-# MARKETING_CLOUDFRONT_DISTRIBUTION_ID (from `terraform output`), with tag-based discovery as a fallback.
+# MARKETING_CLOUDFRONT_DISTRIBUTION_ID (from the Alchemy stack outputs), with tag-based discovery as a fallback.
 # Until AWS_WEB_DEPLOY_ROLE_ARN is set for the target environment, pushes to main skip the deploy
 # with a notice; a manual run fails instead. (GitHub rejects secret names that start with GITHUB_,
 # so the role secret cannot use that prefix.)
 # Production deploys only from main. A manual run may deploy any branch to dev or staging, for
-# example the preview hosted by infra/terraform/marketing-preview.
+# example the preview hosted by infra/alchemy/stacks/marketing-preview.ts.
 
 on:
   push:

@@ -92,7 +92,7 @@ jobs:
 # AWS Configuration and IAM Role ARNs (for security monitoring)
 # AWS_REGION, AWS_ACCOUNT_ID and the role ARN secrets are not all repository secrets:
 # some go on GitHub environments (for example AWS_WEB_DEPLOY_ROLE_ARN on each <env>-web).
-# See infra/terraform/GITHUB_OIDC_SETUP.md, section 3, for where each one goes.
+# See infra/alchemy/GITHUB_OIDC_SETUP.md (Secrets), for where each one goes.
 
 ---
 

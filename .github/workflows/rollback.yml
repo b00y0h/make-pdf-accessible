@@ -334,24 +334,28 @@ jobs:
           role-to-assume: ${{ secrets.AWS_INFRASTRUCTURE_CI_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4
+      - uses: pnpm/action-setup@v6
         with:
-          terraform_version: 1.5.0
+          package_json_file: infra/alchemy/package.json
 
-      - name: Get previous Terraform state
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      # Alchemy (infra/alchemy, ADR-0012) keeps no state history to roll back to. Show what the
+      # current main would change, then roll back by reverting the commit and deploying it with
+      # the Infrastructure CI workflow.
+      - name: Plan the current infrastructure
+        working-directory: infra/alchemy
+        env:
+          CI: 'true'
+          ALCHEMY_TELEMETRY_DISABLED: '1'
+          ENVIRONMENT: ${{ github.event.inputs.environment }}
         run: |
-          cd infra/terraform
-
-          # Initialize Terraform
-          terraform init
-
-          # Get current state version
-          CURRENT_VERSION=$(terraform state list | wc -l)
-          echo "Current state has $CURRENT_VERSION resources"
-
+          pnpm install --ignore-workspace --frozen-lockfile
+          pnpm exec alchemy plan --config stacks/platform.ts --stage "$ENVIRONMENT" --no-input
           echo "::warning::Infrastructure rollback requires manual intervention"
-          echo "::warning::Please review Terraform state and plan carefully before proceeding"
+          echo "::warning::Revert the infra/alchemy change on main, then deploy it from the Infrastructure CI workflow"
 
   notify-rollback-completion:
     needs:

@@ -261,11 +261,13 @@ const checkDependencies = () => {
 // ====================
 
 const checkInfrastructure = () => {
-  if (hasChangesInPath('infra/terraform/')) {
+  if (hasChangesInPath('infra/alchemy/')) {
     warn(
       '🏗️ Infrastructure changes detected. Ensure proper review and testing.'
     );
-    message('🧪 Consider running `terraform plan` to preview changes.');
+    message(
+      '🧪 Infrastructure CI plans every stack offline; run `pnpm plan:offline` in infra/alchemy to preview locally.'
+    );
   }
 
   if (

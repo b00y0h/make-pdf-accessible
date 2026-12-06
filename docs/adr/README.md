@@ -17,6 +17,7 @@ Amendments: while nothing is deployed to production, an Accepted ADR may be amen
 | [0009](0009-marketing-site-static-export-on-s3-cloudfront.md) | Marketing site as a static Next.js export on S3 and CloudFront                        | Accepted           |
 | [0010](0010-multi-account-environments.md)                    | Dev and prod accounts; staging in the dev account                                     | Accepted           |
 | [0011](0011-bedrock-model-strategy.md)                        | Claude models on Bedrock, configured by role, eval-gated                              | Accepted           |
+| [0012](0012-alchemy-infrastructure-as-code.md)                | Infrastructure as code in TypeScript with Alchemy, replacing Terraform                | Accepted           |
 
 Template: the `spec-author` skill's ADR reference. Related PRDs live in `docs/*-PRD.md`; execution specs in `docs/*-SPECS.md`.
 

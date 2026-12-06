@@ -1,0 +1,31 @@
+{
+  "name": "mpa-infra",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Infrastructure as code for Make PDF Accessible, written with Alchemy (ADR-0012)",
+  "type": "module",
+  "engines": {
+    "node": ">=24.11.1"
+  },
+  "packageManager": "pnpm@8.15.0",
+  "scripts": {
+    "alchemy": "alchemy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "plan:offline": "bash scripts/plan-offline.sh",
+    "plan:account": "alchemy plan --config stacks/account.ts",
+    "plan:platform": "alchemy plan --config stacks/platform.ts",
+    "plan:marketing-preview": "alchemy plan --config stacks/marketing-preview.ts"
+  },
+  "dependencies": {
+    "@alchemy.run/aws": "2.0.0-beta.88",
+    "@effect/platform-node": "4.2.0",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.0",
+    "typescript": "5.9.3",
+    "vitest": "^5.0.2"
+  }
+}
