@@ -1,4 +1,5 @@
-"""Public routes for the marketing site: free site reports and pilot/contact leads.
+"""Public routes for the marketing site: free site reports, pilot/contact leads
+and the free PDF check.
 
 These routes need no API key or session. Each one:
 
@@ -16,9 +17,15 @@ durable limiter is needed before these routes are enabled in production.
 The client IP is the first ``X-Forwarded-For`` entry, falling back to the peer
 address. A client can set that header itself unless the edge overwrites it, so
 which hop to trust has to be settled before ``PUBLIC_LEADS_ENABLED`` goes on.
+
+The PDF check routes (``/pdf-check*``) follow steps 1, 2 and 4 but take no
+CAPTCHA (the check form sends no token) and return 200 with the check's data.
+Only the presign route is rate limited: the other two need a presigned upload
+first. See ``app.services.pdf_check``.
 """
 
 import json
+import logging
 import re
 import time
 import uuid
@@ -32,11 +39,13 @@ from pydantic import (
     ConfigDict,
     EmailStr,
     Field,
+    StrictInt,
     ValidationError,
     field_validator,
 )
 
 from ..config import settings
+from ..services import pdf_check
 from ..services.public_intake import (
     IntakeRecord,
     LeadSink,
@@ -44,6 +53,8 @@ from ..services.public_intake import (
     get_lead_sink,
     verify_captcha,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/public", tags=["public"])
 
@@ -157,6 +168,74 @@ class LeadRequest(_PublicRequest):
         return _http_host(v) if v else None
 
 
+class PdfCheckPresignRequest(BaseModel):
+    """Not a ``_PublicRequest``: the check form sends no email, consent or CAPTCHA."""
+
+    model_config = ConfigDict(str_strip_whitespace=True, extra="ignore")
+
+    filename: str = Field(..., min_length=1, max_length=255)
+    byte_size: StrictInt = Field(..., gt=0)
+
+    @field_validator("filename")
+    @classmethod
+    def _check_filename(cls, v: str) -> str:
+        if not v.lower().endswith(".pdf"):
+            raise ValueError("not a .pdf file name")
+        return v
+
+    @field_validator("byte_size")
+    @classmethod
+    def _check_byte_size(cls, v: int) -> int:
+        if v > settings.public_pdf_check_max_bytes:
+            raise ValueError("file too large")
+        return v
+
+
+class PdfCheckRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    check_id: str = Field(..., max_length=64)
+
+    @field_validator("check_id", mode="before")
+    @classmethod
+    def _check_check_id(cls, v: Any) -> str:
+        canonical = pdf_check.canonical_check_id(v)
+        if canonical is None:
+            raise ValueError("not a check id")
+        return canonical
+
+
+class PdfCheckPresigned(BaseModel):
+    upload_url: str
+    check_id: str
+
+
+class PdfCheckCost(BaseModel):
+    convert_html: Optional[float] = None
+    remediate_pdf: float
+    verified: float
+
+
+class PdfCheckSummary(BaseModel):
+    page_count: int
+    has_text_layer: bool
+    is_tagged: bool
+    title: Optional[str] = None
+    language: Optional[str] = None
+    is_form: bool
+    claims_pdfua: bool
+    estimated_cost: PdfCheckCost
+
+
+class PdfCheckResult(BaseModel):
+    """``summary`` is present when completed, ``error`` when failed."""
+
+    id: str
+    status: Literal["queued", "processing", "completed", "failed"]
+    summary: Optional[PdfCheckSummary] = None
+    error: Optional[str] = None
+
+
 class SiteReportAccepted(BaseModel):
     report_id: str
 
@@ -187,6 +266,8 @@ _FIELD_MESSAGES = {
     "source": "Tell us whether this is a pilot or a contact request.",
     "captcha_token": "The verification check could not be read. Reload the page "
     "and try again.",
+    "filename": "Choose a PDF file. Its name should end in .pdf.",
+    "check_id": "We could not find that check. Upload your PDF again.",
 }
 
 _CONSENT_MESSAGES = {
@@ -205,6 +286,11 @@ def _validation_message(kind: str, error: ValidationError) -> str:
         return _CONSENT_MESSAGES[kind]
     if kind == "site_report" and name == "source":
         return _GENERIC_INVALID
+    if name == "byte_size":
+        return (
+            f"Choose a PDF of {pdf_check.max_megabytes()} MB or smaller. "
+            "Sign in to check larger documents."
+        )
     return _FIELD_MESSAGES.get(name, _GENERIC_INVALID)
 
 
@@ -345,3 +431,104 @@ async def create_lead(
         sink,
     )
     return LeadAccepted(lead_id=lead_id)
+
+
+_PDF_CHECK_UNAVAILABLE = (
+    "The free PDF check is not available yet. Please check back soon."
+)
+_PDF_CHECK_NOT_FOUND = (
+    "We could not find an uploaded file for this check. Upload your PDF again."
+)
+_PDF_CHECK_S3_DOWN = (
+    "The PDF check is not working right now. Please try again in a few minutes."
+)
+
+
+def _require_pdf_check_enabled() -> None:
+    if not settings.public_pdf_check_enabled:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _PDF_CHECK_UNAVAILABLE)
+
+
+def _pdf_check_response(result: dict) -> PdfCheckResult:
+    # Built from the stored dict so only the keys it holds are sent; the route
+    # sets response_model_exclude_unset so a failed check carries no summary.
+    return PdfCheckResult.model_validate(result)
+
+
+@router.post(
+    "/pdf-check/presign",
+    response_model=PdfCheckPresigned,
+    summary="Get an upload URL for a free PDF check",
+    openapi_extra=_request_schema(PdfCheckPresignRequest),
+)
+async def presign_pdf_check(request: Request) -> PdfCheckPresigned:
+    _require_pdf_check_enabled()
+    body: PdfCheckPresignRequest = await _parse(
+        request, PdfCheckPresignRequest, "pdf_check"
+    )
+    if not limiter.allow(
+        "pdf_check_presign",
+        client_ip(request),
+        settings.public_pdf_check_per_ip_per_day,
+        DAY_SECONDS,
+    ):
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            "You have used today's free checks from your network. "
+            "Sign in for more, or come back tomorrow.",
+        )
+
+    check_id = pdf_check.new_check_id()
+    try:
+        upload_url = pdf_check.presign_upload(
+            pdf_check.get_s3_client(), check_id, body.byte_size
+        )
+    except Exception as exc:  # noqa: BLE001 - e.g. no credentials in the runtime
+        logger.error("Presigning a public check failed: %s", type(exc).__name__)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, _PDF_CHECK_S3_DOWN
+        ) from None
+    return PdfCheckPresigned(upload_url=upload_url, check_id=check_id)
+
+
+@router.post(
+    "/pdf-check",
+    response_model=PdfCheckResult,
+    response_model_exclude_unset=True,
+    summary="Run the free check on an uploaded PDF",
+    openapi_extra=_request_schema(PdfCheckRequest),
+)
+async def run_pdf_check(request: Request) -> PdfCheckResult:
+    _require_pdf_check_enabled()
+    body: PdfCheckRequest = await _parse(request, PdfCheckRequest, "pdf_check")
+    try:
+        result = pdf_check.run_check(pdf_check.get_s3_client(), body.check_id)
+    except pdf_check.CheckNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _PDF_CHECK_NOT_FOUND) from None
+    except pdf_check.CheckUnavailable:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, _PDF_CHECK_S3_DOWN
+        ) from None
+    return _pdf_check_response(result)
+
+
+@router.get(
+    "/pdf-check/{check_id}",
+    response_model=PdfCheckResult,
+    response_model_exclude_unset=True,
+    summary="Get the result of a free PDF check",
+)
+async def get_pdf_check(check_id: str) -> PdfCheckResult:
+    _require_pdf_check_enabled()
+    canonical = pdf_check.canonical_check_id(check_id)
+    if canonical is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _PDF_CHECK_NOT_FOUND)
+    try:
+        result = pdf_check.get_status(pdf_check.get_s3_client(), canonical)
+    except pdf_check.CheckNotFound:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, _PDF_CHECK_NOT_FOUND) from None
+    except pdf_check.CheckUnavailable:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, _PDF_CHECK_S3_DOWN
+        ) from None
+    return _pdf_check_response(result)

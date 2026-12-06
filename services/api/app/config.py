@@ -76,6 +76,16 @@ class Settings(BaseSettings):
         1, env="PUBLIC_SITE_REPORT_PER_DOMAIN_PER_DAY"
     )
     public_leads_per_ip_per_hour: int = Field(5, env="PUBLIC_LEADS_PER_IP_PER_HOUR")
+    # Free PDF check (/v1/public/pdf-check*): uploads land in PDF_TEMP_BUCKET under
+    # the prefix below, next to their result JSON, and expire with that bucket.
+    public_pdf_check_enabled: bool = Field(False, env="PUBLIC_PDF_CHECK_ENABLED")
+    public_pdf_check_per_ip_per_day: int = Field(
+        5, env="PUBLIC_PDF_CHECK_PER_IP_PER_DAY"
+    )
+    public_pdf_check_max_bytes: int = Field(26214400, env="PUBLIC_PDF_CHECK_MAX_BYTES")
+    public_pdf_check_prefix: str = Field(
+        "public-checks/", env="PUBLIC_PDF_CHECK_PREFIX"
+    )
     # Lead forwarding and CAPTCHA vendors are not chosen yet; only "none" exists.
     crm_provider: str = Field("none", env="CRM_PROVIDER")
     captcha_provider: str = Field("none", env="CAPTCHA_PROVIDER")
