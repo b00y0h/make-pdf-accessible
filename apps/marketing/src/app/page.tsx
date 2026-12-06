@@ -43,7 +43,7 @@ const OUTPUTS = [
 ];
 
 const NOT_CLAIMED = [
-  'We validate every output with independent tools and publish our measured accuracy by document type. Where automation is weak (scans, complex tables, charts, math), we route elements to human review and say so in the evidence.',
+  'At launch, every output will be validated with independent tools, and we will publish our measured accuracy by document type. Where automation is weak (scans, complex tables, charts, math), we route elements to human review and say so in the evidence.',
   'We are building on licensed tagging engines and Amazon Bedrock models, and each result will record which ones produced it. Engines are replaceable; the evidence format is not.',
   'Counsel decides what the rule requires of your institution. We give you the inventory, the decision record and the proof to have that conversation with.',
 ];

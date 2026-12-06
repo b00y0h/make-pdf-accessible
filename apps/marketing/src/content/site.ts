@@ -188,8 +188,8 @@ export const PLANS: Plan[] = [
     features: [
       '50,000 automated pages per year',
       'Unlimited domains',
-      'Single sign-on (SAML, Entra ID, Google) (planned)',
-      'Drupal and LMS (LTI 1.3) connectors (planned)',
+      'Planned: single sign-on (SAML, Entra ID, Google)',
+      'Planned: Drupal and LMS (LTI 1.3) connectors',
       'API and webhooks; the Accessible Link at launch',
       'Priority queue and a 99.5% SLA',
     ],
@@ -206,7 +206,7 @@ export const PLANS: Plan[] = [
     features: [
       '250,000+ automated pages per year',
       'Multi-institution tenancy',
-      'Dedicated encryption keys or a dedicated deployment (planned)',
+      'Planned: dedicated encryption keys or a dedicated deployment',
       '99.9% SLA, custom data processing terms',
       'Cooperative-contract pricing',
     ],

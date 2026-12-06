@@ -16,7 +16,7 @@ const SECTIONS = [
   },
   {
     title: 'Encryption',
-    body: 'Designed to encrypt all data in transit with TLS 1.2 or later and at rest under AWS KMS keys. Each customer tier is planned to have its own key; System-tier customers can choose a dedicated key or a dedicated deployment.',
+    body: 'Designed to encrypt all data in transit with TLS 1.2 or later and at rest under AWS KMS keys. Each customer tier is planned to have its own key; System-tier customers can be offered a dedicated key or a dedicated deployment.',
   },
   {
     title: 'Tenant isolation',
@@ -28,7 +28,7 @@ const SECTIONS = [
   },
   {
     title: 'AI models',
-    body: 'Alternative text and semantic checks are designed to use Anthropic Claude models on Amazon Bedrock. Your content is not used to train models, and the model and prompt version that produced each result are recorded in the evidence pack.',
+    body: 'Alternative text and semantic checks are designed to use Anthropic Claude models on Amazon Bedrock. Your content is not used to train models, and the model and prompt version that produced each result will be recorded in the evidence pack.',
   },
   {
     title: 'Retention and deletion',
