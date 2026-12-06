@@ -58,15 +58,35 @@ node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(
   fail "Node.js 22.12 or later is required (found $(node -v))"
 command -v pnpm >/dev/null || fail "pnpm is required (corepack enable)"
 
+# Python for services/pipeline: the version in services/pipeline/.python-version (3.12).
+# uv provides it (downloading it if needed); without uv, any Python 3.11+ on PATH or in the
+# usual Homebrew and pyenv places will do. macOS's own python3 is 3.9, which is too old.
+PY_VERSION="$(tr -d '[:space:]' <"$PIPELINE/.python-version")"
+py_ok() { "$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; }
+UV=""
+command -v uv >/dev/null && UV="$(command -v uv)"
+[ -z "$UV" ] && [ -x "$HOME/.local/bin/uv" ] && UV="$HOME/.local/bin/uv"
+[ -z "$UV" ] && [ -x "$HOME/.cargo/bin/uv" ] && UV="$HOME/.cargo/bin/uv"
+
 PYTHON=""
-for candidate in python3.13 python3.12 python3.11 python3; do
-  if command -v "$candidate" >/dev/null &&
-    "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
-    PYTHON="$candidate"
-    break
-  fi
-done
-[ -n "$PYTHON" ] || fail "Python 3.11 or later is required for services/pipeline"
+if [ -x "$VENV/bin/python" ] && py_ok "$VENV/bin/python"; then
+  PYTHON="$VENV/bin/python"
+elif [ -n "$UV" ]; then
+  PYTHON="uv"
+else
+  for candidate in python3.13 python3.12 python3.11 \
+    /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3.12 /opt/homebrew/bin/python3.11 \
+    /usr/local/bin/python3.13 /usr/local/bin/python3.12 /usr/local/bin/python3.11 \
+    "$HOME/.pyenv/shims/python3" python3; do
+    if command -v "$candidate" >/dev/null 2>&1 && py_ok "$candidate"; then
+      PYTHON="$(command -v "$candidate")"
+      break
+    fi
+  done
+fi
+[ -n "$PYTHON" ] || fail "Python 3.11 or later is required for services/pipeline. The easiest fix:
+    brew install uv        (or: curl -LsSf https://astral.sh/uv/install.sh | sh)
+  then run make local again; uv downloads Python $PY_VERSION for this project only."
 
 if docker compose version >/dev/null 2>&1; then
   COMPOSE=(docker compose)
@@ -80,15 +100,28 @@ say "Starting Postgres and applying migrations (services/db)"
   fail "Postgres did not start; see: ${COMPOSE[*]} logs postgres"
 
 # --- Python pipeline service ----------------------------------------------------------------
+if [ -x "$VENV/bin/python" ] && ! py_ok "$VENV/bin/python"; then
+  say "Replacing $VENV, which has an older Python"
+  rm -rf "$VENV"
+fi
 if [ ! -x "$VENV/bin/python" ]; then
-  say "Creating $VENV with $PYTHON"
-  "$PYTHON" -m venv "$VENV"
+  if [ "$PYTHON" = "uv" ]; then
+    say "Creating $VENV with Python $PY_VERSION (uv)"
+    "$UV" venv --quiet --python "$PY_VERSION" "$VENV"
+  else
+    say "Creating $VENV with $PYTHON"
+    "$PYTHON" -m venv "$VENV"
+  fi
 fi
 stamp="$VENV/.installed"
 if [ ! -f "$stamp" ] || [ "$PIPELINE/pyproject.toml" -nt "$stamp" ]; then
   say "Installing services/pipeline into its venv"
-  "$VENV/bin/pip" install --quiet --upgrade pip
-  "$VENV/bin/pip" install --quiet -e "$PIPELINE[dev,aws]"
+  if [ -n "$UV" ]; then
+    "$UV" pip install --quiet --python "$VENV/bin/python" -e "$PIPELINE[dev,aws]"
+  else
+    "$VENV/bin/python" -m pip install --quiet --upgrade pip
+    "$VENV/bin/python" -m pip install --quiet -e "$PIPELINE[dev,aws]"
+  fi
   touch "$stamp"
 fi
 
