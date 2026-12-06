@@ -68,10 +68,7 @@ async def register_client_integration(
                 )
 
         # Store registration in database
-        from services.shared.mongo.connection import get_database
-
-        db = get_database()
-        registrations_collection = db["client_registrations"]
+        from services.shared.repositories.records import RecordStore
 
         registration_data = {
             "integrationId": integration_id,
@@ -93,7 +90,9 @@ async def register_client_integration(
             },
         }
 
-        registrations_collection.insert_one(registration_data)
+        RecordStore("client_registrations").insert(
+            registration_data, record_id=integration_id
+        )
 
         return IntegrationInfo(
             integration_id=integration_id,
@@ -121,25 +120,17 @@ async def list_client_integrations(current_user: UserInfo = Depends(get_current_
     List all client integrations for the current user.
     """
     try:
-        from services.shared.mongo.connection import get_database
+        from services.shared.repositories.records import RecordStore
 
-        db = get_database()
-        registrations_collection = db["client_registrations"]
-
-        # Get registrations for current user (or all if admin)
+        # Registrations for the current user (or the whole tenant if admin)
         filter_query = {"registeredBy": current_user.sub}
         if current_user.role == "admin":
-            filter_query = {}  # Admin sees all registrations
+            filter_query = {}
 
-        registrations = list(
-            registrations_collection.find(
-                filter_query,
-                {
-                    "apiKey": 0,  # Don't return API key in list
-                    "webhookSecret": 0,  # Don't return webhook secret in list
-                },
-            ).sort("registeredAt", -1)
-        )
+        registrations = [
+            {k: v for k, v in r.items() if k not in ("apiKey", "webhookSecret")}
+            for r in RecordStore("client_registrations").find(filter_query)
+        ]
 
         return {"total": len(registrations), "integrations": registrations}
 
@@ -162,14 +153,9 @@ async def get_integration_details(
     Get detailed information about a specific integration.
     """
     try:
-        from services.shared.mongo.connection import get_database
+        from services.shared.repositories.records import RecordStore
 
-        db = get_database()
-        registrations_collection = db["client_registrations"]
-
-        registration = registrations_collection.find_one(
-            {"integrationId": integration_id}
-        )
+        registration = RecordStore("client_registrations").get(integration_id)
 
         if not registration:
             raise HTTPException(
@@ -233,16 +219,16 @@ async def verify_domain_integration(
     Used for domain-based authentication.
     """
     try:
-        from services.shared.mongo.connection import get_database
+        from services.shared.repositories.records import find_integration
 
-        db = get_database()
-        registrations_collection = db["client_registrations"]
-
-        registration = registrations_collection.find_one(
-            {"integrationId": integration_id, "domains": domain, "status": "active"}
-        )
-
-        return registration
+        registration = find_integration(integration_id)
+        if (
+            registration
+            and domain in registration.get("domains", [])
+            and registration.get("status") == "active"
+        ):
+            return registration
+        return None
 
     except Exception as e:
         import logging

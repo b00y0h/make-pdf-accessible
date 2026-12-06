@@ -464,14 +464,14 @@ jobs:
     if: success() && needs.changes.outputs.backend == 'true'
     strategy:
       matrix:
-        # Build contexts match docker-compose.yml: the API image copies api/ and
-        # shared/ from services/, and the others copy their own directory.
+        # Build contexts match docker-compose.yml: the API and worker images copy
+        # shared/ and db/ from services/, and the others copy their own directory.
         include:
           - service: api
             context: services
             dockerfile: services/api/Dockerfile
           - service: worker
-            context: services/worker
+            context: services
             dockerfile: services/worker/Dockerfile
           - service: ocr
             context: services/functions/ocr

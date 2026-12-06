@@ -1,10 +1,8 @@
-import { ObjectId } from 'mongodb';
-
 // User types
 export type UserRole = 'user' | 'admin';
 
 export interface User {
-  _id?: ObjectId;
+  _id?: string;
   id?: string; // For compatibility with existing code
   email: string;
   name?: string;
@@ -27,7 +25,7 @@ export type DocumentStatus =
   | 'notification_failed';
 
 export interface Document {
-  _id?: ObjectId;
+  _id?: string;
   docId: string; // UUID v4
   ownerId: string; // User ID or sub
   status: DocumentStatus;
@@ -69,7 +67,7 @@ export interface UserListResponse {
 
 // Audit log types
 export interface AuditLog {
-  _id?: ObjectId;
+  _id?: string;
   actorUserId: string;
   action: string; // e.g., "admin.delete_user", "user.login", etc.
   targetUserId?: string; // User being acted upon
@@ -81,7 +79,7 @@ export interface AuditLog {
 export type DeletionStatus = 'pending' | 'running' | 'done' | 'failed';
 
 export interface DeletionJob {
-  _id?: ObjectId;
+  _id?: string;
   targetUserId: string;
   status: DeletionStatus;
   startedAt?: Date;

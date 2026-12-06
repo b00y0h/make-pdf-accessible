@@ -13,6 +13,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from app.main import app  # noqa: E402
 
+# Tenant used by unit tests: resolving a real one needs Postgres, which
+# services/shared/tests covers (it runs in CI's db-tests job).
+TEST_TENANT_ID = "00000000-0000-4000-8000-0000000000aa"
+
+
+@pytest.fixture(autouse=True)
+def _stub_tenant_resolution(monkeypatch):
+    from uuid import UUID
+
+    from services.shared.tenancy import TenantContext
+
+    ctx = TenantContext(tenant_id=UUID(TEST_TENANT_ID), role="owner")
+    monkeypatch.setattr("app.auth.resolve_user_tenant", lambda *a, **k: ctx)
+    monkeypatch.setattr("app.auth.dashboard_tenant", lambda: ctx)
+    yield ctx
+
 
 # Test settings
 @pytest.fixture(scope="session", autouse=True)

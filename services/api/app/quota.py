@@ -3,13 +3,11 @@ Tenant quota management system
 """
 
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from enum import Enum
 
 from aws_lambda_powertools import Logger
 from fastapi import HTTPException, status
-
-from services.shared.mongo.repository import BaseRepository
 
 logger = Logger()
 
@@ -54,7 +52,7 @@ class QuotaUsage:
 
     def to_dict(self) -> dict:
         data = asdict(self)
-        # Convert datetime objects to ISO strings for MongoDB
+        # Convert datetime objects to ISO strings for JSON
         for key in ["period_start", "period_end", "last_updated"]:
             if isinstance(data[key], datetime):
                 data[key] = data[key].isoformat()
@@ -73,9 +71,6 @@ class QuotaService:
     """Service for managing tenant quotas"""
 
     def __init__(self):
-        self.quota_limits_repo = BaseRepository("quota_limits")
-        self.quota_usage_repo = BaseRepository("quota_usage")
-
         # Default quota limits for new tenants
         self.default_quotas = {
             QuotaType.PROCESSING_MONTHLY: QuotaLimit(
@@ -109,102 +104,46 @@ class QuotaService:
         }
 
     async def initialize_tenant_quotas(self, org_id: str) -> bool:
-        """Initialize default quotas for a new tenant"""
-        try:
-            # Check if quotas already exist
-            existing_limits = await self.quota_limits_repo.find({"org_id": org_id})
-
-            if existing_limits:
-                logger.info(f"Quotas already exist for tenant {org_id}")
-                return True
-
-            # Create default quota limits
-            for _quota_type, limit in self.default_quotas.items():
-                limit_doc = limit.to_dict()
-                limit_doc["org_id"] = org_id
-                limit_doc["created_at"] = datetime.utcnow().isoformat()
-
-                await self.quota_limits_repo.create(limit_doc)
-
-            logger.info(f"Initialized default quotas for tenant {org_id}")
-            return True
-
-        except Exception as e:
-            logger.error(f"Error initializing quotas for tenant {org_id}: {e}")
-            return False
+        """Limits are the defaults until plan limits exist (Enterprise Spec 4)."""
+        return True
 
     async def get_quota_limits(self, org_id: str) -> dict[QuotaType, QuotaLimit]:
-        """Get all quota limits for a tenant"""
-        try:
-            limits_docs = await self.quota_limits_repo.find({"org_id": org_id})
-
-            limits = {}
-            for doc in limits_docs:
-                quota_type = QuotaType(doc["quota_type"])
-                limits[quota_type] = QuotaLimit.from_dict(doc)
-
-            # If no limits exist, initialize with defaults
-            if not limits:
-                await self.initialize_tenant_quotas(org_id)
-                return self.default_quotas.copy()
-
-            return limits
-
-        except Exception as e:
-            logger.error(f"Error getting quota limits for {org_id}: {e}")
-            return {}
+        """The default limits; per-plan limits arrive with Enterprise Spec 4."""
+        return self.default_quotas.copy()
 
     async def get_current_usage(self, org_id: str, quota_type: QuotaType) -> int:
-        """Get current usage for a specific quota type"""
+        """Usage for the current tenant, derived from its documents.
+
+        ``org_id`` is kept for callers; the tenant in the request context is
+        what counts. API calls are not metered yet (Spec 4).
+        """
+        from sqlalchemy import text
+
+        from services.shared.tenancy import current_tenant_or_none, tenant_tx
+
+        if current_tenant_or_none() is None:
+            return 0
+        queries = {
+            QuotaType.PROCESSING_MONTHLY: (
+                "SELECT count(*) FROM documents"
+                " WHERE created_at >= date_trunc('month', now())"
+            ),
+            QuotaType.STORAGE_TOTAL: (
+                "SELECT coalesce(sum(byte_size), 0) FROM documents"
+            ),
+            QuotaType.CONCURRENT_JOBS: (
+                "SELECT count(*) FROM documents"
+                " WHERE status IN ('queued', 'processing')"
+            ),
+        }
+        sql = queries.get(quota_type)
+        if sql is None:
+            return 0
         try:
-            now = datetime.utcnow()
-
-            # Calculate period start based on quota type
-            if quota_type.value.endswith("_monthly"):
-                period_start = now.replace(
-                    day=1, hour=0, minute=0, second=0, microsecond=0
-                )
-            elif quota_type == QuotaType.CONCURRENT_JOBS:
-                # For concurrent jobs, count current active jobs
-                jobs_repo = BaseRepository("jobs")
-                active_jobs = await jobs_repo.count(
-                    {"org_id": org_id, "status": {"$in": ["pending", "in_progress"]}}
-                )
-                return active_jobs
-            else:
-                # For total quotas, use all-time usage
-                period_start = datetime(2020, 1, 1)  # Beginning of time
-
-            period_end = now
-
-            # Get or create usage record
-            usage_doc = await self.quota_usage_repo.find_one(
-                {
-                    "org_id": org_id,
-                    "quota_type": quota_type.value,
-                    "period_start": {"$lte": period_start.isoformat()},
-                    "period_end": {"$gte": period_end.isoformat()},
-                }
-            )
-
-            if usage_doc:
-                usage = QuotaUsage.from_dict(usage_doc)
-                return usage.current_usage
-            else:
-                # Create new usage record
-                usage = QuotaUsage(
-                    org_id=org_id,
-                    quota_type=quota_type,
-                    current_usage=0,
-                    period_start=period_start,
-                    period_end=period_end,
-                    last_updated=now,
-                )
-                await self.quota_usage_repo.create(usage.to_dict())
-                return 0
-
+            with tenant_tx() as conn:
+                return int(conn.execute(text(sql)).scalar_one())
         except Exception as e:
-            logger.error(f"Error getting current usage for {org_id}, {quota_type}: {e}")
+            logger.error(f"Error getting current usage for {quota_type}: {e}")
             return 0
 
     async def check_quota_limit(
@@ -237,58 +176,8 @@ class QuotaService:
     async def increment_usage(
         self, org_id: str, quota_type: QuotaType, amount: int = 1
     ) -> bool:
-        """Increment usage for a quota type"""
-        try:
-            now = datetime.utcnow()
-
-            # Calculate period dates
-            if quota_type.value.endswith("_monthly"):
-                period_start = now.replace(
-                    day=1, hour=0, minute=0, second=0, microsecond=0
-                )
-                next_month = period_start.replace(month=period_start.month % 12 + 1)
-                period_end = next_month - timedelta(days=1)
-            else:
-                period_start = datetime(2020, 1, 1)
-                period_end = datetime(2030, 12, 31)
-
-            # Update or create usage record
-            result = await self.quota_usage_repo.collection.update_one(
-                {
-                    "org_id": org_id,
-                    "quota_type": quota_type.value,
-                    "period_start": period_start.isoformat(),
-                    "period_end": period_end.isoformat(),
-                },
-                {
-                    "$inc": {"current_usage": amount},
-                    "$set": {"last_updated": now.isoformat()},
-                    "$setOnInsert": {
-                        "org_id": org_id,
-                        "quota_type": quota_type.value,
-                        "period_start": period_start.isoformat(),
-                        "period_end": period_end.isoformat(),
-                    },
-                },
-                upsert=True,
-            )
-
-            logger.info(
-                f"Incremented quota usage for {org_id}, {quota_type}: +{amount}",
-                extra={
-                    "org_id": org_id,
-                    "quota_type": quota_type.value,
-                    "amount": amount,
-                    "modified_count": result.modified_count,
-                    "upserted_id": result.upserted_id,
-                },
-            )
-
-            return True
-
-        except Exception as e:
-            logger.error(f"Error incrementing usage for {org_id}, {quota_type}: {e}")
-            return False
+        """Usage is derived from the tenant's documents, so nothing to record."""
+        return True
 
     async def get_quota_status(self, org_id: str) -> dict[str, dict]:
         """Get comprehensive quota status for a tenant"""

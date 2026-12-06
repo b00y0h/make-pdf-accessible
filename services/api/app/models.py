@@ -150,7 +150,7 @@ class WebhookRequest(BaseModel):
 
 
 class ReportsSummaryResponse(BaseModel):
-    """Response model for reports summary with enhanced MongoDB aggregations"""
+    """Response model for reports summary with Postgres aggregations"""
 
     total_documents: int = Field(..., description="Total documents processed")
     completed_documents: int = Field(

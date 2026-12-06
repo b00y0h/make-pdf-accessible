@@ -1,5 +1,5 @@
 """
-Alt-text service: figure review, versioning and audit history in MongoDB
+Alt-text service: figure review, versioning and audit history in Postgres (api_records)
 """
 
 import logging
@@ -7,8 +7,8 @@ import uuid
 from datetime import datetime
 from typing import Any, Optional
 
-from services.shared.mongo.alt_text import get_alt_text_repository
-from services.shared.mongo.documents import get_document_repository
+from services.shared.repositories.alt_text import get_alt_text_repository
+from services.shared.repositories.documents import get_document_repository
 
 from ..models import (
     AltTextDocumentResponse,

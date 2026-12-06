@@ -24,6 +24,8 @@ make db-reset     # throw the local database away and start again
 | Demo user           | `00000000-0000-4000-8000-000000000002` (`demo@example.com`, owner) |
 | Demo API key        | `mpa_dev_demo_0000000000000000000000000000`                        |
 
+Try the API as the demo tenant: `curl -H "X-API-Key: mpa_dev_demo_0000000000000000000000000000" localhost:8000/v1/documents`.
+
 The demo data is for local databases only; `mpa-db seed` refuses any other host.
 
 ## Roles
@@ -51,12 +53,13 @@ passwords, which is why staging is created empty rather than branched from dev.
 Every table has row-level security **enabled and forced**. Policies read
 transaction-local settings:
 
-| Setting                                         | Set by                   | Opens                                          |
-| ----------------------------------------------- | ------------------------ | ---------------------------------------------- |
-| `app.tenant_id`                                 | every tenant transaction | the tenant's rows in every table               |
-| `app.user_id`                                   | signed-in user requests  | the user's own row, identities and memberships |
-| `app.api_key_hash`                              | API key resolution       | the one `api_keys` row with that hash          |
-| `app.identity_provider`, `app.identity_subject` | sign-in                  | the one matching `user_identities` row         |
+| Setting                                         | Set by                    | Opens                                          |
+| ----------------------------------------------- | ------------------------- | ---------------------------------------------- |
+| `app.tenant_id`                                 | every tenant transaction  | the tenant's rows in every table               |
+| `app.user_id`                                   | signed-in user requests   | the user's own row, identities and memberships |
+| `app.api_key_hash`                              | API key resolution        | the one `api_keys` row with that hash          |
+| `app.identity_provider`, `app.identity_subject` | sign-in                   | the one matching `user_identities` row         |
+| `app.integration_id`                            | plugin registration check | the one matching `client_registrations` record |
 
 The first statement of every transaction is
 
@@ -82,6 +85,13 @@ with tenant_transaction(engine, tenant_id) as conn:
 issue the same `set_config` call at the start of each transaction through
 Hyperdrive.
 
+The API and worker don't call it directly: `services/shared/tenancy.py` keeps
+the caller's tenant in a request-scoped context (set by the API's auth
+dependencies, or by the worker from its task's `tenant_id`), and the
+repositories in `services/shared/repositories/` open every transaction with
+`tenant_tx()`. Their tests (`services/shared/tests`) run against the same
+throwaway database.
+
 Foreign keys between tenant-scoped tables are composite (`tenant_id`, `id`), so
 a row cannot reference another tenant's parent even with a wrong id.
 
@@ -90,10 +100,11 @@ a row cannot reference another tenant's parent even with a wrong id.
 Alembic, with each revision running a plain SQL file from
 `src/mpa_db/migrations/sql/`. Migrations are forward-only.
 
-| Revision              | Creates                                                                                                                                      |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0001_core`           | `app_rw`; `tenants`, `users`, `user_identities`, `memberships`, `api_keys`; context helpers and policies                                     |
-| `0002_documents_jobs` | `documents`, `jobs`, `page_tasks`, `artifact_index`, `artifacts`, `review_items`, `evidence_packs`, `document_locations`, `idempotency_keys` |
+| Revision              | Creates                                                                                                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0001_core`           | `app_rw`; `tenants`, `users`, `user_identities`, `memberships`, `api_keys`; context helpers and policies                                                                                                                                                                        |
+| `0002_documents_jobs` | `documents`, `jobs`, `page_tasks`, `artifact_index`, `artifacts`, `review_items`, `evidence_packs`, `document_locations`, `idempotency_keys`                                                                                                                                    |
+| `0003_api_cutover`    | The columns the existing API reads on `documents` and `api_keys` (`documents.sha256` becomes nullable until the bytes are hashed); `demo_sessions`; `api_records` (alt text, AI feedback and calibration, client registrations); the `public-demo` tenant for anonymous uploads |
 
 To add one: write `sql/NNNN_name.sql` and a revision file beside the others
 (copy one; `down_revision` is the previous revision). Every new table needs

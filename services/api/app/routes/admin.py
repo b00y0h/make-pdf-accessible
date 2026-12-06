@@ -45,8 +45,8 @@ def get_better_auth_db():
 
 
 def get_document_stats(user_id: str) -> dict:
-    """Get document statistics for a user from MongoDB"""
-    # TODO: Connect to MongoDB and get actual document stats
+    """Get document statistics for a user from Postgres"""
+    # TODO: read document stats from Postgres
     # For now, return placeholder data
     return {
         "document_count": 0,
@@ -307,7 +307,7 @@ async def delete_user(
         conn.commit()
         conn.close()
 
-        # TODO: Also delete user's documents from MongoDB
+        # TODO: Also delete user's documents from Postgres
 
         logger.info(f"User {user_id} deleted by admin {current_user.sub}")
 

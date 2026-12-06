@@ -111,7 +111,7 @@ awslocal secretsmanager create-secret \
   --name pdf-accessibility/database \
   --description "Database connection strings" \
   --secret-string '{
-    "mongodb_uri": "mongodb://mongo:27017/pdf_accessibility?replicaSet=rs0",
+    "database_url": "postgresql://app_rw:app_rw_dev@postgres:5432/mpa",
     "redis_url": "redis://redis:6379"
   }'
 

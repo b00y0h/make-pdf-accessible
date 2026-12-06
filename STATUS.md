@@ -14,8 +14,8 @@ The platform runs locally with Docker Compose. A PDF uploaded through the web de
 
 | Area                   | What it does                                                                                                                                                                                                                           | Where                                               |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| Local stack            | API, worker, Redis, MongoDB, PostgreSQL and LocalStack under Docker Compose                                                                                                                                                            | `docker-compose.yml`, `Makefile`                    |
-| Upload                 | Pre-signed uploads to LocalStack S3, a document record in MongoDB and a Celery job                                                                                                                                                     | `services/api/app/routes/documents.py`              |
+| Local stack            | API, worker, Redis, PostgreSQL (migrated and seeded by `db-setup`) and LocalStack under Docker Compose                                                                                                                                 | `docker-compose.yml`, `Makefile`                    |
+| Upload                 | Pre-signed uploads to LocalStack S3, a tenant-scoped document record in PostgreSQL and a Celery job                                                                                                                                    | `services/api/app/routes/documents.py`              |
 | Extraction             | Text and tables with pdfplumber, image detection with PyMuPDF, pypdf as a fallback. A PDF that cannot be read fails the job instead of producing placeholder exports                                                                   | `services/worker/worker.py`                         |
 | Exports                | HTML from heuristically inferred structure, plain text in reading order, CSV of extracted lines and metadata, a PNG of page 1, and an extraction report (page, text, table and image counts). None is checked against WCAG             | `services/worker/worker.py`, `services/worker/src/` |
 | Downloads              | Pre-signed links for the artifacts a document actually has. The original PDF is always available; an accessible PDF is never offered unless the pipeline produced one                                                                  | `services/api/app/services/__init__.py`             |
@@ -27,18 +27,18 @@ The platform runs locally with Docker Compose. A PDF uploaded through the web de
 
 ## What is not built
 
-| Capability                                  | State                                                                                    | Plan                                                   |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| Accessible (tagged) PDF                     | No tagging engine. The tag step and the tagger service return `ENGINE_NOT_CONFIGURED`    | Pipeline Spec 3 (PDFix behind the engine adapter)      |
-| Validation, scores, WCAG and PDF/UA results | No validator. The validate step and the validator service report that none is configured | Pipeline Spec 4 (veraPDF and the signed evidence pack) |
-| Alt text                                    | No model. The alt text step is skipped and writes nothing                                | Pipeline Spec 6 (Bedrock with review items)            |
-| Page-parallel pipeline                      | The single Celery worker is the only processing path                                     | Pipeline Spec 5 (the `remediate` Workflow)             |
-| Content-hash cache and Accessible Links     | Documents are keyed by id; nothing hashes the bytes                                      | Pipeline Spec 7                                        |
-| HTML validation                             | The HTML export is not checked with axe or the Nu validator                              | Pipeline Spec 8                                        |
-| PostgreSQL system of record, tenancy        | Data lives in MongoDB; no row-level security or tenant-prefixed storage                  | Enterprise readiness specs, ADR-0006 and ADR-0008      |
-| Hosting                                     | Designed as Cloudflare with a small AWS slice (ADR-0013); the platform is not deployed   | `docs/AWS-DEPLOYMENT-SPECS.md`                         |
-| Notifications                               | The notify step sends nothing                                                            | Pipeline specs                                         |
-| Billing                                     | No payment integration                                                                   | Business plan                                          |
+| Capability                                  | State                                                                                                                                  | Plan                                                   |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Accessible (tagged) PDF                     | No tagging engine. The tag step and the tagger service return `ENGINE_NOT_CONFIGURED`                                                  | Pipeline Spec 3 (PDFix behind the engine adapter)      |
+| Validation, scores, WCAG and PDF/UA results | No validator. The validate step and the validator service report that none is configured                                               | Pipeline Spec 4 (veraPDF and the signed evidence pack) |
+| Alt text                                    | No model. The alt text step is skipped and writes nothing                                                                              | Pipeline Spec 6 (Bedrock with review items)            |
+| Page-parallel pipeline                      | The single Celery worker is the only processing path                                                                                   | Pipeline Spec 5 (the `remediate` Workflow)             |
+| Content-hash cache and Accessible Links     | Documents are keyed by id; nothing hashes the bytes                                                                                    | Pipeline Spec 7                                        |
+| HTML validation                             | The HTML export is not checked with axe or the Nu validator                                                                            | Pipeline Spec 8                                        |
+| PostgreSQL system of record, tenancy        | PostgreSQL with forced row-level security (Spec 1, PR 124); API and worker cut over (Spec 2). Storage keys are not tenant-prefixed yet | Enterprise readiness specs, ADR-0006 and ADR-0008      |
+| Hosting                                     | Designed as Cloudflare with a small AWS slice (ADR-0013); the platform is not deployed                                                 | `docs/AWS-DEPLOYMENT-SPECS.md`                         |
+| Notifications                               | The notify step sends nothing                                                                                                          | Pipeline specs                                         |
+| Billing                                     | No payment integration                                                                                                                 | Business plan                                          |
 
 ## How to check
 

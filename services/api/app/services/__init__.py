@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 
 
 class DocumentService:
-    """Service for document operations with MongoDB and S3"""
+    """Service for document operations with Postgres and S3"""
 
     async def generate_presigned_upload_url(
         self, user_id: str, filename: str, content_type: str, file_size: int
@@ -87,19 +87,20 @@ class DocumentService:
         content_type: str,
         file_size: int,
         metadata: dict = None,
+        sha256: str = None,
     ):
         """Create a document record after successful upload"""
         import logging
         from datetime import datetime
 
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         from ..celery_app import celery_app
         from ..models import DocumentResponse, DocumentStatus
 
         logger = logging.getLogger(__name__)
 
-        # Create document record in MongoDB
+        # Create document record in Postgres
         doc_repo = get_document_repository()
 
         document_data = {
@@ -112,6 +113,8 @@ class DocumentService:
             "status": DocumentStatus.PENDING.value,
             "metadata": metadata or {},
         }
+        if sha256:
+            document_data["sha256"] = sha256
 
         try:
             # Create document record using repository method
@@ -123,6 +126,7 @@ class DocumentService:
                     task = celery_app.send_task(
                         "worker.process_pdf",
                         args=[str(doc_id), s3_key, user_id],
+                        kwargs={"tenant_id": result["tenantId"]},
                         queue="celery",
                     )
                     logger.info(
@@ -155,19 +159,19 @@ class DocumentService:
         """Get a document by ID"""
         from datetime import datetime
 
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         from ..models import DocumentResponse, DocumentStatus
 
         try:
-            # Get document from MongoDB
+            # Get document from Postgres
             doc_repo = get_document_repository()
             document_data = doc_repo.get_document(doc_id)
 
             if not document_data:
                 return None
 
-            # Convert MongoDB document to DocumentResponse
+            # Convert Postgres document to DocumentResponse
             return DocumentResponse(
                 doc_id=document_data.get("docId"),
                 filename=document_data.get("filename"),
@@ -192,12 +196,12 @@ class DocumentService:
         """List documents for a user with pagination"""
         from datetime import datetime
 
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         from ..models import DocumentResponse, DocumentStatus
 
         try:
-            # Get documents from MongoDB
+            # Get documents from Postgres
             doc_repo = get_document_repository()
 
             # Calculate page from skip/limit
@@ -252,7 +256,7 @@ class DocumentService:
         from datetime import datetime
         from uuid import uuid4
 
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         from ..models import DocumentResponse, DocumentStatus
 
@@ -261,7 +265,7 @@ class DocumentService:
             doc_id = str(uuid4())
             now = datetime.utcnow()
 
-            # Create document record in MongoDB
+            # Create document record in Postgres
             doc_repo = get_document_repository()
 
             document_data = {
@@ -298,6 +302,7 @@ class DocumentService:
                         task = celery_app.send_task(
                             "worker.process_pdf",
                             args=[str(doc_id), s3_key, user_id],
+                            kwargs={"tenant_id": result["tenantId"]},
                             queue="celery",
                         )
                         logger.info(
@@ -340,7 +345,7 @@ class DocumentService:
         import boto3
         from botocore.config import Config
 
-        from services.shared.mongo.documents import get_document_repository
+        from services.shared.repositories.documents import get_document_repository
 
         from ..config import settings
         from ..models import DocumentType

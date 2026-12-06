@@ -54,7 +54,6 @@ help:
 	@echo "  http://localhost:3000  - Public Web App"
 	@echo "  http://localhost:3001  - Admin Dashboard" 
 	@echo "  http://localhost:8000  - API"
-	@echo "  http://localhost:8081  - Mongo Express (admin/admin123)"
 	@echo "  http://localhost:4566  - LocalStack"
 
 # Initialize development environment
@@ -236,7 +235,7 @@ up:
 	@echo "🚀 Starting complete local development stack..."
 	@echo ""
 	@echo "📦 Starting infrastructure services..."
-	docker-compose up -d mongo mongo-express localstack redis postgres postgres-auth clamav
+	docker-compose up -d localstack redis postgres postgres-auth clamav
 	@echo ""
 	@echo "⏳ Waiting for infrastructure to be ready..."
 	@sleep 15
@@ -261,8 +260,6 @@ up:
 	@echo "  🔌 API:              http://localhost:8000"
 	@echo "  📊 Admin Dashboard:  http://localhost:3001 (pnpm dev)"
 	@echo "  🌐 Public Web App:   http://localhost:3000 (pnpm dev)"
-	@echo "  🗄️  MongoDB:          mongodb://localhost:27017/pdf_accessibility"
-	@echo "  🗄️  Mongo Express:    http://localhost:8081 (admin/admin123)"
 	@echo "  ☁️  LocalStack:       http://localhost:4566"
 	@echo "  🧰 Redis:            redis://localhost:6379"
 	@echo "  🛡️  PostgreSQL:       postgresql://app_rw:app_rw_dev@localhost:5432/mpa (demo tenant 00000000-0000-4000-8000-000000000001)"
@@ -271,10 +268,9 @@ up:
 	@echo "  ⚙️  Functions (8001-8007): Router, OCR, Structure, Tagger, Exporter, Validator, Notifier"
 	@echo ""
 	@echo "📋 Next steps:"
-	@echo "  1. Run 'make seed' to add sample data"
-	@echo "  2. Run 'make seed-admin' to create admin user"
-	@echo "  3. Frontend logs: tail -f dashboard.log (dashboard) or tail -f web.log (web)"
-	@echo "  4. View data: docker exec pdf-accessibility-mongo mongosh pdf_accessibility"
+	@echo "  1. Run 'make seed-admin' to create admin user"
+	@echo "  2. Frontend logs: tail -f dashboard.log (dashboard) or tail -f web.log (web)"
+	@echo "  3. View data: make db-psql"
 	@echo ""
 	@echo "✅ All services running with optimal development experience!"
 
@@ -298,22 +294,8 @@ down:
 
 # Seed database with sample data
 seed:
-	@echo "🌱 Seeding database with sample data..."
-	@echo "⏳ This may take a moment..."
-	./venv/bin/python scripts/simple-seed.py
-	@echo ""
-	@echo "✅ Database seeded successfully!"
-	@echo ""
-	@echo "👥 Sample users created (for BetterAuth):"
-	@echo "  - user_alice_developer"
-	@echo "  - user_bob_designer"
-	@echo "  - user_carol_admin"
-	@echo "  - user_david_client"
-	@echo "  - user_eve_tester"
-	@echo ""
-	@echo "📄 25 sample documents with realistic statuses"
-	@echo "⚙️  Sample jobs with processing history"
-	@echo "📁 Sample files in LocalStack S3"
+	@echo "🌱 Migrating Postgres and seeding the demo tenant (idempotent)..."
+	docker-compose run --rm --build db-setup
 
 # Seed admin user from dashboard/.env.local
 seed-admin:
@@ -330,15 +312,14 @@ dev:
 	@echo "🏃 Starting backend services with local infrastructure..."
 	docker-compose up -d --wait postgres
 	docker-compose run --rm --build db-setup
-	docker-compose up -d mongo localstack redis api worker
+	docker-compose up -d localstack redis api worker
 	@echo ""
 	@echo "✅ Backend services running:"
 	@echo "  🔌 API: http://localhost:8000"
 	@echo "  🗄️  Postgres: postgresql://app_rw:app_rw_dev@localhost:5432/mpa (make db-psql)"
-	@echo "  🗄️  MongoDB: localhost:27017"
 	@echo "  ☁️  LocalStack: http://localhost:4566"
 	@echo ""
-	@echo "💡 Run 'make seed' to add sample data"
+	@echo "💡 Demo tenant is seeded; 'make seed' re-runs it"
 	@echo "💡 Run 'make dev-dashboard' to start the frontend"
 
 # Update clean target to include new volumes
@@ -361,7 +342,7 @@ dev-status:
 	@echo "📊 Development Environment Status:"
 	@echo ""
 	@echo "🐳 Infrastructure Services:"
-	@docker-compose ps mongo mongo-express localstack redis postgres clamav 2>/dev/null || echo "  ❌ Infrastructure not running"
+	@docker-compose ps localstack redis postgres clamav 2>/dev/null || echo "  ❌ Infrastructure not running"
 	@echo ""
 	@echo "🔌 Application Services:"
 	@docker-compose ps api worker 2>/dev/null || echo "  ❌ Applications not running"
@@ -376,17 +357,13 @@ dev-status:
 	@echo "  Port 3000: $$(lsof -ti:3000 > /dev/null && echo "✅ In Use (Web App)" || echo "❌ Free")"
 	@echo "  Port 3001: $$(lsof -ti:3001 > /dev/null && echo "✅ In Use (Dashboard)" || echo "❌ Free")"
 	@echo "  Port 8000: $$(lsof -ti:8000 > /dev/null && echo "✅ In Use (API)" || echo "❌ Free")"
-	@echo "  Port 8081: $$(lsof -ti:8081 > /dev/null && echo "✅ In Use (Mongo Express)" || echo "❌ Free")"
 	@echo "  Port 4566: $$(lsof -ti:4566 > /dev/null && echo "✅ In Use (LocalStack)" || echo "❌ Free")"
 	@echo "  Port 5432: $$(lsof -ti:5432 > /dev/null && echo "✅ In Use (PostgreSQL)" || echo "❌ Free")"
 	@echo "  Port 6379: $$(lsof -ti:6379 > /dev/null && echo "✅ In Use (Redis)" || echo "❌ Free")"
-	@echo "  Port 27017: $$(lsof -ti:27017 > /dev/null && echo "✅ In Use (MongoDB)" || echo "❌ Free")"
 	@echo "  Port 3310: $$(lsof -ti:3310 > /dev/null && echo "✅ In Use (ClamAV)" || echo "❌ Free")"
 	@echo "  Ports 8001-8007: Function services"
 	@echo ""
 	@echo "🗄️  Database Status:"
-	@echo -n "  MongoDB: "
-	@docker exec pdf-accessibility-mongo mongosh --eval "db.runCommand('ping').ok" --quiet 2>/dev/null && echo "✅ Connected" || echo "❌ Not connected"
 	@echo -n "  PostgreSQL: "
 	@docker exec pdf-accessibility-postgres pg_isready -U postgres --quiet 2>/dev/null && echo "✅ Connected" || echo "❌ Not connected"
 	@echo ""

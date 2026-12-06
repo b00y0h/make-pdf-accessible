@@ -6,25 +6,19 @@ to prevent jobs from running indefinitely and consuming excessive resources.
 """
 
 import asyncio
-import os
-import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, Callable, Optional
 
-# Add shared modules to path
-sys.path.append(os.path.join(os.path.dirname(__file__), "../.."))
-
-try:
-    from services.shared.mongo.jobs import JobRepository, get_job_repository
-except ImportError:
-    get_job_repository = None
-    JobRepository = None
-
 from aws_lambda_powertools import Logger
 
 logger = Logger()
+
+# The Mongo job store is gone; jobs now live in Postgres and are written only
+# by the remediation pipeline. Timeouts are tracked in memory here.
+get_job_repository = None
+JobRepository = None
 
 
 class JobStatus(str, Enum):

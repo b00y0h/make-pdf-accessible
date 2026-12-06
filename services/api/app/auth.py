@@ -1,12 +1,16 @@
 import hmac
 import logging
 from typing import Optional
+from uuid import UUID
 
 import requests
 from fastapi import Depends, Header, HTTPException, Request, status
 
+from services.shared.tenancy import TenantContext
+
 from .config import settings
 from .models import UserRole
+from .tenancy import dashboard_tenant, enter_tenant, resolve_user_tenant
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +93,21 @@ class User:
         self.role = role or UserRole.VIEWER.value
         self.org_id = org_id
         self.token_claims = token_claims or {}
+        # Set once the caller's tenant is resolved (app/tenancy.py)
+        self.tenant_id: Optional[str] = None
+        self.user_uuid: Optional[str] = None
+
+    @property
+    def id(self) -> str:
+        """The caller's id as the API stores it on records (``ownerId``)."""
+        return self.sub
+
+    # Some routes read the caller as a dict (current_user["id"])
+    def __getitem__(self, key: str):
+        return getattr(self, key)
+
+    def get(self, key: str, default=None):
+        return getattr(self, key, default)
 
     def has_role(self, role: UserRole) -> bool:
         """Check if user has specific role"""
@@ -107,8 +126,29 @@ class User:
 session_validator = BetterAuthSessionValidator(settings.better_auth_dashboard_url)
 
 
+def _api_key_user(request: Request) -> Optional[User]:
+    """The caller of a request that APIKeyAuthMiddleware already validated."""
+    if getattr(request.state, "auth_method", None) != "api_key":
+        return None
+    key = request.state.api_key
+    permissions = list(key.permissions or [])
+    role = UserRole.ADMIN.value if "admin" in permissions else UserRole.VIEWER.value
+    user = User(
+        sub=key.user_id or f"apikey:{key.id}",
+        name=key.name,
+        role=role,
+        token_claims={"api_key_id": key.id, "permissions": permissions},
+    )
+    tenant = TenantContext(tenant_id=UUID(key.tenant_id), role=role)
+    return _with_tenant(user, lambda: tenant)
+
+
 async def get_current_user(request: Request) -> User:
-    """Get current authenticated user"""
+    """Get current authenticated user (BetterAuth session or API key)"""
+    api_key_user = _api_key_user(request)
+    if api_key_user is not None:
+        return api_key_user
+
     session_data = session_validator.validate_session(request)
 
     if not session_data or not session_data.get("user"):
@@ -118,7 +158,7 @@ async def get_current_user(request: Request) -> User:
 
     user_data = session_data["user"]
 
-    return User(
+    user = User(
         sub=user_data.get("id"),
         name=user_data.get("name"),
         email=user_data.get("email"),
@@ -126,6 +166,25 @@ async def get_current_user(request: Request) -> User:
         org_id=user_data.get("orgId"),
         token_claims=user_data,
     )
+    return _with_tenant(
+        user,
+        lambda: resolve_user_tenant(user.sub, email=user.email, name=user.name),
+    )
+
+
+def _with_tenant(user: User, resolve) -> User:
+    """Resolve the caller's tenant and enter it for the rest of the request."""
+    try:
+        ctx = enter_tenant(resolve())
+    except Exception as e:
+        logger.error("Tenant resolution failed: %s", type(e).__name__)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Could not resolve the caller's tenant",
+        ) from e
+    user.tenant_id = str(ctx.tenant_id)
+    user.user_uuid = str(ctx.user_id) if ctx.user_id else None
+    return user
 
 
 async def get_admin_user(request: Request) -> User:
@@ -170,14 +229,15 @@ async def get_dashboard_user(
     # Check for dashboard internal headers
     if x_dashboard_internal == "true" and _dashboard_secret_matches(x_dashboard_secret):
 
-        # Return a dashboard system user
-        return User(
+        # Return a dashboard system user, acting for DASHBOARD_TENANT_ID
+        user = User(
             sub="dashboard_system_user",
             email="dashboard@system.local",
             name="Dashboard System",
             role="admin",  # Dashboard has admin access
             org_id="system",
         )
+        return _with_tenant(user, dashboard_tenant)
 
     # Not a dashboard internal call
     raise HTTPException(
