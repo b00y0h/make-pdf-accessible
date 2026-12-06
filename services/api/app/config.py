@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     )
     app_env: str = Field("development", env="APP_ENV")
 
+    # Postgres system of record (Enterprise Spec 1): app_rw, never the migrator.
+    # Deployed, the value comes from Secrets Store; DATABASE_POOLED=true when it
+    # is Neon's -pooler endpoint.
+    database_url: Optional[str] = Field(None, env="DATABASE_URL")
+    database_pooled: bool = Field(False, env="DATABASE_POOLED")
+
     # DynamoDB Tables
     documents_table: str = Field(
         "pdf-accessibility-dev-documents", env="DOCUMENTS_TABLE"
