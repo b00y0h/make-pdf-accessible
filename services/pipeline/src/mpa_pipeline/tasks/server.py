@@ -13,6 +13,8 @@ so requests and responses carry bytes and small JSON only.
     POST /merge                   {doc_meta, pages: [{page_number, pdf_b64}]} -> PDF
     POST /evidence                evidence pack request (Pipeline Spec 4), when the
                                   ``mpa_pipeline.evidence`` module is installed
+    POST /evidence/inspect        {evidence_prefix} -> the stored manifest and the
+                                  result of checking its signature and files
     GET  /stats                   tag-page requests in flight now and at most
     POST /stats/reset             reset the counters (local tests)
 
@@ -53,6 +55,7 @@ log = logging.getLogger("mpa_pipeline.server")
 MAX_BODY_BYTES = 512 * 1024 * 1024
 
 EvidenceHandler = Callable[[dict[str, Any]], dict[str, Any]]
+EvidenceInspector = Callable[[str], dict[str, Any]]
 
 
 class RequestError(Exception):
@@ -103,8 +106,8 @@ class Stats:
             }
 
 
-def load_evidence_handler() -> EvidenceHandler | None:
-    """The evidence step (Spec 4) built once from the environment, or None.
+def load_evidence() -> tuple[EvidenceHandler, EvidenceInspector] | None:
+    """The evidence step (Spec 4) and its pack inspector, built once, or None.
 
     None when ``mpa_pipeline.evidence`` or its AWS extra is not installed. A
     misconfigured evidence store fails here, at startup, not on the first job.
@@ -120,7 +123,11 @@ def load_evidence_handler() -> EvidenceHandler | None:
         result: dict[str, Any] = handle(body, service)
         return result
 
-    return handler
+    def inspector(prefix: str) -> dict[str, Any]:
+        result: dict[str, Any] = service.inspect(prefix)
+        return result
+
+    return handler, inspector
 
 
 class PipelineApp:
@@ -132,10 +139,12 @@ class PipelineApp:
         *,
         debug_faults: bool = False,
         evidence: EvidenceHandler | None = None,
+        evidence_inspector: EvidenceInspector | None = None,
     ) -> None:
         self.engine = engine
         self.debug_faults = debug_faults
         self.evidence = evidence
+        self.evidence_inspector = evidence_inspector
         self.stats = Stats()
 
     def info(self) -> dict[str, Any]:
@@ -209,6 +218,14 @@ class PipelineApp:
         if self.evidence is None:
             raise RequestError("EVIDENCE_NOT_CONFIGURED", "evidence is not installed")
         return self.evidence(_json(body))
+
+    def inspect_evidence(self, body: bytes) -> dict[str, Any]:
+        if self.evidence_inspector is None:
+            raise RequestError("EVIDENCE_NOT_CONFIGURED", "evidence is not installed")
+        prefix = _json(body).get("evidence_prefix")
+        if not isinstance(prefix, str):
+            raise RequestError("INVALID_INPUT", "evidence_prefix must be a string")
+        return self.evidence_inspector(prefix)
 
 
 def _json(body: bytes) -> dict[str, Any]:
@@ -289,6 +306,8 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     self._send(HTTPStatus.OK, app.merge(body), "application/pdf")
                 elif parts.path == "/evidence":
                     self._send_json(HTTPStatus.OK, app.run_evidence(body))
+                elif parts.path == "/evidence/inspect":
+                    self._send_json(HTTPStatus.OK, app.inspect_evidence(body))
                 elif parts.path == "/stats/reset":
                     app.stats.reset()
                     self._send_json(HTTPStatus.OK, app.stats.snapshot())
@@ -319,13 +338,14 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
 def build_app() -> PipelineApp:
     """The app as configured by the environment."""
     engine = get_engine(os.environ.get("MPA_ENGINE", "fake"))
-    evidence = None
+    loaded = None
     if os.environ.get("EVIDENCE_ENABLED", "1") == "1":
-        evidence = load_evidence_handler()
+        loaded = load_evidence()
     return PipelineApp(
         engine,
         debug_faults=os.environ.get("MPA_DEBUG_FAULTS") == "1",
-        evidence=evidence,
+        evidence=loaded[0] if loaded else None,
+        evidence_inspector=loaded[1] if loaded else None,
     )
 
 

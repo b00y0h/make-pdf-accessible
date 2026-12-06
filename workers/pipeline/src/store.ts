@@ -388,3 +388,28 @@ export async function getEvidencePack(
   );
   return rows[0];
 }
+
+/** The job's timeline (job_events, mirrored from the job-events Queue), oldest first. */
+export async function listJobEvents(
+  tx: Tx,
+  jobId: string
+): Promise<Record<string, unknown>[]> {
+  return tx.query(
+    `SELECT id, type, step, page_number, attempt, engine, duration_ms, error_code, detail, at
+     FROM job_events WHERE job_id = $1 ORDER BY at, created_at`,
+    [jobId]
+  );
+}
+
+export async function getDocument(
+  tx: Tx,
+  documentId: string
+): Promise<Record<string, unknown> | undefined> {
+  const rows = await tx.query(
+    `SELECT id, sha256, title, filename, byte_size, page_count, has_text_layer, document_class,
+            status, created_at
+     FROM documents WHERE id = $1`,
+    [documentId]
+  );
+  return rows[0];
+}

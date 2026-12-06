@@ -6,7 +6,19 @@ One command starts the whole pipeline on your machine: upload a PDF, watch it go
 make local
 ```
 
-Then open **http://localhost:8787/**, pick a PDF and press **Upload and remediate**. The table refreshes while the job runs; when it finishes, **Download PDF** gets the output.
+Then open **http://localhost:8787/**, choose **New job**, pick a PDF and press **Upload and remediate**. The console opens that job's page and refreshes it while the job runs.
+
+## Inspect a job
+
+The console's **Jobs** list links each job to its page (`http://localhost:8787/#/jobs/<id>`), which shows:
+
+- **Steps**: split, pages, merge, validate, evidence and finish, each with its status, number of attempts, start time, duration and a timeline bar. A step with more than one attempt was retried; a failed attempt shows its error code.
+- **Pages**: every page's status and attempts, with retried and failed pages marked. Open a failed page's result to see each attempt and its error. There is one group of columns per engine, so when a second engine runs the same page the two sit side by side. **source** and **tagged** download the page before and after tagging.
+- **Validation**: whether veraPDF judged the output compliant, rules and checks passed and failed, and a table of the failed rules (clause, test, failed checks, description).
+- **Evidence pack**: the manifest, and a fresh check of it: the signature is verified against the signing key, every file in the pack is hashed again, and the artifacts it lists are compared with the copies in R2.
+- **Downloads**: the original, the output, the veraPDF report, and the whole view as JSON.
+
+The same data is one API call, `GET /v1/jobs/<id>/inspect`, whose shape (`JobInspection`) is defined in `workers/pipeline/src/inspection.ts` for the dashboard to reuse. Step and page timings come from the `job_events` table, which the `job-events` Queue consumer fills from the Workflow's events.
 
 Stop everything with Ctrl-C. Postgres keeps running in Docker (`docker compose stop postgres` stops it).
 
@@ -63,6 +75,9 @@ curl -s http://localhost:8787/v1/jobs/<id>               # status, page counts, 
 curl -s http://localhost:8787/v1/jobs/<id>/pages         # one row per page: status, attempts, errors
 curl -s -o out.pdf http://localhost:8787/v1/jobs/<id>/output
 curl -s http://localhost:8787/v1/jobs/<id>/validation    # the veraPDF report
+curl -s http://localhost:8787/v1/jobs/<id>/inspect       # everything above in one JSON (JobInspection)
+curl -s -o in.pdf http://localhost:8787/v1/jobs/<id>/original
+curl -s -o p3.pdf http://localhost:8787/v1/jobs/<id>/pages/3/tagged   # or /source
 ```
 
 Upload options, as form fields or query parameters:

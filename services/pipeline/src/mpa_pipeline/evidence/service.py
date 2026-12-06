@@ -43,6 +43,7 @@ from mpa_pipeline.evidence.store import (
     S3EvidenceStore,
     StoreError,
 )
+from mpa_pipeline.evidence.verify import ARTIFACTS, verify_signature
 from mpa_pipeline.models import EvidenceManifest
 from mpa_pipeline.signing import KmsSigner, LocalKeySigner, Signer, SigningError
 from mpa_pipeline.storage.keys import evidence_prefix
@@ -170,6 +171,66 @@ class EvidenceService:
             evidence_json=pack.evidence,
             files=tuple(stored),
         )
+
+    def inspect(self, prefix: str) -> dict[str, Any]:
+        """Read a stored pack back and check it, as a customer would offline.
+
+        Checks the manifest signature against the signer's public key and the
+        SHA-256 and size of every pack file in the store. Entries under
+        ``artifacts/`` live in R2, not here: they are returned for the caller
+        to compare with its own copies.
+        """
+        if not prefix or not prefix.endswith("/") or ".." in prefix.split("/"):
+            raise EvidenceError("INVALID_REQUEST", "prefix must be a pack prefix")
+        try:
+            manifest_bytes = self.store.get(prefix + MANIFEST)
+            signature = self.store.get(prefix + SIGNATURE)
+        except StoreError as error:
+            raise EvidenceError("STORE_FAILED", str(error)) from error
+        if manifest_bytes is None or signature is None:
+            raise EvidenceError("NOT_FOUND", f"no complete pack at {prefix}")
+        try:
+            signature_valid = verify_signature(
+                self.signer.public_key_pem(), manifest_bytes, signature
+            )
+        except Exception as error:  # a bad key or KMS error is a failed check
+            raise EvidenceError(
+                "VERIFY_FAILED", f"{type(error).__name__}: {error}"
+            ) from error
+        manifest = EvidenceManifest.model_validate_json(manifest_bytes)
+        checked: list[str] = []
+        mismatched: list[str] = []
+        missing: list[str] = []
+        artifacts: list[dict[str, Any]] = []
+        for entry in manifest.entries:
+            if entry.path.startswith(ARTIFACTS):
+                artifacts.append(
+                    {"path": entry.path, "sha256": entry.sha256, "bytes": entry.bytes}
+                )
+                continue
+            try:
+                body = self.store.get(prefix + entry.path)
+            except StoreError as error:
+                raise EvidenceError("STORE_FAILED", str(error)) from error
+            if body is None:
+                missing.append(entry.path)
+            elif _sha256(body) != entry.sha256 or len(body) != entry.bytes:
+                mismatched.append(entry.path)
+            else:
+                checked.append(entry.path)
+        return {
+            "evidence_prefix": prefix,
+            "manifest": json.loads(manifest_bytes),
+            "manifest_sha256": _sha256(manifest_bytes),
+            "signature_alg": self.signer.algorithm,
+            "signing_key": manifest.signing_key_arn or self.signer.key_id,
+            "signature_valid": signature_valid,
+            "checked": checked,
+            "mismatched": mismatched,
+            "missing": missing,
+            "artifacts": artifacts,
+            "ok": signature_valid and not mismatched and not missing,
+        }
 
     def handle(self, body: Mapping[str, Any]) -> dict[str, Any]:
         result: dict[str, Any] = self.create(self.parse(body)).model_dump(mode="json")

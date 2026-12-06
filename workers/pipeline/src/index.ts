@@ -33,7 +33,7 @@ export default {
     }
   },
 
-  async queue(batch: MessageBatch<JobEvent>): Promise<void> {
-    await handleJobEvents(batch);
+  async queue(batch: MessageBatch<JobEvent>, env: Env): Promise<void> {
+    await handleJobEvents(batch, env);
   },
 } satisfies ExportedHandler<Env, JobEvent>;

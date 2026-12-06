@@ -46,12 +46,22 @@ export interface Env {
   MAX_UPLOAD_BYTES?: string;
 }
 
+/**
+ * A stage event on the `job-events` Queue. The consumer mirrors each one into `job_events`
+ * (services/db 0004), which the job timeline reads. `id` makes a redelivery a no-op.
+ */
 export interface JobEvent {
+  id: string;
   type:
     | 'job.created'
     | 'job.cache_hit'
     | 'job.started'
+    | 'step.started'
+    | 'step.finished'
+    | 'step.failed'
+    | 'page.attempt'
     | 'page.tagged'
+    | 'page.attempt_failed'
     | 'page.failed'
     | 'job.completed'
     | 'job.partial'
@@ -59,6 +69,15 @@ export interface JobEvent {
   job_id: string;
   tenant_id: string;
   at: string;
+  /** split, merge, validate, evidence, finish; or `page N` for page events. */
+  step?: string;
+  page?: number;
+  /** 1 for the first try; a retried step or page counts up. */
+  attempt?: number;
+  /** The engine that tagged a page, so runs of several engines can sit side by side. */
+  engine?: string;
+  duration_ms?: number;
+  error_code?: string;
   detail?: Record<string, unknown>;
 }
 
