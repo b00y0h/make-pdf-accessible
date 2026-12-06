@@ -127,7 +127,8 @@ describe('check-banned-phrases CLI', () => {
     const result = run(dir);
     assert.equal(result.status, 1, result.stdout + result.stderr);
     assert.match(result.stderr, /Banned phrases found/);
-    assert.match(result.stderr, /pages\/home\.tsx:2: "fully compliant"/);
+    // Anchored: the path is relative to the scanned directory, not the app root.
+    assert.match(result.stderr, /^ {2}pages\/home\.tsx:2: "fully compliant"$/m);
     assert.doesNotMatch(result.stderr, /clean\.md/);
   });
 

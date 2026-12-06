@@ -672,6 +672,7 @@ for (const { route, source } of LEAD_PAGES) {
       await expect(form(page).getByRole('alert')).toContainText(
         'We could not reach the service'
       );
+      await expect(form(page).getByRole('alert')).toBeFocused();
       await expectLeadKept(page);
     });
 
@@ -689,6 +690,7 @@ for (const { route, source } of LEAD_PAGES) {
         .fill('spam.example', { force: true });
       await form(page).getByRole('button').click();
       await expect(page.getByRole('status')).toBeVisible();
+      await expect(page.getByRole('status').getByRole('heading')).toBeFocused();
       await page.waitForTimeout(300);
       expect(requests.count).toBe(0);
     });
