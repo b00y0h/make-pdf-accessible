@@ -91,6 +91,7 @@ jobs:
           # Install service-specific dependencies
           pip install -r services/api/requirements.txt
           pip install -r services/worker/requirements.txt
+          pip install -e services/db
 
       - name: Run Python linting
         run: |
@@ -136,6 +137,65 @@ jobs:
 
       - name: Type-check (mypy --strict)
         run: mypy
+
+      - name: Test
+        run: pytest -q
+
+  # Database package: migrations, row-level security and tenant isolation
+  # against a real Postgres 17, migrated by a non-superuser owner as on Neon
+  db-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      DATABASE_MIGRATOR_URL: postgresql://migrator:migrator_dev@localhost:5432/mpa
+      DATABASE_URL: postgresql://app_rw:app_rw_dev@localhost:5432/mpa
+      MPA_DB_TEST_URL: postgresql://migrator:migrator_dev@localhost:5432/postgres
+      MPA_DB_REQUIRE_DATABASE: '1'
+    defaults:
+      run:
+        working-directory: services/db
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the package
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[dev]"
+
+      - name: Lint
+        run: |
+          ruff check .
+          black --check .
+
+      - name: Type-check (mypy --strict)
+        run: mypy
+
+      - name: Create the migrator role (as on Neon)
+        run: psql -v ON_ERROR_STOP=1 -f docker/init-migrator.sql
+
+      - name: Migrate, then fail on any table without forced RLS
+        run: |
+          mpa-db migrate
+          mpa-db check-rls
 
       - name: Test
         run: pytest -q
@@ -334,6 +394,7 @@ jobs:
       - python-tests
       - pipeline-tests
       - pipeline-containers
+      - db-tests
       - javascript-tests
       - dashboard-auth-tests
       - build-verification
@@ -362,6 +423,11 @@ jobs:
 
           if [ "${{ needs.pipeline-containers.result }}" != "success" ]; then
             echo "❌ Pipeline container checks failed or were skipped"
+            exit 1
+          fi
+
+          if [ "${{ needs.db-tests.result }}" != "success" ]; then
+            echo "❌ Database package tests failed or were skipped"
             exit 1
           fi
 

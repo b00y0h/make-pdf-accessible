@@ -338,6 +338,18 @@ async def health_check() -> HealthResponse:
         logger.error(f"AWS health check failed: {e}")
         dependencies["aws"] = "unhealthy"
 
+    from fastapi.concurrency import run_in_threadpool
+
+    from .db import check_database, database_configured
+
+    if database_configured():
+        try:
+            ok = await run_in_threadpool(check_database)
+            dependencies["postgres"] = "healthy" if ok else "wrong role"
+        except Exception as e:
+            logger.error(f"Postgres health check failed: {e}")
+            dependencies["postgres"] = "unhealthy"
+
     # Determine overall status
     overall_status = (
         "healthy"
