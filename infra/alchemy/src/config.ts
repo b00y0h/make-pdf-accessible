@@ -69,6 +69,17 @@ export interface EnvironmentConfig {
   readonly pageConcurrencyByTier: Readonly<Record<Tier, number>>;
   /** Instance size and ceiling for each Container class. */
   readonly containers: Readonly<Record<ContainerName, ContainerSizing>>;
+  /**
+   * Object Lock mode of the evidence bucket (ADR-0004): COMPLIANCE in prod, where nobody can
+   * delete or shorten a pack before it expires; GOVERNANCE in dev and staging, so test packs can
+   * be removed by a principal holding s3:BypassGovernanceRetention.
+   */
+  readonly evidenceObjectLockMode: "GOVERNANCE" | "COMPLIANCE";
+  /**
+   * Default evidence retention in days (ADR-0004: 3 years). The evidence step also sets each
+   * object's retain-until date from the tenant's retention, which can extend but never shorten it.
+   */
+  readonly evidenceRetentionDays: number;
 }
 
 export const ACCOUNTS: Record<AccountName, AccountConfig> = {
@@ -97,6 +108,9 @@ const noExtraCsp = { connectSrc: [], frameSrc: [], scriptSrc: [] } as const;
 // The defaults the remediation PRD gives (50 Team, 200 Campus, 500 System).
 const pageConcurrency = { free: 10, team: 50, campus: 200, system: 500 } as const;
 
+/** ADR-0004: evidence is kept 3 years by default. */
+export const DEFAULT_EVIDENCE_RETENTION_DAYS = 1095;
+
 // Small ceilings outside prod keep a runaway test from costing money. The engine and validators
 // need the most memory (PDFix and veraPDF on large documents); the API stays small.
 const containersFor = (scale: number): Record<ContainerName, ContainerSizing> => ({
@@ -117,6 +131,8 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
+    evidenceObjectLockMode: "GOVERNANCE",
+    evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
   },
   staging: {
     name: "staging",
@@ -126,6 +142,8 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
+    evidenceObjectLockMode: "GOVERNANCE",
+    evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
   },
   prod: {
     name: "prod",
@@ -135,6 +153,8 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(10),
+    evidenceObjectLockMode: "COMPLIANCE",
+    evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
   },
 };
 
@@ -199,7 +219,7 @@ export const awsSliceNames = (env: EnvironmentConfig) => {
     /** Object Lock bucket for the monthly audit exports (Enterprise Spec 4). */
     auditExportBucket: `${prefix}-audit-exports-${account.accountId}`,
     /** Asymmetric key that signs evidence packs. */
-    evidenceSigningKeyAlias: `alias/${prefix}-evidence-signing`,
+    evidenceSigningKeyAlias: `alias/${prefix}-evidence-signing` as const,
     /** Prefix of the tier keys (`-team`, `-campus`) and System tenants' keys (`-tenant-<id>`). */
     dataKeyAliasPrefix: `alias/${prefix}-data-`,
     /** SES sending identity. */

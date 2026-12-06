@@ -1,4 +1,4 @@
-.PHONY: local local-reset local-e2e test-worker init test test-dev test-pipeline typecheck-pipeline test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs
+.PHONY: local local-reset local-e2e test-worker init test test-dev test-pipeline typecheck-pipeline test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs pipeline-up evidence-e2e
 
 # Default target
 help:
@@ -40,6 +40,8 @@ help:
 	@echo "  test-pipeline - Run the pipeline package's tests"
 	@echo "  typecheck-pipeline - Type-check the pipeline package (mypy --strict)"
 	@echo "  test-worker   - Type-check and unit-test the pipeline Worker (workers/pipeline)"
+	@echo "  pipeline-up       - Start moto, the veraPDF validator and the evidence service (Docker)"
+	@echo "  evidence-e2e      - Validate, write and verify an evidence pack against pipeline-up"
 	@echo ""
 	@echo "✨ Code Quality:"
 	@echo "  lint          - Run linters"
@@ -154,6 +156,13 @@ db-reset:
 
 db-psql:
 	docker-compose exec -e PGPASSWORD=app_rw_dev postgres psql -h localhost -U app_rw -d mpa
+# Pipeline Spec 4 services: moto (S3 Object Lock + KMS), validator-verapdf, evidence
+pipeline-up:
+	docker compose --profile pipeline up -d --build --wait moto validator-verapdf evidence
+
+evidence-e2e: venv/.mpa-pipeline-installed
+	./venv/bin/pip install -q -e "services/pipeline[aws]"
+	./venv/bin/python services/pipeline/scripts/evidence_e2e.py
 
 # Run linters
 lint:
