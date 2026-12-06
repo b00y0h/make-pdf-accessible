@@ -9,7 +9,8 @@ upload:
     <PUBLIC_PDF_CHECK_PREFIX><check_id>.pdf   the upload
     <PUBLIC_PDF_CHECK_PREFIX><check_id>.json  the result
 
-Both expire with the bucket's lifecycle rule, so no database is involved.
+No database is involved. Both objects should expire with a lifecycle rule on
+the bucket; none exists yet (the bucket has not returned in ``infra/alchemy``).
 
 The summary is a factual record only. Nothing here grades the file or says
 whether it meets a standard: a PDF/UA claim in the metadata is reported as a
@@ -87,8 +88,9 @@ def get_s3_client():
     CSP ``connect-src`` (and the bucket's CORS rule) must allow before the check
     is turned on: ``https://<bucket>.s3.<region>.amazonaws.com``, the bucket's
     regional domain name. Neither exists yet: both wait for the upload bucket
-    to return in ``infra/alchemy`` (ADR-0012). The regional endpoint is set explicitly because in us-east-1
-    botocore would otherwise sign for the global ``<bucket>.s3.amazonaws.com``.
+    to return in ``infra/alchemy`` (ADR-0012). The regional endpoint is set
+    explicitly because in us-east-1 botocore would otherwise sign for the
+    global ``<bucket>.s3.amazonaws.com``.
 
     Credentials come from boto3's default chain, not from settings: on Lambda
     they are temporary role credentials, and the presigned URL must carry their
