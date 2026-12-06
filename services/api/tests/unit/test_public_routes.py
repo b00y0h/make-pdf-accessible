@@ -172,6 +172,20 @@ class TestSiteReportValidation:
         assert "website" in message.lower()
         assert sink.records == []
 
+    def test_trailing_dot_host_is_accepted(self, client, sink):
+        response = client.post(
+            SITE_REPORT, json=site_report_body(site_url="https://example.edu.")
+        )
+        assert response.status_code == 202, response.text
+        assert sink.records[0].domain == "example.edu"
+
+    def test_bad_source_gets_the_generic_message(self, client, sink):
+        message = assert_message(
+            client.post(SITE_REPORT, json=site_report_body(source="x" * 65)), 422
+        )
+        assert "pilot" not in message.lower()
+        assert sink.records == []
+
     def test_http_scheme_is_accepted(self, client, sink):
         response = client.post(
             SITE_REPORT, json=site_report_body(site_url="http://example.edu")
@@ -250,6 +264,15 @@ class TestSiteReportDomainLimit:
         clock.now += 2
         assert client.post(SITE_REPORT, json=site_report_body()).status_code == 202
 
+    def test_window_ends_exactly_24_hours_later(self, client, sink, clock):
+        assert client.post(SITE_REPORT, json=site_report_body()).status_code == 202
+        # The 429 one second early also runs the sweep, so the next request is
+        # decided by the window check alone.
+        clock.now += public.DAY_SECONDS - 1
+        assert client.post(SITE_REPORT, json=site_report_body()).status_code == 429
+        clock.now += 1
+        assert client.post(SITE_REPORT, json=site_report_body()).status_code == 202
+
     def test_limit_comes_from_settings(self, client, sink, clock, monkeypatch):
         monkeypatch.setattr(settings, "public_site_report_per_domain_per_day", 2)
         assert client.post(SITE_REPORT, json=site_report_body()).status_code == 202
@@ -323,6 +346,28 @@ class TestLeads:
         assert response.status_code == 202, response.text
         assert sink.records[0].source == "contact"
 
+    def test_blank_optional_fields_are_accepted(self, client, sink):
+        response = client.post(
+            LEADS,
+            json=lead_body(email="pat@college.example.org", website="", role=""),
+        )
+
+        assert response.status_code == 202, response.text
+        record = sink.records[0]
+        assert record.domain is None
+        assert record.fields["website"] is None
+
+    def test_blank_website_logs_the_email_domain(self, client, caplog):
+        caplog.set_level(logging.INFO)
+
+        response = client.post(
+            LEADS, json=lead_body(email="pat@college.example.org", website="")
+        )
+
+        assert response.status_code == 202, response.text
+        assert "domain=college.example.org" in caplog.text
+        assert "pat@" not in caplog.text
+
     @pytest.mark.parametrize(
         "overrides, word",
         [
@@ -391,6 +436,15 @@ class TestLeads:
         clock.now += 60 * 60 - 1
         assert client.post(LEADS, json=lead_body(), headers=headers).status_code == 429
         clock.now += 2
+        assert client.post(LEADS, json=lead_body(), headers=headers).status_code == 202
+
+    def test_window_ends_exactly_an_hour_later(self, client, sink, clock):
+        headers = {"X-Forwarded-For": "203.0.113.7"}
+        for _ in range(5):
+            client.post(LEADS, json=lead_body(), headers=headers)
+        clock.now += public.HOUR_SECONDS - 1
+        assert client.post(LEADS, json=lead_body(), headers=headers).status_code == 429
+        clock.now += 1
         assert client.post(LEADS, json=lead_body(), headers=headers).status_code == 202
 
     def test_limit_comes_from_settings(self, client, sink, clock, monkeypatch):
@@ -548,6 +602,37 @@ class TestCaptcha:
         client.post(SITE_REPORT, json=site_report_body())
         monkeypatch.setattr(settings, "captcha_provider", "none")
         assert client.post(SITE_REPORT, json=site_report_body()).status_code == 202
+
+    def test_failed_verification_is_400(self, client, sink, clock, monkeypatch):
+        monkeypatch.setattr(settings, "captcha_provider", "turnstile")
+        seen = []
+
+        def reject(token, ip):
+            seen.append((token, ip))
+            return False
+
+        monkeypatch.setattr(public, "verify_captcha", reject)
+
+        message = assert_message(
+            client.post(
+                LEADS,
+                json=lead_body(captcha_token="tok"),
+                headers={"X-Forwarded-For": "203.0.113.7"},
+            ),
+            400,
+        )
+
+        assert "did not pass" in message
+        assert seen == [("tok", "203.0.113.7")]
+        assert sink.records == []
+
+    def test_passed_verification_is_accepted(self, client, sink, monkeypatch):
+        monkeypatch.setattr(settings, "captcha_provider", "turnstile")
+        monkeypatch.setattr(public, "verify_captcha", lambda token, ip: True)
+
+        response = client.post(SITE_REPORT, json=site_report_body(captcha_token="t"))
+
+        assert response.status_code == 202, response.text
 
     def test_verify_captcha_none_accepts(self):
         assert public_intake.verify_captcha(None, "203.0.113.7") is True
