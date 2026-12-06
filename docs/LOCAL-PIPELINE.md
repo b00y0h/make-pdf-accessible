@@ -12,12 +12,12 @@ Stop everything with Ctrl-C. Postgres keeps running in Docker (`docker compose s
 
 ## What you need
 
-| Tool                       | Version | Why                                                                |
-| -------------------------- | ------- | ------------------------------------------------------------------ |
-| Docker (Desktop or Engine) | any     | Postgres 17, the veraPDF validator and moto (S3 and KMS stand-ins) |
-| Node.js                    | 22.12+  | `wrangler dev`, which runs the Worker on the real Workers runtime  |
-| pnpm                       | 8+      | the Worker's dependencies (`corepack enable` installs it)          |
-| Python                     | 3.11+   | the pipeline service (split, tag, merge, evidence)                 |
+| Tool                       | Version | Why                                                                                                                                              |
+| -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Docker (Desktop or Engine) | any     | Postgres 17, the veraPDF validator and moto (S3 and KMS stand-ins)                                                                               |
+| Node.js                    | 22.12+  | `wrangler dev`, which runs the Worker on the real Workers runtime                                                                                |
+| pnpm                       | 8+      | the Worker's dependencies (`corepack enable` installs it)                                                                                        |
+| Python                     | 3.11+   | the pipeline service; with [uv](https://docs.astral.sh/uv/) (`brew install uv`) the script fetches the pinned 3.12 itself, since macOS ships 3.9 |
 
 The first run takes a few minutes: it builds the validator image (Java and veraPDF), creates `services/pipeline/.venv` and installs the Worker's packages. Later runs start in seconds.
 
