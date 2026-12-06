@@ -88,7 +88,7 @@ stamp="$VENV/.installed"
 if [ ! -f "$stamp" ] || [ "$PIPELINE/pyproject.toml" -nt "$stamp" ]; then
   say "Installing services/pipeline into its venv"
   "$VENV/bin/pip" install --quiet --upgrade pip
-  "$VENV/bin/pip" install --quiet -e "$PIPELINE[dev]"
+  "$VENV/bin/pip" install --quiet -e "$PIPELINE[dev,aws]"
   touch "$stamp"
 fi
 
@@ -106,28 +106,42 @@ fi
 vars=()
 pipeline_env=(MPA_DEBUG_FAULTS=1 EVIDENCE_ENABLED=0)
 compose_services="$(cd "$ROOT" && "${COMPOSE[@]}" --profile pipeline config --services 2>/dev/null || true)"
-if [ "$validation" = 1 ] && grep -qx "validator-verapdf" <<<"$compose_services"; then
-  extra=(validator-verapdf)
-  grep -qx "moto" <<<"$compose_services" && extra+=(moto)
-  say "Starting ${extra[*]} (Docker Compose profile pipeline)"
-  (cd "$ROOT" && "${COMPOSE[@]}" --profile pipeline up -d --wait "${extra[@]}")
-  vars+=(--var "VALIDATOR_URL:http://127.0.0.1:$VALIDATOR_PORT")
-  if "$VENV/bin/python" -c "import mpa_pipeline.evidence.service" 2>/dev/null && grep -qx "moto" <<<"$compose_services"; then
+has_service() { grep -qx "$1" <<<"$compose_services"; }
+if [ "$validation" = 1 ]; then
+  extra=()
+  has_service moto && extra+=(moto)
+  has_service validator-verapdf && extra+=(validator-verapdf)
+  if [ "${#extra[@]}" -gt 0 ]; then
+    say "Starting ${extra[*]} (Docker Compose profile pipeline; the first build takes a few minutes)"
+    (cd "$ROOT" && "${COMPOSE[@]}" --profile pipeline up -d --build --wait "${extra[@]}") ||
+      fail "the validator or evidence services did not start; retry with --no-validation to skip them"
+  fi
+  if has_service validator-verapdf; then
+    vars+=(--var "VALIDATOR_URL:http://127.0.0.1:$VALIDATOR_PORT")
+  else
+    say "No validator service: validation is recorded as not_run"
+  fi
+  if has_service moto && "$VENV/bin/python" -c "import boto3, mpa_pipeline.evidence.service" 2>/dev/null; then
     vars+=(--var "EVIDENCE_ENABLED:1")
+    # The evidence step runs inside the pipeline service; these match the `evidence`
+    # service in docker-compose.yml (moto stands in for S3 Object Lock and KMS).
     pipeline_env=(
       MPA_DEBUG_FAULTS=1
       EVIDENCE_ENABLED=1
-      EVIDENCE_SIGNER="${EVIDENCE_SIGNER:-kms}"
-      EVIDENCE_BUCKET="${EVIDENCE_BUCKET:-mpa-local-evidence}"
-      EVIDENCE_KMS_KEY_ID="${EVIDENCE_KMS_KEY_ID:-alias/mpa-local-evidence}"
-      AWS_ENDPOINT_URL="${AWS_ENDPOINT_URL:-http://127.0.0.1:5050}"
-      AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-testing}"
-      AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-testing}"
-      AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+      AWS_ENDPOINT_URL=http://127.0.0.1:5050
+      AWS_ACCESS_KEY_ID=testing
+      AWS_SECRET_ACCESS_KEY=testing
+      AWS_DEFAULT_REGION=us-east-1
+      EVIDENCE_BOOTSTRAP_LOCAL=1
+      EVIDENCE_BUCKET=mpa-evidence-local
+      EVIDENCE_KMS_KEY_ID=alias/mpa-evidence-local
+      EVIDENCE_KMS_RAW_MESSAGES=1
+      EVIDENCE_OBJECT_LOCK_MODE=GOVERNANCE
+      EVIDENCE_RETENTION_DAYS=1
     )
+  else
+    say "No evidence store: evidence is recorded as not_run"
   fi
-elif [ "$validation" = 1 ]; then
-  say "No validator service in docker-compose.yml yet: validation and evidence are recorded as not_run"
 fi
 
 # --- Run ------------------------------------------------------------------------------------

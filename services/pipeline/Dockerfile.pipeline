@@ -13,7 +13,7 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install .
+RUN pip install ".[aws]"
 
 USER pipeline
 EXPOSE 8080

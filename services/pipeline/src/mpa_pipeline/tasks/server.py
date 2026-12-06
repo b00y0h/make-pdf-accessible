@@ -104,18 +104,22 @@ class Stats:
 
 
 def load_evidence_handler() -> EvidenceHandler | None:
-    """The evidence step (Spec 4), or None when it is not installed."""
+    """The evidence step (Spec 4) built once from the environment, or None.
+
+    None when ``mpa_pipeline.evidence`` or its AWS extra is not installed. A
+    misconfigured evidence store fails here, at startup, not on the first job.
+    """
     try:
         module = importlib.import_module("mpa_pipeline.evidence.service")
+        service = module.evidence_service_from_env()
     except ImportError:
         return None
-    build = getattr(module, "evidence_service_from_env", None)
-    handle = getattr(module, "handle_evidence", None)
-    if handle is None:
-        return None
-    if build is not None:
-        build()  # fail at startup, not on the first job, if it is misconfigured
-    handler: EvidenceHandler = handle
+    handle = module.handle_evidence
+
+    def handler(body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = handle(body, service)
+        return result
+
     return handler
 
 
