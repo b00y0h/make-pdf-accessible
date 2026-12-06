@@ -9,12 +9,7 @@ from fastapi import Depends, FastAPI, HTTPException, status
 sys.path.append(os.path.join(os.path.dirname(__file__), "../../shared"))
 
 from auth import UserInfo, get_admin_user, get_current_user, require_admin
-from quota_enforcement import (
-    QuotaType,
-    check_processing_quota,
-    increment_processing_usage,
-    validator_quota_enforcer,
-)
+from quota_enforcement import validator_quota_enforcer
 from timeout_enforcement import check_timeouts, get_timeout_stats
 
 logger = logging.getLogger(__name__)
@@ -36,86 +31,27 @@ def health_check():
     return {"status": "healthy"}
 
 
+# No PDF validator is wired into this service yet (Remediation Pipeline Spec 4
+# adds veraPDF and the evidence pack). The heuristic service that used to score
+# the app's own JSON, never the produced PDF, was removed; these endpoints now
+# say plainly that validation is unavailable instead of returning a score.
+VALIDATOR_NOT_CONFIGURED = {
+    "error_code": "VALIDATOR_NOT_CONFIGURED",
+    "message": "PDF validation is not available: no validator is configured",
+}
+
+
 @app.post("/validate")
 async def validate_document(
     document_data: dict[str, Any], current_user: UserInfo = Depends(get_current_user)
 ) -> dict[str, Any]:
     """
     Validate a PDF document
-    Requires authentication and respects processing quotas
+    Requires authentication
     """
-    # Check processing quota before starting validation
-    if current_user.org_id:
-        can_proceed = await check_processing_quota(current_user.org_id, "validator")
-        if not can_proceed:
-            # Get quota status for detailed error
-            if validator_quota_enforcer:
-                status_info = await validator_quota_enforcer.get_quota_status(
-                    current_user.org_id, QuotaType.PROCESSING_MONTHLY
-                )
-                if status_info:
-                    raise HTTPException(
-                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                        detail=f"Monthly processing quota exceeded ({status_info.current_usage}/{status_info.limit}). Please upgrade your plan or wait for quota reset.",
-                    )
-
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Processing quota exceeded. Please try again later.",
-            )
-
-    # Perform validation logic using enhanced PDF/UA validation service
-    doc_id = document_data.get("doc_id")
-    tagged_pdf_s3_key = document_data.get("tagged_pdf_s3_key")
-    document_structure = document_data.get("document_structure", {})
-    alt_text_data = document_data.get("alt_text_data")
-
-    # Import and use enhanced validation service
-    try:
-        from validation_service import get_validation_service
-
-        validation_service = get_validation_service()
-
-        # Run comprehensive PDF/UA validation
-        validation_report = validation_service.validate_pdf_ua_compliance(
-            doc_id=doc_id,
-            tagged_pdf_s3_key=tagged_pdf_s3_key,
-            document_structure=document_structure,
-            alt_text_data=alt_text_data,
-        )
-
-        validation_result = {
-            "message": "Document validation completed",
-            "user_id": current_user.sub,
-            "user_role": current_user.role,
-            "org_id": current_user.org_id,
-            "document_id": doc_id,
-            "validation_status": "completed",
-            "overall_score": validation_report.get("overallScore", 0.0),
-            "pdf_ua_compliant": validation_report.get("pdfUaCompliant", False),
-            "wcag_level": validation_report.get("wcagLevel"),
-            "issues_count": len(validation_report.get("issues", [])),
-            "recommendations": validation_report.get("recommendations", []),
-        }
-
-    except Exception as e:
-        logger.warning(f"Enhanced validation failed, using basic validation: {e}")
-        # Fallback to basic validation
-        validation_result = {
-            "message": "Document validation initiated (basic mode)",
-            "user_id": current_user.sub,
-            "user_role": current_user.role,
-            "org_id": current_user.org_id,
-            "document_id": doc_id,
-            "validation_status": "in_progress",
-            "estimated_completion": "2-5 minutes",
-        }
-
-    # Record quota usage after successful validation start
-    if current_user.org_id:
-        await increment_processing_usage(current_user.org_id, "validator")
-
-    return validation_result
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=VALIDATOR_NOT_CONFIGURED
+    )
 
 
 @app.get("/validate/{doc_id}/status")
@@ -128,9 +64,8 @@ def get_validation_status(
     """
     return {
         "doc_id": doc_id,
-        "status": "completed",
-        "validation_result": "passed",
-        "user_id": current_user.sub,
+        "status": "skipped",
+        "reason": "validator not configured",
     }
 
 
@@ -140,21 +75,15 @@ def get_validation_report(
 ) -> dict[str, Any]:
     """
     Get detailed validation report for a document
-    Requires authentication - user can only access their own documents unless admin
+    Requires authentication
     """
-    # In a real implementation, you'd check document ownership here
-    # For now, we'll just return the report
-    return {
-        "doc_id": doc_id,
-        "validation_report": {
-            "file_format": "valid_pdf",
-            "accessibility_score": 95,
-            "issues_found": 2,
-            "recommendations": ["Add alt text to images", "Improve heading structure"],
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail={
+            "error_code": "NO_VALIDATION_REPORT",
+            "message": f"No validation report exists for document {doc_id}",
         },
-        "requested_by": current_user.sub,
-        "user_role": current_user.role,
-    }
+    )
 
 
 @app.delete("/validate/{doc_id}")
@@ -165,11 +94,9 @@ def delete_validation_data(
     Delete validation data for a document
     Requires admin role
     """
-    return {
-        "message": f"Validation data for document {doc_id} has been deleted",
-        "deleted_by": current_user.sub,
-        "admin_action": True,
-    }
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED, detail=VALIDATOR_NOT_CONFIGURED
+    )
 
 
 @app.get("/quota/status")
@@ -264,10 +191,10 @@ async def get_validation_stats(
     Get validation statistics
     Admin only endpoint
     """
-    stats = {
-        "total_validations": 1250,
-        "validations_today": 47,
-        "average_score": 87.3,
+    # No validations run until a validator is configured, so there are no
+    # counts or scores to report.
+    stats: dict[str, Any] = {
+        "validator_configured": False,
         "admin_user": current_user.sub,
     }
 

@@ -23,7 +23,7 @@ def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, A
 
         logger.info(f"Sending notifications for document {doc_id} with status {status}")
 
-        # Mock notification - in real implementation:
+        # Not wired yet. A real implementation will:
         # 1. Update DynamoDB Documents table with final status
         # 2. Create completion record with all S3 keys and results
         # 3. Send SNS notification to configured topics
@@ -31,7 +31,8 @@ def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, A
         # 5. Update job status in Jobs table
         # 6. Log completion metrics
 
-        notifications_sent = 2  # SNS + webhook (mock)
+        # Nothing is sent yet: no SNS topic or webhook delivery is wired here.
+        notifications_sent = 0
         processing_time = time.time() - start_time
 
         if status == "completed":
@@ -39,12 +40,12 @@ def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, A
             logger.info(f"Document {doc_id} processing completed successfully")
             logger.info(f"Results: {json.dumps(results, indent=2)}")
 
-            # Mock DynamoDB update
+            # Record that would be written on completion (not persisted yet)
             {
                 "docId": doc_id,
                 "status": "completed",
                 "completedAt": int(time.time()),
-                "accessibilityScore": results.get("validationScore", 0),
+                "accessibilityScore": results.get("validationScore"),
                 "taggedPdfUrl": results.get("taggedPdfS3Key"),
                 "htmlUrl": results.get("htmlS3Key"),
                 "epubUrl": results.get("epubS3Key"),
@@ -61,7 +62,7 @@ def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, A
             logger.error(f"Document {doc_id} processing failed at step {step}")
             logger.error(f"Error: {json.dumps(error, indent=2)}")
 
-            # Mock DynamoDB update for failure
+            # Record that would be written on failure (not persisted yet)
             {
                 "docId": doc_id,
                 "status": "failed",
@@ -72,7 +73,7 @@ def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, A
 
             metrics.add_metric(name="DocumentsFailed", unit="Count", value=1)
 
-        # Mock webhook notification
+        # Webhook payload that would be sent (not sent yet)
         if status == "completed":
             {
                 "event": "document_processing_completed",

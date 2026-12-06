@@ -1,4 +1,4 @@
-import time
+import os
 from typing import Any
 
 from aws_lambda_powertools import Logger, Metrics, Tracer
@@ -12,45 +12,28 @@ metrics = Metrics(namespace="PDF-Accessibility", service="pdf-tagger")
 @tracer.capture_lambda_handler
 @metrics.log_metrics(capture_cold_start_metric=True)
 def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, Any]:
-    """Tag PDF with accessibility metadata using pikepdf."""
-    start_time = time.time()
+    """Tag a PDF through the configured remediation engine.
 
-    try:
-        doc_id = event.get("docId") or event.get("doc_id")
-        logger.info(f"Starting PDF tagging for document {doc_id}")
+    No tagging engine is wired yet (Remediation Pipeline Spec 3 adds PDFix behind
+    the engine adapter). Until ``ENGINE_DEFAULT`` names one, this step reports a
+    structured failure instead of claiming tags it did not apply.
+    """
+    doc_id = event.get("docId") or event.get("doc_id")
+    engine = os.environ.get("ENGINE_DEFAULT")
 
-        # Mock PDF tagging - in real implementation:
-        # 1. Load original PDF from S3
-        # 2. Load document structure and alt text data
-        # 3. Use pikepdf to inject accessibility tags:
-        #    - H1-H6 tags for headings
-        #    - List structure tags
-        #    - Table structure tags
-        #    - Figure tags with alt text
-        #    - Reading order
-        #    - Language settings
-        # 4. Save tagged PDF to S3
-
-        tags_applied = 25  # Mock value
-        processing_time = time.time() - start_time
-
-        tagged_pdf_s3_key = f"pdf-accessible/{doc_id}/document_tagged.pdf"
-
-        logger.info(f"Applied {tags_applied} accessibility tags")
-        logger.info(f"Saved tagged PDF to {tagged_pdf_s3_key}")
-
+    if not engine:
+        logger.warning(f"No tagging engine configured; not tagging document {doc_id}")
         return {
             "doc_id": doc_id,
-            "status": "completed",
-            "tagged_pdf_s3_key": tagged_pdf_s3_key,
-            "tags_applied": tags_applied,
-            "processing_time_seconds": processing_time,
+            "status": "failed",
+            "error_code": "ENGINE_NOT_CONFIGURED",
+            "error_message": "No tagging engine is configured (ENGINE_DEFAULT unset)",
         }
 
-    except Exception as e:
-        logger.error(f"PDF tagging failed: {str(e)}")
-        return {
-            "doc_id": event.get("docId", "unknown"),
-            "status": "failed",
-            "error_message": str(e),
-        }
+    logger.error(f"Tagging engine {engine!r} is set but no adapter is wired here")
+    return {
+        "doc_id": doc_id,
+        "status": "failed",
+        "error_code": "ENGINE_NOT_IMPLEMENTED",
+        "error_message": f"Engine {engine!r} has no adapter in this function",
+    }

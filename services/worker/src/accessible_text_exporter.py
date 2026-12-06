@@ -118,11 +118,10 @@ class AccessibleTextExporter:
         # Accessibility statement
         header_parts.extend(
             [
-                "ACCESSIBILITY INFORMATION:",
-                "- This document has been processed for screen reader accessibility",
-                "- Content is presented in logical reading order",
-                "- Images include alternative text descriptions",
-                "- Tables include structural information",
+                "ABOUT THIS TEXT:",
+                "- Text extracted from the original PDF",
+                "- Reading order and headings are inferred, not verified",
+                "- Images have no alternative text descriptions yet",
                 "",
                 "DOCUMENT CONTENT:",
                 "-" * 50,
@@ -140,7 +139,7 @@ class AccessibleTextExporter:
             "-" * 50,
             "END OF DOCUMENT",
             "",
-            f"Processed for accessibility: {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}",
+            f"Extracted: {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}",
         ]
 
         if metadata and metadata.get("processingVersion"):

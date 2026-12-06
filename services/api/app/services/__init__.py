@@ -367,6 +367,14 @@ class DocumentService:
             DocumentType.ANALYSIS: f"reports/{doc_id}/analysis.json",  # Fixed: should be .json not .pdf
         }
 
+        # Only serve artifacts the pipeline actually produced. The original PDF is
+        # always available; every other kind must be listed on the document.
+        artifacts = document_data.get("artifacts") or {}
+        if document_type != DocumentType.PDF and document_type.value not in artifacts:
+            raise AWSServiceError(
+                f"Document {document_type.value} not available for {doc_id}"
+            )
+
         # Get the S3 key for this document type
         s3_key = s3_key_mappings.get(document_type)
         if not s3_key:
@@ -382,7 +390,7 @@ class DocumentService:
             DocumentType.JSON: "application/json",
             DocumentType.CSV: "text/csv",
             DocumentType.CSV_ZIP: "application/zip",
-            DocumentType.ANALYSIS: "application/pdf",
+            DocumentType.ANALYSIS: "application/json",
         }
 
         content_type = content_type_mappings.get(
@@ -399,7 +407,7 @@ class DocumentService:
             DocumentType.JSON: "json",
             DocumentType.CSV: "csv",
             DocumentType.CSV_ZIP: "zip",
-            DocumentType.ANALYSIS: "pdf",
+            DocumentType.ANALYSIS: "json",
         }
 
         extension = file_extensions.get(document_type, "bin")

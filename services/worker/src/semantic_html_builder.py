@@ -102,14 +102,8 @@ class SemanticHTMLBuilder:
                 f'    <meta name="keywords" content="{html.escape(metadata["keyTopics"])}">'
             )
 
-        # Add accessibility metadata
-        meta_tags.extend(
-            [
-                '    <meta name="accessibility-compliance" content="WCAG 2.1 AA">',
-                '    <meta name="pdf-ua-compliant" content="true">',
-                '    <meta name="screen-reader-optimized" content="true">',
-            ]
-        )
+        # No conformance metadata: nothing has validated this HTML yet (axe and
+        # Nu checks arrive with Remediation Pipeline Spec 8).
 
         meta_section = "\n".join(meta_tags)
 

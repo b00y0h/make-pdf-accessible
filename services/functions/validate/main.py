@@ -1,4 +1,4 @@
-import time
+import os
 from typing import Any
 
 from aws_lambda_powertools import Logger, Metrics, Tracer
@@ -12,65 +12,27 @@ metrics = Metrics(namespace="PDF-Accessibility", service="pdf-validator")
 @tracer.capture_lambda_handler
 @metrics.log_metrics(capture_cold_start_metric=True)
 def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, Any]:
-    """Validate accessibility compliance using heuristic checks and axe."""
-    start_time = time.time()
+    """Validate a remediated PDF.
 
-    try:
-        doc_id = event.get("docId") or event.get("doc_id")
-        logger.info(f"Starting accessibility validation for document {doc_id}")
+    No validator is wired yet (Remediation Pipeline Spec 4 adds veraPDF). Until
+    ``VALIDATOR_DEFAULT`` names one, this step is skipped and returns no score,
+    issues or compliance claim.
+    """
+    doc_id = event.get("docId") or event.get("doc_id")
+    validator = os.environ.get("VALIDATOR_DEFAULT")
 
-        # Mock validation - in real implementation:
-        # 1. Run PDF/UA compliance checks on tagged PDF
-        # 2. Load HTML export and run axe-core accessibility tests
-        # 3. Perform heuristic checks:
-        #    - All images have alt text
-        #    - Proper heading hierarchy
-        #    - Color contrast ratios
-        #    - Reading order validation
-        # 4. Calculate overall accessibility score
-        # 5. Generate detailed issues report
-
-        processing_time = time.time() - start_time
-
-        # Mock validation results
-        validation_issues = [
-            {
-                "type": "missing_alt_text",
-                "level": "warning",
-                "message": "Figure 2 could benefit from more descriptive alt text",
-                "location": "page 2, figure-2",
-                "rule": "WCAG 2.1 - 1.1.1 Non-text Content",
-            },
-            {
-                "type": "color_contrast",
-                "level": "info",
-                "message": "Text contrast ratio is 4.8:1 (exceeds minimum 4.5:1)",
-                "location": "page 1, paragraph-2",
-                "rule": "WCAG 2.1 - 1.4.3 Contrast",
-            },
-        ]
-
-        validation_score = 92.5  # Out of 100
-        pdf_ua_compliant = True
-        wcag_level = "AA"
-
-        logger.info(f"Validation completed with score {validation_score}%")
-        logger.info(f"Found {len(validation_issues)} issues")
-
+    if not validator:
+        logger.info(f"No validator configured; skipping validation of {doc_id}")
         return {
             "doc_id": doc_id,
-            "status": "completed",
-            "validation_score": validation_score,
-            "validation_issues": validation_issues,
-            "pdf_ua_compliant": pdf_ua_compliant,
-            "wcag_level": wcag_level,
-            "processing_time_seconds": processing_time,
+            "status": "skipped",
+            "reason": "validator not configured",
         }
 
-    except Exception as e:
-        logger.error(f"Accessibility validation failed: {str(e)}")
-        return {
-            "doc_id": event.get("docId", "unknown"),
-            "status": "failed",
-            "error_message": str(e),
-        }
+    logger.error(f"Validator {validator!r} is set but not wired here")
+    return {
+        "doc_id": doc_id,
+        "status": "failed",
+        "error_code": "VALIDATOR_NOT_IMPLEMENTED",
+        "error_message": f"Validator {validator!r} has no integration here",
+    }

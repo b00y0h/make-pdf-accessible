@@ -17,6 +17,29 @@ from ..auth import get_current_user
 router = APIRouter(prefix="/v1/client", tags=["client_integration"])
 
 
+# Artifact kinds the downloads API can serve, keyed by the name clients see.
+_CLIENT_FORMATS = {
+    "accessible_pdf": "accessible_pdf",
+    "html": "html",
+    "text": "text",
+    "csv": "csv",
+    "analysis_report": "analysis",
+}
+
+
+def _available_formats(accesspdf_id: str, artifacts: dict[str, Any]) -> dict[str, str]:
+    """Download links for the artifacts a document actually has.
+
+    An accessible PDF is listed only when the pipeline produced one; the original
+    upload is never offered under that name.
+    """
+    return {
+        name: f"/v1/documents/{accesspdf_id}/downloads?document_type={kind}"
+        for name, kind in _CLIENT_FORMATS.items()
+        if kind in artifacts
+    }
+
+
 class ClientUploadRequest(BaseModel):
     """Request model for client-side PDF upload."""
 
@@ -185,25 +208,21 @@ async def get_client_document_status(
                 "updated_at": document.get("updatedAt"),
                 "completed_at": document.get("completedAt"),
             },
+            # No validator runs yet, so there is no score or conformance claim
+            # unless the pipeline recorded one.
             "accessibility_results": {
-                "overall_score": document.get("scores", {}).get("overall"),
-                "wcag_level": (
-                    "AA" if document.get("scores", {}).get("overall", 0) >= 85 else "A"
-                ),
-                "pdf_ua_compliant": document.get("scores", {}).get("overall", 0) >= 90,
+                "overall_score": (document.get("scores") or {}).get("overall"),
+                "wcag_level": None,
+                "pdf_ua_compliant": None,
             },
             "available_formats": {},
         }
 
-        # Add download URLs for completed documents
+        # Add download URLs for the artifacts this document actually has
         if document.get("status") == "completed" and document.get("artifacts"):
-            document.get("artifacts", {})
-            response_data["available_formats"] = {
-                "accessible_pdf": f"/v1/documents/{accesspdf_id}/downloads?document_type=pdf",
-                "html": f"/v1/documents/{accesspdf_id}/downloads?document_type=html",
-                "text": f"/v1/documents/{accesspdf_id}/downloads?document_type=text",
-                "analysis_report": f"/v1/documents/{accesspdf_id}/downloads?document_type=analysis",
-            }
+            response_data["available_formats"] = _available_formats(
+                accesspdf_id, document.get("artifacts") or {}
+            )
 
         return response_data
 
@@ -247,13 +266,11 @@ async def send_client_webhook(accesspdf_id: str, webhook_data: dict[str, Any]):
         webhook_payload = {
             "accesspdf_id": accesspdf_id,
             "status": webhook_data.get("status"),
-            "accessibility_score": document.get("scores", {}).get("overall"),
+            "accessibility_score": (document.get("scores") or {}).get("overall"),
             "completed_at": webhook_data.get("completed_at"),
-            "available_formats": {
-                "accessible_pdf": f"/v1/documents/{accesspdf_id}/downloads?document_type=pdf",
-                "html": f"/v1/documents/{accesspdf_id}/downloads?document_type=html",
-                "text": f"/v1/documents/{accesspdf_id}/downloads?document_type=text",
-            },
+            "available_formats": _available_formats(
+                accesspdf_id, document.get("artifacts") or {}
+            ),
         }
 
         # Send webhook to client

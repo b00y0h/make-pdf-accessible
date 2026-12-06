@@ -2,7 +2,7 @@ import os
 import sys
 from typing import Any
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, HTTPException
 
 # Add shared services to path
 sys.path.append(os.path.join(os.path.dirname(__file__), "../../shared"))
@@ -26,6 +26,15 @@ def health_check():
     return {"status": "healthy"}
 
 
+# No tagging engine is wired into this service yet (Remediation Pipeline Spec 3
+# adds PDFix behind the engine adapter). These endpoints used to return canned
+# tag counts and previews; they now say plainly that tagging is unavailable.
+ENGINE_NOT_CONFIGURED = {
+    "error_code": "ENGINE_NOT_CONFIGURED",
+    "message": "PDF tagging is not available: no tagging engine is configured",
+}
+
+
 @app.post("/tag")
 def tag_document(
     document_data: dict[str, Any], current_user: UserInfo = Depends(get_current_user)
@@ -34,14 +43,7 @@ def tag_document(
     Apply accessibility tags to a PDF document
     Requires authentication
     """
-    return {
-        "message": "Document tagging initiated",
-        "user_id": current_user.sub,
-        "user_role": current_user.role,
-        "document_id": document_data.get("doc_id"),
-        "tagging_status": "in_progress",
-        "estimated_completion": "2-5 minutes",
-    }
+    raise HTTPException(status_code=501, detail=ENGINE_NOT_CONFIGURED)
 
 
 @app.get("/tag/{doc_id}/status")
@@ -54,14 +56,8 @@ def get_tagging_status(
     """
     return {
         "doc_id": doc_id,
-        "status": "completed",
-        "tags_applied": 47,
-        "accessibility_improvements": [
-            "Added heading structure",
-            "Applied reading order",
-            "Tagged images with alt text",
-        ],
-        "user_id": current_user.sub,
+        "status": "not_available",
+        "error_code": ENGINE_NOT_CONFIGURED["error_code"],
     }
 
 
@@ -73,16 +69,7 @@ def preview_tags(
     Preview tags that will be applied to a document
     Requires authentication
     """
-    return {
-        "doc_id": doc_id,
-        "preview_tags": {
-            "headings": ["H1: Main Title", "H2: Section 1", "H2: Section 2"],
-            "images": ["Image 1: Chart showing data", "Image 2: Company logo"],
-            "tables": ["Table 1: Financial summary"],
-            "reading_order": "Sequential, left-to-right",
-        },
-        "preview_generated_by": current_user.sub,
-    }
+    raise HTTPException(status_code=501, detail=ENGINE_NOT_CONFIGURED)
 
 
 @app.delete("/tag/{doc_id}")
@@ -93,12 +80,7 @@ def remove_tags(
     Remove all accessibility tags from a document
     Requires admin role
     """
-    return {
-        "message": f"All tags removed from document {doc_id}",
-        "removed_by": current_user.sub,
-        "admin_action": True,
-        "tags_removed": 47,
-    }
+    raise HTTPException(status_code=501, detail=ENGINE_NOT_CONFIGURED)
 
 
 @app.get("/templates")
