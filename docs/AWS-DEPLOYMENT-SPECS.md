@@ -180,6 +180,8 @@ No marketing site exists; `web/` is a demo app with a deploy path that cannot ru
 5C. Repository variables `MARKETING_S3_BUCKET` and `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` come from `terraform output marketing_site_bucket` and `marketing_site_distribution_id`; the workflow falls back to tag-based discovery when they are unset.
 5D. Until `AWS_WEB_DEPLOY_ROLE_ARN` is set for the target environment (4A), a push to `main` skips the deploy job's steps with a notice rather than failing; a manual run fails with the same message.
 
+For the non-production preview (a manual run that deploys any branch to dev or staging), see Spec 9.
+
 ---
 
 ## Spec 6 — Retire `web/` and the legacy marketing distribution references

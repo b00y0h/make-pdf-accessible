@@ -4,7 +4,7 @@
 - **Date:** 2026-09-28 (accepted 2026-10-10)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** makepdfaccessible.com marketing site hosting and delivery
-- **Related:** `docs/MARKETING-SITE-PRD.md`, `docs/AWS-DEPLOYMENT-SPECS.md`, ADR-0010
+- **Related:** `docs/MARKETING-SITE-PRD.md`, `docs/AWS-DEPLOYMENT-SPECS.md` (Specs 3, 5, 6 and 9), ADR-0010
 
 ## Context
 
@@ -38,4 +38,7 @@ We will build the marketing site as a separate workspace app (`apps/marketing`) 
 
 - If a headless CMS is adopted, add a scheduled rebuild workflow rather than a server.
 - Deploys need the `<env>-web` GitHub environment, holding the `AWS_WEB_DEPLOY_ROLE_ARN` secret (the web deploy role from the marketing-site-only apply in `infra/terraform/README.md`) and the bucket and distribution variables.
+- `.github/workflows/web-ci.yml` also deploys into the same `<env>-web` environment, assuming the same `AWS_WEB_DEPLOY_ROLE_ARN` secret (with its own `WEB_S3_BUCKET` and `WEB_CLOUDFRONT_DISTRIBUTION_ID` variables), until Spec 6 retires `web/` and `web-ci.yml`.
+- Non-production previews come from a separate Terraform root, `infra/terraform/marketing-preview` (Spec 9). It has its own state key and its own deploy role, trusted only by the `<env>-web` environment, and uses the same `modules/static-site` module without a custom domain, certificate, WAF or log bucket, so it is served on its `https://<id>.cloudfront.net` address. `marketing-site.yml` can deploy any branch to dev or staging through a manual `workflow_dispatch` run; production deploys only from `main`. The root is configured for dev today. The preview has no platform API, so its forms show an error on submit. Production keeps using the platform root (`infra/terraform/marketing.tf`).
+- Open: whether the preview root is destroyed once dev and staging have custom-domain sites.
 - Remove `aws_cloudfront_distribution.marketing` from `domains.tf` in favor of the module (done in `infra/terraform/marketing.tf`).
