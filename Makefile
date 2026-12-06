@@ -1,4 +1,4 @@
-.PHONY: init test test-dev test-pipeline typecheck-pipeline test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs
+.PHONY: init test test-dev test-pipeline typecheck-pipeline pipeline-up evidence-e2e test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs
 
 # Default target
 help:
@@ -37,6 +37,8 @@ help:
 	@echo "  test-dev      - Run development tests only"
 	@echo "  test-pipeline - Run the pipeline package's tests"
 	@echo "  typecheck-pipeline - Type-check the pipeline package (mypy --strict)"
+	@echo "  pipeline-up       - Start moto, the veraPDF validator and the evidence service (Docker)"
+	@echo "  evidence-e2e      - Validate, write and verify an evidence pack against pipeline-up"
 	@echo ""
 	@echo "✨ Code Quality:"
 	@echo "  lint          - Run linters"
@@ -105,6 +107,14 @@ test-pipeline: venv/.mpa-pipeline-installed
 
 typecheck-pipeline: venv/.mpa-pipeline-installed
 	cd services/pipeline && ../../venv/bin/mypy
+
+# Pipeline Spec 4 services: moto (S3 Object Lock + KMS), validator-verapdf, evidence
+pipeline-up:
+	docker compose --profile pipeline up -d --build --wait moto validator-verapdf evidence
+
+evidence-e2e: venv/.mpa-pipeline-installed
+	./venv/bin/pip install -q -e "services/pipeline[aws]"
+	./venv/bin/python services/pipeline/scripts/evidence_e2e.py
 
 # Database package (services/db): migrations, RLS helpers, local seed
 venv/.mpa-db-installed: services/db/pyproject.toml

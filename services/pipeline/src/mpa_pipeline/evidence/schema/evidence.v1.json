@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://makepdfaccessible.com/schemas/evidence.v1.json",
+  "title": "Evidence pack record (evidence.v1)",
+  "description": "evidence.json in a signed evidence pack (ADR-0004). manifest.json lists this file and every other file of the pack with its SHA-256; manifest.sig is the RSASSA-PKCS1-v1_5 SHA-256 signature of manifest.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "document", "job", "results", "review", "artifacts", "reports", "timeline", "retention"],
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "uuid": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    "timestamp": {"type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?Z$"},
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {"name": {"type": "string", "minLength": 1}, "version": {"type": "string", "minLength": 1}}
+    },
+    "count": {"type": ["integer", "null"], "minimum": 0},
+    "stringMap": {"type": "object", "additionalProperties": {"type": "string"}}
+  },
+  "properties": {
+    "schema": {"const": "evidence.v1"},
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "sha256", "title", "pages", "class"],
+      "properties": {
+        "id": {"oneOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "title": {"type": ["string", "null"]},
+        "pages": {"type": "integer", "minimum": 0},
+        "class": {"type": ["string", "null"]}
+      }
+    },
+    "job": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "tenant_id", "profile", "status", "recipe", "pipeline", "engine", "validator", "models", "prompt_versions", "started_at", "completed_at"],
+      "properties": {
+        "id": {"$ref": "#/$defs/uuid"},
+        "tenant_id": {"$ref": "#/$defs/uuid"},
+        "profile": {"enum": ["pdf_ua1_standard", "pdf_ua2_math", "html_first", "forms"]},
+        "status": {"enum": ["completed", "partial"]},
+        "recipe": {"$ref": "#/$defs/sha256"},
+        "pipeline": {"$ref": "#/$defs/tool"},
+        "engine": {"oneOf": [{"$ref": "#/$defs/tool"}, {"type": "null"}]},
+        "validator": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name", "version", "profile", "flavour"],
+              "properties": {
+                "name": {"type": "string", "minLength": 1},
+                "version": {"type": "string", "minLength": 1},
+                "profile": {"type": ["string", "null"]},
+                "flavour": {"type": "string"}
+              }
+            },
+            {"type": "null"}
+          ]
+        },
+        "models": {"$ref": "#/$defs/stringMap"},
+        "prompt_versions": {"$ref": "#/$defs/stringMap"},
+        "started_at": {"$ref": "#/$defs/timestamp"},
+        "completed_at": {"$ref": "#/$defs/timestamp"}
+      }
+    },
+    "results": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "validation", "validator_compliant", "validator_failed_rules", "validator_failed_checks", "validator_passed_checks", "qa_elements", "qa_flagged", "pages_total", "pages_succeeded", "pages_failed"],
+      "properties": {
+        "status": {"enum": ["remediated", "verified", "partial"]},
+        "validation": {"enum": ["passed", "failed", "not_run"]},
+        "validator_compliant": {"type": ["boolean", "null"]},
+        "validator_failed_rules": {"$ref": "#/$defs/count"},
+        "validator_failed_checks": {"$ref": "#/$defs/count"},
+        "validator_passed_checks": {"$ref": "#/$defs/count"},
+        "qa_elements": {"type": "integer", "minimum": 0},
+        "qa_flagged": {"type": "integer", "minimum": 0},
+        "pages_total": {"type": "integer", "minimum": 0},
+        "pages_succeeded": {"type": "integer", "minimum": 0},
+        "pages_failed": {"type": "array", "items": {"type": "integer", "minimum": 1}, "uniqueItems": true}
+      }
+    },
+    "review": {
+      "description": "Reviewer sign-off (Spec 6); null until a review exists.",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["items_total", "items_resolved", "verified_by", "verified_at"],
+          "properties": {
+            "items_total": {"type": "integer", "minimum": 0},
+            "items_resolved": {"type": "integer", "minimum": 0},
+            "verified_by": {"oneOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
+            "verified_at": {"oneOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]}
+          }
+        },
+        {"type": "null"}
+      ]
+    },
+    "artifacts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "location", "sha256", "bytes"],
+        "properties": {
+          "path": {"type": "string", "minLength": 1},
+          "location": {"type": "string", "minLength": 1},
+          "sha256": {"$ref": "#/$defs/sha256"},
+          "bytes": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "reports": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["validator", "qa"],
+      "properties": {
+        "validator": {"type": ["string", "null"]},
+        "qa": {"type": "string"}
+      }
+    },
+    "timeline": {"const": "timeline.jsonl"},
+    "retention": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "retain_until"],
+      "properties": {
+        "mode": {"enum": ["GOVERNANCE", "COMPLIANCE"]},
+        "retain_until": {"$ref": "#/$defs/timestamp"}
+      }
+    }
+  }
+}
