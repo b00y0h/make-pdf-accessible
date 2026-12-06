@@ -45,6 +45,12 @@ class FakeS3:
         self.presigned: list[tuple[str, dict, int]] = []
         self.puts: list[tuple[str, dict, dict]] = []
         self.on_head = None
+        # Code S3 answers a conditional put with when the key already exists:
+        # 412 PreconditionFailed, or 409 ConditionalRequestConflict while
+        # another conditional write to the key is in flight.
+        self.conditional_code = "PreconditionFailed"
+        # When set, every conditional put fails with this code instead.
+        self.conditional_put_error = None
         self.missing_code = "404"
         self.missing_get_code = "NoSuchKey"
         self.real = None
@@ -74,8 +80,11 @@ class FakeS3:
         self.calls.append(("put_object", Key))
         data = Body if isinstance(Body, bytes) else Body.encode()
         self.puts.append((Key, json.loads(data), kwargs))
-        if kwargs.get("IfNoneMatch") == "*" and Key in self.objects:
-            raise _client_error("PreconditionFailed", "PutObject")
+        if kwargs.get("IfNoneMatch") == "*":
+            if self.conditional_put_error:
+                raise _client_error(self.conditional_put_error, "PutObject")
+            if Key in self.objects:
+                raise _client_error(self.conditional_code, "PutObject")
         self.objects[Key] = data
         return {}
 
@@ -625,10 +634,16 @@ class TestRunsOnce:
         assert ("head_object", f"public-checks/{check_id}.pdf") not in s3.calls
         assert s3.puts == []
 
-    def test_losing_the_race_for_the_marker_does_not_read_the_pdf(self, client, s3):
+    @pytest.mark.parametrize(
+        "conflict_code", ["PreconditionFailed", "ConditionalRequestConflict"]
+    )
+    def test_losing_the_race_for_the_marker_does_not_read_the_pdf(
+        self, client, s3, conflict_code
+    ):
         check_id = upload(s3, build_pdf())
         json_key = f"public-checks/{check_id}.json"
         marker = {"id": check_id, "status": "processing"}
+        s3.conditional_code = conflict_code
 
         def other_instance_claims_it():
             s3.objects.setdefault(json_key, json.dumps(marker).encode())
@@ -641,6 +656,50 @@ class TestRunsOnce:
         assert response.json() == marker
         assert ("get_object", f"public-checks/{check_id}.pdf") not in s3.calls
         assert json.loads(s3.objects[json_key]) == marker
+
+    @pytest.mark.parametrize(
+        "conflict_code", ["PreconditionFailed", "ConditionalRequestConflict"]
+    )
+    def test_losing_to_a_finished_run_returns_its_stored_result(
+        self, client, s3, conflict_code
+    ):
+        # The other run already finished, so the stored body is a result the
+        # losing call could not have made up: it must be returned as stored.
+        check_id = upload(s3, build_pdf())
+        json_key = f"public-checks/{check_id}.json"
+        finished = {
+            "id": check_id,
+            "status": "failed",
+            "error": "Stored by the run that won the race.",
+        }
+        s3.conditional_code = conflict_code
+
+        def other_instance_finished():
+            s3.objects.setdefault(json_key, json.dumps(finished).encode())
+
+        s3.on_head = other_instance_finished
+
+        response = client.post(CHECK, json={"check_id": check_id})
+
+        assert response.status_code == 200
+        assert response.json() == finished
+        assert ("get_object", f"public-checks/{check_id}.pdf") not in s3.calls
+        assert json.loads(s3.objects[json_key]) == finished
+
+    @pytest.mark.parametrize("error_code", ["AccessDenied", "InternalError"])
+    def test_other_errors_on_the_marker_write_are_503(self, client, s3, error_code):
+        check_id = upload(s3, build_pdf())
+        s3.conditional_put_error = error_code
+
+        response = client.post(CHECK, json={"check_id": check_id})
+
+        message = assert_message(response, 503)
+        assert error_code not in message
+        assert ("get_object", f"public-checks/{check_id}.pdf") not in s3.calls
+        assert f"public-checks/{check_id}.json" not in s3.objects
+        assert [key for key, _body, kwargs in s3.puts] == [
+            f"public-checks/{check_id}.json"
+        ]
 
     def test_a_run_that_dies_leaves_the_marker_and_is_not_repeated(
         self, client, s3, monkeypatch
