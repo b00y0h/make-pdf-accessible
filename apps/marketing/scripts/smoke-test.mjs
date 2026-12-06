@@ -125,7 +125,7 @@ async function main() {
     console.error(
       'Headers come from the CloudFront response headers policy; the 404 page and the www ' +
         'redirect come from the distribution and its viewer-request function ' +
-        '(infra/terraform/modules/static-site).'
+        '(infra/alchemy/src/constructs/static-site.ts).'
     );
     process.exit(1);
   }
