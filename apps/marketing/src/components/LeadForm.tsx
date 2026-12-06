@@ -315,6 +315,13 @@ export function LeadForm({ source }: { source: LeadSource }) {
         </p>
       ) : null}
 
+      {/* Announces the submitting state (WCAG 4.1.3): present and empty from first paint so
+          screen readers register it before it speaks. Hidden because the button already
+          shows the same words. */}
+      <p role="status" className="sr-only">
+        {state.kind === 'submitting' ? copy.sending : ''}
+      </p>
+
       <Button disabled={state.kind === 'submitting'}>
         {state.kind === 'submitting' ? copy.sending : copy.button}
       </Button>

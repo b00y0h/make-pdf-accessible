@@ -615,7 +615,9 @@ for (const { route, source } of LEAD_PAGES) {
       await page.getByLabel('Website (optional)').fill('');
       await page.getByLabel('Role (optional)').fill('   ');
       await form(page).getByRole('button').click();
-      await expect(page.getByRole('status')).toBeVisible();
+      // Wait for the confirmation, not the form's own submitting region, so the request
+      // has been captured before the body is read.
+      await expect(page.getByRole('status').getByRole('heading')).toBeVisible();
       expect(body.website).toBeNull();
       expect(body.role).toBeNull();
     });
@@ -705,8 +707,49 @@ for (const { route, source } of LEAD_PAGES) {
       await form(page).getByRole('button').click();
       await expect(page.getByLabel('Your name')).toBeFocused();
       await expect(form(page).getByRole('alert')).toHaveCount(5);
-      await expect(page.getByRole('status')).toHaveCount(0);
+      // No confirmation: the form's own submitting region stays empty and no
+      // confirmation heading appears.
+      await expect(page.getByRole('status').getByRole('heading')).toHaveCount(
+        0
+      );
+      await expect(form(page).getByRole('status')).toBeEmpty();
       expect(requests.count).toBe(0);
+    });
+
+    test('the submitting state is announced in a status region', async ({
+      page,
+    }) => {
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route(LEADS, async (r) => {
+        await released;
+        await r.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: '{"message":"This form is not available yet."}',
+        });
+      });
+      await page.goto(route);
+      // Present and empty from first paint, so screen readers register it before it speaks.
+      const region = page.locator('main form [role=status]');
+      await expect(region).toHaveCount(1);
+      await expect(region).toBeEmpty();
+      await expect(region).not.toHaveAttribute('aria-live', 'assertive');
+
+      await fillLead(page);
+      await form(page).getByRole('button').click();
+      await expect(region).toHaveText(
+        source === 'contact' ? 'Sending your message…' : 'Sending your request…'
+      );
+
+      release();
+      const alert = form(page).getByRole('alert');
+      await expect(alert).toHaveText('This form is not available yet.');
+      await expect(alert).toBeFocused();
+      await expect(region).toBeEmpty();
+      await expectLeadKept(page);
     });
 
     // Measured on main, not document.scrollWidth: the header's own 320px overflow is a known,
