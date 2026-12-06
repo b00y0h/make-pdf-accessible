@@ -82,24 +82,38 @@ services:
       timeout: 5s
       retries: 5
 
-  # PostgreSQL - Primary database for BetterAuth and application data
+  # PostgreSQL - System of record (Enterprise Spec 1). Local stand-in for Neon:
+  # database `mpa` owned by the non-superuser `migrator`; the app connects as
+  # `app_rw`, which migration 0001 creates. Reset with `make db-reset`.
   postgres:
-    image: postgres:15
+    image: postgres:17
     container_name: pdf-accessibility-postgres
     environment:
-      - POSTGRES_DB=app_db
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=password
     ports:
       - '5432:5432'
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./scripts/postgres-init:/docker-entrypoint-initdb.d
+      - postgres17_data:/var/lib/postgresql/data
+      - ./services/db/docker/init-migrator.sql:/docker-entrypoint-initdb.d/10-migrator.sql:ro
     healthcheck:
-      test: pg_isready -U postgres
-      interval: 10s
+      test: pg_isready -U migrator -d mpa
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
+
+  # Applies migrations, enables app_rw and seeds the demo tenant, then exits.
+  db-setup:
+    build:
+      context: ./services/db
+    container_name: pdf-accessibility-db-setup
+    environment:
+      - DATABASE_MIGRATOR_URL=postgresql://migrator:migrator_dev@postgres:5432/mpa
+      - DATABASE_URL=postgresql://app_rw:app_rw_dev@postgres:5432/mpa
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
 
   # PostgreSQL for BetterAuth
   postgres-auth:
@@ -155,7 +169,8 @@ services:
       - PYTHONPATH=/app
       - PYTHONUNBUFFERED=1
       # Database configuration
-      - DATABASE_URL=postgresql://postgres:password@postgres:5432/app_db
+      # Postgres as app_rw (row-level security applies); see services/db
+      - DATABASE_URL=postgresql://app_rw:app_rw_dev@postgres:5432/mpa
       - REDIS_URL=redis://redis:6379
       # MongoDB configuration
       - PERSISTENCE_PROVIDER=mongo
@@ -211,6 +226,8 @@ services:
         condition: service_healthy
       postgres-auth:
         condition: service_healthy
+      db-setup:
+        condition: service_completed_successfully
     volumes:
       - ./services/api/app:/app/app
       - ./services/api/tests:/app/tests
@@ -227,7 +244,7 @@ services:
       dockerfile: Dockerfile
     container_name: pdf-accessibility-worker
     environment:
-      - DATABASE_URL=postgresql://postgres:password@postgres:5432/app_db
+      - DATABASE_URL=postgresql://app_rw:app_rw_dev@postgres:5432/mpa
       - REDIS_URL=redis://redis:6379
       # MongoDB configuration
       - PERSISTENCE_PROVIDER=mongo
@@ -408,8 +425,8 @@ services:
   # This provides better hot reload and development experience
 
 volumes:
-  postgres_data:
-    name: pdf_accessibility_postgres_data
+  postgres17_data:
+    name: pdf_accessibility_postgres17_data
   postgres_auth_data:
     name: pdf_accessibility_postgres_auth_data
   redis_data:

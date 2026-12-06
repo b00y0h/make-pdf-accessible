@@ -1,4 +1,4 @@
-.PHONY: init test test-dev test-pipeline typecheck-pipeline build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs
+.PHONY: init test test-dev test-pipeline typecheck-pipeline test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs
 
 # Default target
 help:
@@ -9,6 +9,13 @@ help:
 	@echo "  down          - Stop all services started with 'up'"
 	@echo "  seed          - Populate database with sample data"
 	@echo "  seed-admin    - Create admin user from dashboard/.env.local"
+	@echo ""
+	@echo "🗄️  Postgres (system of record):"
+	@echo "  db-up         - Start Postgres, migrate and seed the demo tenant"
+	@echo "  db-setup      - Migrate and seed again (idempotent)"
+	@echo "  db-reset      - Delete the local database and set it up from scratch"
+	@echo "  db-psql       - Open psql as app_rw (row-level security applies)"
+	@echo "  test-db       - Run the database package's tests against local Postgres"
 	@echo ""
 	@echo "📋 Setup & Maintenance:"
 	@echo "  init          - Initialize development environment"
@@ -99,6 +106,35 @@ test-pipeline: venv/.mpa-pipeline-installed
 typecheck-pipeline: venv/.mpa-pipeline-installed
 	cd services/pipeline && ../../venv/bin/mypy
 
+# Database package (services/db): migrations, RLS helpers, local seed
+venv/.mpa-db-installed: services/db/pyproject.toml
+	./venv/bin/pip install -e "services/db[dev]"
+	touch $@
+
+test-db: venv/.mpa-db-installed db-up
+	cd services/db && ../../venv/bin/pytest -q
+
+typecheck-db: venv/.mpa-db-installed
+	cd services/db && ../../venv/bin/mypy
+
+# Local Postgres 17 (stand-in for Neon). The app connects as app_rw:
+#   postgresql://app_rw:app_rw_dev@localhost:5432/mpa
+# Demo tenant 00000000-0000-4000-8000-000000000001 (slug demo)
+db-up:
+	docker-compose up -d --wait postgres
+	docker-compose run --rm --build db-setup
+
+db-setup:
+	docker-compose run --rm --build db-setup
+
+db-reset:
+	docker-compose rm -sf postgres
+	-docker volume rm pdf_accessibility_postgres17_data
+	$(MAKE) db-up
+
+db-psql:
+	docker-compose exec -e PGPASSWORD=app_rw_dev postgres psql -h localhost -U app_rw -d mpa
+
 # Run linters
 lint:
 	@echo "🔍 Running linters..."
@@ -176,6 +212,9 @@ up:
 	@echo "⏳ Waiting for infrastructure to be ready..."
 	@sleep 15
 	@echo ""
+	@echo "🗄️  Migrating Postgres and seeding the demo tenant..."
+	docker-compose run --rm --build db-setup
+	@echo ""
 	@echo "🔧 Starting application services..."
 	docker-compose up -d api worker
 	@echo ""
@@ -197,7 +236,7 @@ up:
 	@echo "  🗄️  Mongo Express:    http://localhost:8081 (admin/admin123)"
 	@echo "  ☁️  LocalStack:       http://localhost:4566"
 	@echo "  🧰 Redis:            redis://localhost:6379"
-	@echo "  🛡️  PostgreSQL:       postgresql://postgres:password@localhost:5432/app_db"
+	@echo "  🛡️  PostgreSQL:       postgresql://app_rw:app_rw_dev@localhost:5432/mpa (demo tenant 00000000-0000-4000-8000-000000000001)"
 	@echo "  🔐 Auth PostgreSQL:  postgresql://postgres:password@localhost:5433/better_auth"
 	@echo "  🔍 ClamAV:           localhost:3310"
 	@echo "  ⚙️  Functions (8001-8007): Router, OCR, Structure, Tagger, Exporter, Validator, Notifier"
@@ -260,10 +299,13 @@ seed-admin:
 # Update dev target to use new infrastructure
 dev:
 	@echo "🏃 Starting backend services with local infrastructure..."
+	docker-compose up -d --wait postgres
+	docker-compose run --rm --build db-setup
 	docker-compose up -d mongo localstack redis api worker
 	@echo ""
 	@echo "✅ Backend services running:"
 	@echo "  🔌 API: http://localhost:8000"
+	@echo "  🗄️  Postgres: postgresql://app_rw:app_rw_dev@localhost:5432/mpa (make db-psql)"
 	@echo "  🗄️  MongoDB: localhost:27017"
 	@echo "  ☁️  LocalStack: http://localhost:4566"
 	@echo ""
