@@ -224,11 +224,11 @@ def _json(body: bytes) -> dict[str, Any]:
 def _client_error(exc: Exception) -> tuple[str, str] | None:
     """(error_code, message) for errors the caller caused, else None."""
     if isinstance(exc, RequestError | EngineError):
-        return exc.error_code, str(exc)
-    # The evidence module's own error type carries an error_code too.
+        return exc.error_code, exc.message
+    # The evidence and validation modules' errors carry an error_code too.
     code = getattr(exc, "error_code", None)
     if type(exc).__name__ == "EvidenceError" and isinstance(code, str):
-        return code, str(exc)
+        return code, str(getattr(exc, "message", exc))
     return None
 
 

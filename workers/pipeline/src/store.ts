@@ -1,25 +1,31 @@
 // Job, page and cache rows (services/db migrations own the schema). Column names follow the
 // remediation PRD: jobs.failed_pages, jobs.cache_key = tenant#sha256#recipe, page_tasks keyed
 // (job_id, page_number), artifact_index unique on (tenant_id, sha256, recipe).
-import type { Tx } from "./db.ts";
-import type { Profile } from "./recipe.ts";
+import type { Tx } from './db.ts';
+import type { Profile } from './recipe.ts';
 
 export type JobStatus =
-  | "queued"
-  | "splitting"
-  | "processing_pages"
-  | "merging"
-  | "validating"
-  | "qa"
-  | "evidence"
-  | "completed"
-  | "partial"
-  | "failed"
-  | "cancelled";
+  | 'queued'
+  | 'splitting'
+  | 'processing_pages'
+  | 'merging'
+  | 'validating'
+  | 'qa'
+  | 'evidence'
+  | 'completed'
+  | 'partial'
+  | 'failed'
+  | 'cancelled';
 
-export const TERMINAL: readonly JobStatus[] = ["completed", "partial", "failed", "cancelled"];
+export const TERMINAL: readonly JobStatus[] = [
+  'completed',
+  'partial',
+  'failed',
+  'cancelled',
+];
 
-export type PageStatus = "pending" | "running" | "succeeded" | "failed" | "skipped";
+export type PageStatus =
+  'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
 
 export interface JobRow extends Record<string, unknown> {
   id: string;
@@ -48,18 +54,32 @@ export interface JobRow extends Record<string, unknown> {
   updated_at: Date;
 }
 
-export const cacheKey = (tenantId: string, sha256: string, recipe: string): string =>
-  `${tenantId}#${sha256}#${recipe}`;
+export const cacheKey = (
+  tenantId: string,
+  sha256: string,
+  recipe: string
+): string => `${tenantId}#${sha256}#${recipe}`;
 
 /** tenants.plan: free, team, campus or system (services/db 0001_core). */
-export async function tenantPlan(tx: Tx, tenantId: string): Promise<string | undefined> {
-  const rows = await tx.query<{ plan: string }>(`SELECT plan FROM tenants WHERE id = $1`, [tenantId]);
+export async function tenantPlan(
+  tx: Tx,
+  tenantId: string
+): Promise<string | undefined> {
+  const rows = await tx.query<{ plan: string }>(
+    `SELECT plan FROM tenants WHERE id = $1`,
+    [tenantId]
+  );
   return rows[0]?.plan;
 }
 
 export async function upsertDocument(
   tx: Tx,
-  doc: { tenantId: string; sha256: string; byteSize: number; title: string | null },
+  doc: {
+    tenantId: string;
+    sha256: string;
+    byteSize: number;
+    title: string | null;
+  }
 ): Promise<string> {
   const rows = await tx.query<{ id: string }>(
     `INSERT INTO documents (tenant_id, sha256, byte_size, title, source_kind)
@@ -67,7 +87,7 @@ export async function upsertDocument(
      ON CONFLICT (tenant_id, sha256)
        DO UPDATE SET title = COALESCE(EXCLUDED.title, documents.title), updated_at = now()
      RETURNING id`,
-    [doc.tenantId, doc.sha256, doc.byteSize, doc.title],
+    [doc.tenantId, doc.sha256, doc.byteSize, doc.title]
   );
   return rows[0]!.id;
 }
@@ -77,12 +97,12 @@ export async function findCachedArtifact(
   tx: Tx,
   tenantId: string,
   sha256: string,
-  recipe: string,
+  recipe: string
 ): Promise<{ artifact_prefix: string; job_id: string } | undefined> {
   const rows = await tx.query<{ artifact_prefix: string; job_id: string }>(
     `SELECT artifact_prefix, job_id FROM artifact_index
      WHERE tenant_id = $1 AND sha256 = $2 AND recipe = $3 AND status = 'complete'`,
-    [tenantId, sha256, recipe],
+    [tenantId, sha256, recipe]
   );
   return rows[0];
 }
@@ -103,7 +123,7 @@ export interface NewJob {
 export async function insertJob(
   tx: Tx,
   job: NewJob,
-  cacheHit?: { outputKey: string; pageCount: number | null },
+  cacheHit?: { outputKey: string; pageCount: number | null }
 ): Promise<JobRow> {
   const rows = await tx.query<JobRow>(
     `INSERT INTO jobs (id, tenant_id, document_id, status, profile, engine, engine_version,
@@ -116,7 +136,7 @@ export async function insertJob(
       job.id,
       job.tenantId,
       job.documentId,
-      cacheHit ? "completed" : "queued",
+      cacheHit ? 'completed' : 'queued',
       job.profile,
       job.engine,
       job.engineVersion,
@@ -128,22 +148,30 @@ export async function insertJob(
       cacheHit?.pageCount ?? null,
       cacheHit?.outputKey ?? null,
       job.requestedVia,
-    ],
+    ]
   );
   await tx.query(
     `UPDATE documents SET current_job_id = $2, status = $3, updated_at = now() WHERE id = $1`,
-    [job.documentId, job.id, cacheHit ? "remediated" : "processing"],
+    [job.documentId, job.id, cacheHit ? 'remediated' : 'processing']
   );
   return rows[0]!;
 }
 
-export async function getJob(tx: Tx, jobId: string): Promise<JobRow | undefined> {
-  const rows = await tx.query<JobRow>(`SELECT * FROM jobs WHERE id = $1`, [jobId]);
+export async function getJob(
+  tx: Tx,
+  jobId: string
+): Promise<JobRow | undefined> {
+  const rows = await tx.query<JobRow>(`SELECT * FROM jobs WHERE id = $1`, [
+    jobId,
+  ]);
   return rows[0];
 }
 
 export async function listJobs(tx: Tx, limit = 50): Promise<JobRow[]> {
-  return tx.query<JobRow>(`SELECT * FROM jobs ORDER BY created_at DESC LIMIT $1`, [limit]);
+  return tx.query<JobRow>(
+    `SELECT * FROM jobs ORDER BY created_at DESC LIMIT $1`,
+    [limit]
+  );
 }
 
 export async function updateJob(
@@ -152,40 +180,40 @@ export async function updateJob(
   fields: Partial<
     Pick<
       JobRow,
-      | "status"
-      | "page_count"
-      | "failed_pages"
-      | "workflow_instance_id"
-      | "output_key"
-      | "error_code"
-      | "error_message"
+      | 'status'
+      | 'page_count'
+      | 'failed_pages'
+      | 'workflow_instance_id'
+      | 'output_key'
+      | 'error_code'
+      | 'error_message'
     >
-  > & { started?: boolean; completed?: boolean },
+  > & { started?: boolean; completed?: boolean }
 ): Promise<void> {
   const sets: string[] = [];
   const values: unknown[] = [jobId];
   for (const [column, value] of Object.entries(fields)) {
-    if (column === "started" || column === "completed") continue;
+    if (column === 'started' || column === 'completed') continue;
     values.push(value);
     sets.push(`${column} = $${values.length}`);
   }
-  if (fields.started) sets.push("started_at = COALESCE(started_at, now())");
-  if (fields.completed) sets.push("completed_at = now()");
-  sets.push("updated_at = now()");
-  await tx.query(`UPDATE jobs SET ${sets.join(", ")} WHERE id = $1`, values);
+  if (fields.started) sets.push('started_at = COALESCE(started_at, now())');
+  if (fields.completed) sets.push('completed_at = now()');
+  sets.push('updated_at = now()');
+  await tx.query(`UPDATE jobs SET ${sets.join(', ')} WHERE id = $1`, values);
 }
 
 export async function insertPageTasks(
   tx: Tx,
   tenantId: string,
   jobId: string,
-  pages: number,
+  pages: number
 ): Promise<void> {
   await tx.query(
     `INSERT INTO page_tasks (job_id, tenant_id, page_number, stage, status)
      SELECT $1, $2, n, 'tag', 'pending' FROM generate_series(1, $3::int) AS n
      ON CONFLICT (job_id, page_number) DO NOTHING`,
-    [jobId, tenantId, pages],
+    [jobId, tenantId, pages]
   );
 }
 
@@ -200,7 +228,7 @@ export async function updatePageTask(
     engineMs?: number;
     errorCode?: string | null;
     errorMessage?: string | null;
-  },
+  }
 ): Promise<void> {
   await tx.query(
     `UPDATE page_tasks SET
@@ -223,14 +251,17 @@ export async function updatePageTask(
       fields.engineMs ?? null,
       fields.errorCode ?? null,
       fields.errorMessage ?? null,
-    ],
+    ]
   );
 }
 
-export async function pageSummary(tx: Tx, jobId: string): Promise<Record<PageStatus, number>> {
+export async function pageSummary(
+  tx: Tx,
+  jobId: string
+): Promise<Record<PageStatus, number>> {
   const rows = await tx.query<{ status: PageStatus; n: string }>(
     `SELECT status, count(*) AS n FROM page_tasks WHERE job_id = $1 GROUP BY status`,
-    [jobId],
+    [jobId]
   );
   const summary: Record<PageStatus, number> = {
     pending: 0,
@@ -243,19 +274,28 @@ export async function pageSummary(tx: Tx, jobId: string): Promise<Record<PageSta
   return summary;
 }
 
-export async function listPageTasks(tx: Tx, jobId: string): Promise<Record<string, unknown>[]> {
+export async function listPageTasks(
+  tx: Tx,
+  jobId: string
+): Promise<Record<string, unknown>[]> {
   return tx.query(
     `SELECT page_number, stage, status, attempts, engine_ms, ocr_confidence, error_code,
             error_message, started_at, completed_at
      FROM page_tasks WHERE job_id = $1 ORDER BY page_number`,
-    [jobId],
+    [jobId]
   );
 }
 
 /** Record a finished artifact; a second job with the same bytes and recipe reuses it. */
 export async function recordArtifact(
   tx: Tx,
-  row: { tenantId: string; sha256: string; recipe: string; prefix: string; jobId: string },
+  row: {
+    tenantId: string;
+    sha256: string;
+    recipe: string;
+    prefix: string;
+    jobId: string;
+  }
 ): Promise<void> {
   await tx.query(
     `INSERT INTO artifact_index (tenant_id, sha256, recipe, artifact_prefix, job_id, status)
@@ -263,28 +303,34 @@ export async function recordArtifact(
      ON CONFLICT (tenant_id, sha256, recipe)
        DO UPDATE SET artifact_prefix = EXCLUDED.artifact_prefix, job_id = EXCLUDED.job_id,
                      status = 'complete', updated_at = now()`,
-    [row.tenantId, row.sha256, row.recipe, row.prefix, row.jobId],
+    [row.tenantId, row.sha256, row.recipe, row.prefix, row.jobId]
   );
 }
 
 /** documents.status has no `completed`: a finished job leaves its document `remediated`. */
-export const documentStatusFor = (job: "completed" | "partial" | "failed"): string =>
-  ({ completed: "remediated", partial: "partial", failed: "failed" })[job];
+export const documentStatusFor = (
+  job: 'completed' | 'partial' | 'failed'
+): string =>
+  ({ completed: 'remediated', partial: 'partial', failed: 'failed' })[job];
 
 export async function updateDocumentAfterJob(
   tx: Tx,
   documentId: string,
-  fields: { pageCount?: number; textLayer?: readonly boolean[]; job: "completed" | "partial" | "failed" },
+  fields: {
+    pageCount?: number;
+    textLayer?: readonly boolean[];
+    job: 'completed' | 'partial' | 'failed';
+  }
 ): Promise<void> {
   const flags = fields.textLayer ?? [];
   const documentClass =
     flags.length === 0
       ? null
       : flags.every(Boolean)
-        ? "born_digital"
+        ? 'born_digital'
         : flags.some(Boolean)
-          ? "mixed"
-          : "scanned";
+          ? 'mixed'
+          : 'scanned';
   await tx.query(
     `UPDATE documents SET page_count = COALESCE($2, page_count),
        has_text_layer = COALESCE($3, has_text_layer),
@@ -297,7 +343,7 @@ export async function updateDocumentAfterJob(
       flags.length ? flags.some(Boolean) : null,
       documentClass,
       documentStatusFor(fields.job),
-    ],
+    ]
   );
 }
 
@@ -311,7 +357,7 @@ export interface EvidencePackRow {
 
 export async function insertEvidencePack(
   tx: Tx,
-  row: EvidencePackRow & { tenantId: string; documentId: string; jobId: string },
+  row: EvidencePackRow & { tenantId: string; documentId: string; jobId: string }
 ): Promise<void> {
   await tx.query(
     `INSERT INTO evidence_packs (tenant_id, document_id, job_id, evidence_prefix, manifest_sha256,
@@ -327,18 +373,18 @@ export async function insertEvidencePack(
       row.signing_key,
       row.signature_alg,
       row.retain_until,
-    ],
+    ]
   );
 }
 
 export async function getEvidencePack(
   tx: Tx,
-  jobId: string,
+  jobId: string
 ): Promise<Record<string, unknown> | undefined> {
   const rows = await tx.query(
     `SELECT evidence_prefix, manifest_sha256, signing_key, signature_alg, retain_until, created_at
      FROM evidence_packs WHERE job_id = $1`,
-    [jobId],
+    [jobId]
   );
   return rows[0];
 }

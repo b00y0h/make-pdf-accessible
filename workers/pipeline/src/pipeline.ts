@@ -3,20 +3,20 @@
 // PipelineContainer Durable Object. Locally without Docker, PIPELINE_URL points at the same
 // server started by scripts/local/start.sh. Requests carry bytes; nothing here passes R2
 // credentials, so a Container never holds storage access.
-import { Container, getRandom } from "@cloudflare/containers";
-import { NonRetryableError } from "cloudflare:workflows";
-import type { Env } from "./env.ts";
+import { Container, getRandom } from '@cloudflare/containers';
+import { NonRetryableError } from 'cloudflare:workflows';
+import type { Env } from './env.ts';
 
 export class PipelineContainer extends Container<Env> {
   override defaultPort = 8080;
-  override sleepAfter = "5m";
+  override sleepAfter = '5m';
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx as DurableObjectState<{}>, env);
     this.envVars = {
       MPA_ENGINE: env.ENGINE_NAME,
-      EVIDENCE_ENABLED: env.EVIDENCE_ENABLED ?? "0",
-      MPA_DEBUG_FAULTS: env.ENVIRONMENT === "local" ? "1" : "0",
+      EVIDENCE_ENABLED: env.EVIDENCE_ENABLED ?? '0',
+      MPA_DEBUG_FAULTS: env.ENVIRONMENT === 'local' ? '1' : '0',
     };
   }
 }
@@ -24,13 +24,17 @@ export class PipelineContainer extends Container<Env> {
 /** Container instances requests are spread across. */
 const INSTANCES = 4;
 
-export async function callPipeline(env: Env, path: string, init: RequestInit): Promise<Response> {
+export async function callPipeline(
+  env: Env,
+  path: string,
+  init: RequestInit
+): Promise<Response> {
   if (env.PIPELINE_URL) {
     return fetch(new URL(path, env.PIPELINE_URL), init);
   }
   const stub = await getRandom(
     env.PIPELINE as unknown as DurableObjectNamespace<PipelineContainer>,
-    INSTANCES,
+    INSTANCES
   );
   return stub.fetch(new Request(`http://pipeline${path}`, init));
 }
@@ -38,31 +42,42 @@ export async function callPipeline(env: Env, path: string, init: RequestInit): P
 export class StepError extends Error {
   constructor(
     readonly errorCode: string,
-    message: string,
+    message: string
   ) {
     super(`${errorCode}: ${message}`);
-    this.name = "StepError";
+    this.name = 'StepError';
   }
 }
 
 /** Errors the caller caused (422): retrying cannot help, so the Workflow stops retrying. */
-export function permanent(errorCode: string, message: string): NonRetryableError {
-  return new NonRetryableError(`${errorCode}: ${message}`, "StepError");
+export function permanent(
+  errorCode: string,
+  message: string
+): NonRetryableError {
+  // Keep the default name: the runtime recognises NonRetryableError by it.
+  return new NonRetryableError(`${errorCode}: ${message}`);
 }
 
 /** Throw for a failed response: 4xx stops retries, 5xx and network errors are retried. */
-export async function ensureOk(response: Response, what: string): Promise<Response> {
+export async function ensureOk(
+  response: Response,
+  what: string
+): Promise<Response> {
   if (response.ok) return response;
   let code = `HTTP_${response.status}`;
   let message = `${what} failed with ${response.status}`;
   try {
-    const body = (await response.json()) as { error_code?: string; message?: string };
+    const body = (await response.json()) as {
+      error_code?: string;
+      message?: string;
+    };
     if (body.error_code) code = body.error_code;
     if (body.message) message = body.message;
   } catch {
     // Not JSON: keep the status.
   }
-  if (response.status >= 400 && response.status < 500) throw permanent(code, message);
+  if (response.status >= 400 && response.status < 500)
+    throw permanent(code, message);
   throw new StepError(code, message);
 }
 
@@ -70,11 +85,13 @@ export async function ensureOk(response: Response, what: string): Promise<Respon
 export function errorCodeOf(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   // The runtime may prefix the error's name ("StepError: CODE: message").
-  const match = /^(?:[A-Za-z]+Error: )?([A-Z][A-Z0-9_]+): /.exec(message);
-  return match ? match[1]! : "STEP_FAILED";
+  const match = /^(?:[A-Za-z]*Error: )?([A-Z][A-Z0-9_]+): /.exec(message);
+  return match ? match[1]! : 'STEP_FAILED';
 }
 
 export function errorMessageOf(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
-  return message.replace(/^(?:[A-Za-z]+Error: )?([A-Z][A-Z0-9_]+): /, "").slice(0, 1000);
+  return message
+    .replace(/^(?:[A-Za-z]*Error: )?([A-Z][A-Z0-9_]+): /, '')
+    .slice(0, 1000);
 }

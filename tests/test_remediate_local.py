@@ -166,3 +166,25 @@ def test_ingest_rejects_what_it_cannot_process() -> None:
     assert status == 422 and body["error_code"] == "ENCRYPTED_PDF"
     status, body = submit(b"%PDF-1.7", profile="html_first")
     assert status == 422 and body["error_code"] == "PROFILE_NOT_SUPPORTED"
+
+
+def test_validation_and_evidence_are_recorded() -> None:
+    """With the validator and evidence store running (make local starts them when the
+    pipeline compose profile exists), the job carries the report and a signed pack."""
+    _, job = submit(unique((FIXTURES / "born-digital-40p.pdf").read_bytes()))
+    job = wait_for(job["id"])
+    assert job["status"] == "completed", job
+    validation = job["validation"]
+    if validation["status"] == "not_run":
+        pytest.skip(f"validation not configured: {validation['reason']}")
+    assert validation["status"] == "run"
+    # The fake engine does not tag content, so veraPDF must report failures.
+    assert validation["compliant"] is False
+    status, report = _request("GET", job["links"]["validation"])
+    assert status == 200 and json.loads(report)["validator"]["name"] == "verapdf"
+
+    evidence = job["evidence"]
+    if evidence is None:
+        pytest.skip("evidence store not configured")
+    assert len(evidence["manifest_sha256"]) == 64
+    assert evidence["evidence_prefix"].endswith(f"/{job['id']}/")

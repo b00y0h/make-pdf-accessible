@@ -4,16 +4,16 @@
 //
 // Step results stay small (R2 keys, counts and flags), far under the 1 MiB step-result limit.
 // Page bytes live in R2; the Python steps receive and return bytes over HTTP.
-import { Buffer } from "node:buffer";
+import { Buffer } from 'node:buffer';
 import {
   WorkflowEntrypoint,
   type WorkflowEvent,
   type WorkflowStep,
   type WorkflowStepConfig,
-} from "cloudflare:workers";
-import { type Tx, withTenant } from "./db.ts";
-import { type Env, type JobEvent, type Tier, pageConcurrency } from "./env.ts";
-import { artifactPrefix, originalKey, pageKey, taggedPageKey } from "./keys.ts";
+} from 'cloudflare:workers';
+import { type Tx, withTenant } from './db.ts';
+import { type Env, type JobEvent, type Tier, pageConcurrency } from './env.ts';
+import { artifactPrefix, originalKey, pageKey, taggedPageKey } from './keys.ts';
 import {
   StepError,
   callPipeline,
@@ -21,9 +21,9 @@ import {
   errorCodeOf,
   errorMessageOf,
   permanent,
-} from "./pipeline.ts";
-import type { Profile } from "./recipe.ts";
-import { sha256Hex } from "./recipe.ts";
+} from './pipeline.ts';
+import type { Profile } from './recipe.ts';
+import { sha256Hex } from './recipe.ts';
 import {
   type EvidencePackRow,
   type JobStatus,
@@ -33,7 +33,7 @@ import {
   updateDocumentAfterJob,
   updateJob,
   updatePageTask,
-} from "./store.ts";
+} from './store.ts';
 
 export interface RemediateParams {
   jobId: string;
@@ -77,7 +77,7 @@ interface FileEntry {
 }
 
 export interface ValidationSummary {
-  status: "run" | "not_run" | "error";
+  status: 'run' | 'not_run' | 'error';
   reason?: string;
   compliant?: boolean;
   failed_rules?: number;
@@ -88,7 +88,7 @@ export interface ValidationSummary {
 }
 
 interface EvidenceSummary {
-  status: "run" | "not_run" | "error";
+  status: 'run' | 'not_run' | 'error';
   reason?: string;
   evidence_prefix?: string;
   manifest_sha256?: string;
@@ -96,13 +96,13 @@ interface EvidenceSummary {
 }
 
 /** Retry policy for calls into Containers: transient failures back off exponentially. */
-const PAGE_RETRIES: WorkflowStepConfig["retries"] = {
+const PAGE_RETRIES: WorkflowStepConfig['retries'] = {
   limit: 3,
-  delay: "2 seconds",
-  backoff: "exponential",
+  delay: '2 seconds',
+  backoff: 'exponential',
 };
 const STEP_RETRIES: WorkflowStepConfig = {
-  retries: { limit: 3, delay: "5 seconds", backoff: "exponential" },
+  retries: { limit: 3, delay: '5 seconds', backoff: 'exponential' },
 };
 
 const now = (): string => new Date().toISOString();
@@ -114,80 +114,112 @@ const now = (): string => new Date().toISOString();
 export async function mapPool<T, R>(
   items: readonly T[],
   limit: number,
-  worker: (item: T) => Promise<R>,
+  worker: (item: T) => Promise<R>
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
-  const lanes = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await worker(items[index]!);
+  const lanes = Array.from(
+    { length: Math.min(limit, items.length) },
+    async () => {
+      while (next < items.length) {
+        const index = next++;
+        results[index] = await worker(items[index]!);
+      }
     }
-  });
+  );
   await Promise.all(lanes);
   return results;
 }
 
-export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> {
-  override async run(event: Readonly<WorkflowEvent<RemediateParams>>, step: WorkflowStep) {
+export class RemediateWorkflow extends WorkflowEntrypoint<
+  Env,
+  RemediateParams
+> {
+  override async run(
+    event: Readonly<WorkflowEvent<RemediateParams>>,
+    step: WorkflowStep
+  ) {
     const p = event.payload;
     const env = this.env;
-    const db = <T>(fn: Parameters<typeof withTenant<T>>[2]) => withTenant(env, p.tenantId, fn);
-    const emit = (type: JobEvent["type"], detail?: Record<string, unknown>) =>
-      env.JOB_EVENTS.send({ type, job_id: p.jobId, tenant_id: p.tenantId, at: now(), detail });
+    const db = <T>(fn: Parameters<typeof withTenant<T>>[2]) =>
+      withTenant(env, p.tenantId, fn);
+    const emit = (type: JobEvent['type'], detail?: Record<string, unknown>) =>
+      env.JOB_EVENTS.send({
+        type,
+        job_id: p.jobId,
+        tenant_id: p.tenantId,
+        at: now(),
+        detail,
+      });
     const prefix = artifactPrefix(p.tenantId, p.sha256, p.recipe);
-    const started = await step.do("start", async () => {
-      await db((tx) => updateJob(tx, p.jobId, { status: "splitting", started: true }));
-      await emit("job.started");
+    const started = await step.do('start', async () => {
+      await db((tx) =>
+        updateJob(tx, p.jobId, { status: 'splitting', started: true })
+      );
+      await emit('job.started');
       return now();
     });
 
     try {
       // 5A. Split into single pages in the `pages` bucket.
-      const split = await step.do("split", STEP_RETRIES, async (): Promise<SplitResult> => {
-        const original = await env.ORIGINALS.get(originalKey(p.tenantId, p.sha256));
-        if (!original) throw permanent("ORIGINAL_MISSING", "the original is not in R2");
-        const response = await ensureOk(
-          await callPipeline(env, "/split", {
-            method: "POST",
-            headers: { "content-type": "application/pdf" },
-            body: await original.arrayBuffer(),
-          }),
-          "split",
-        );
-        const body = (await response.json()) as {
-          pages: number;
-          has_text_layer: boolean[];
-          title: string | null;
-          lang: string | null;
-          page_pdfs_b64: string[];
-        };
-        await Promise.all(
-          body.page_pdfs_b64.map((b64, i) =>
-            env.PAGES.put(pageKey(p.tenantId, p.jobId, i + 1), Buffer.from(b64, "base64"), {
-              httpMetadata: { contentType: "application/pdf" },
+      const split = await step.do(
+        'split',
+        STEP_RETRIES,
+        async (): Promise<SplitResult> => {
+          const original = await env.ORIGINALS.get(
+            originalKey(p.tenantId, p.sha256)
+          );
+          if (!original)
+            throw permanent('ORIGINAL_MISSING', 'the original is not in R2');
+          const response = await ensureOk(
+            await callPipeline(env, '/split', {
+              method: 'POST',
+              headers: { 'content-type': 'application/pdf' },
+              body: await original.arrayBuffer(),
             }),
-          ),
-        );
-        await db(async (tx) => {
-          await insertPageTasks(tx, p.tenantId, p.jobId, body.pages);
-          await updateJob(tx, p.jobId, { status: "processing_pages", page_count: body.pages });
-        });
-        return {
-          pages: body.pages,
-          hasTextLayer: body.has_text_layer,
-          title: body.title,
-          lang: body.lang,
-          at: now(),
-        };
-      });
+            'split'
+          );
+          const body = (await response.json()) as {
+            pages: number;
+            has_text_layer: boolean[];
+            title: string | null;
+            lang: string | null;
+            page_pdfs_b64: string[];
+          };
+          await Promise.all(
+            body.page_pdfs_b64.map((b64, i) =>
+              env.PAGES.put(
+                pageKey(p.tenantId, p.jobId, i + 1),
+                Buffer.from(b64, 'base64'),
+                {
+                  httpMetadata: { contentType: 'application/pdf' },
+                }
+              )
+            )
+          );
+          await db(async (tx) => {
+            await insertPageTasks(tx, p.tenantId, p.jobId, body.pages);
+            await updateJob(tx, p.jobId, {
+              status: 'processing_pages',
+              page_count: body.pages,
+            });
+          });
+          return {
+            pages: body.pages,
+            hasTextLayer: body.has_text_layer,
+            title: body.title,
+            lang: body.lang,
+            at: now(),
+          };
+        }
+      );
 
       // 5B. Page fan-out: at most page_concurrency page steps in flight.
       const limit = pageConcurrency(env, p.tier);
-      const lang = p.lang ?? split.lang ?? "en";
+      const lang = p.lang ?? split.lang ?? 'en';
       const numbers = Array.from({ length: split.pages }, (_, i) => i + 1);
       const outcomes = await mapPool(numbers, limit, (page) =>
-        this.tagPage(step, p, page, lang),
+        this.tagPage(step, p, page, lang)
       );
       const failed = outcomes.filter((o) => !o.ok).map((o) => o.page);
       const succeeded = outcomes.filter((o) => o.ok).map((o) => o.page);
@@ -195,69 +227,98 @@ export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> 
 
       // 5C. Merge whatever succeeded; a job with failed pages is `partial`, not failed.
       if (succeeded.length === 0) {
-        throw permanent("ALL_PAGES_FAILED", `all ${split.pages} pages failed`);
+        throw permanent('ALL_PAGES_FAILED', `all ${split.pages} pages failed`);
       }
-      const status: JobStatus = failed.length > 0 ? "partial" : "completed";
-      const outputPath = status === "completed" ? "output.pdf" : `partial/${p.jobId}/output.pdf`;
-      const output = await step.do("merge", STEP_RETRIES, async (): Promise<FileEntry & { at: string }> => {
-        await db((tx) => updateJob(tx, p.jobId, { status: "merging", failed_pages: failed }));
-        const pages = await Promise.all(
-          succeeded.map(async (page) => {
-            const object = await env.PAGES.get(taggedPageKey(p.tenantId, p.jobId, page));
-            if (!object) throw new StepError("TAGGED_PAGE_MISSING", `page ${page} is not in R2`);
-            const bytes = await object.arrayBuffer();
-            return { page_number: page, pdf_b64: Buffer.from(bytes).toString("base64") };
-          }),
-        );
-        const response = await ensureOk(
-          await callPipeline(env, "/merge", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              doc_meta: {
-                title: p.title ?? split.title ?? "Untitled document",
-                lang,
-                profile: p.profile,
-              },
-              pages,
+      const status: JobStatus = failed.length > 0 ? 'partial' : 'completed';
+      const outputPath =
+        status === 'completed' ? 'output.pdf' : `partial/${p.jobId}/output.pdf`;
+      const output = await step.do(
+        'merge',
+        STEP_RETRIES,
+        async (): Promise<FileEntry & { at: string }> => {
+          await db((tx) =>
+            updateJob(tx, p.jobId, { status: 'merging', failed_pages: failed })
+          );
+          const pages = await Promise.all(
+            succeeded.map(async (page) => {
+              const object = await env.PAGES.get(
+                taggedPageKey(p.tenantId, p.jobId, page)
+              );
+              if (!object)
+                throw new StepError(
+                  'TAGGED_PAGE_MISSING',
+                  `page ${page} is not in R2`
+                );
+              const bytes = await object.arrayBuffer();
+              return {
+                page_number: page,
+                pdf_b64: Buffer.from(bytes).toString('base64'),
+              };
+            })
+          );
+          const response = await ensureOk(
+            await callPipeline(env, '/merge', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                doc_meta: {
+                  title: p.title ?? split.title ?? 'Untitled document',
+                  lang,
+                  profile: p.profile,
+                },
+                pages,
+              }),
             }),
-          }),
-          "merge",
-        );
-        const merged = new Uint8Array(await response.arrayBuffer());
-        await env.ARTIFACTS.put(`${prefix}${outputPath}`, merged, {
-          httpMetadata: { contentType: "application/pdf" },
-          customMetadata: { job_id: p.jobId, status },
-        });
-        return { path: outputPath, sha256: await sha256Hex(merged), bytes: merged.byteLength, at: now() };
-      });
-
-      const validation = await step.do("validate", STEP_RETRIES, () =>
-        this.validate(p, prefix, output.path, status),
+            'merge'
+          );
+          const merged = new Uint8Array(await response.arrayBuffer());
+          await env.ARTIFACTS.put(`${prefix}${outputPath}`, merged, {
+            httpMetadata: { contentType: 'application/pdf' },
+            customMetadata: { job_id: p.jobId, status },
+          });
+          return {
+            path: outputPath,
+            sha256: await sha256Hex(merged),
+            bytes: merged.byteLength,
+            at: now(),
+          };
+        }
       );
-      const evidence = await step.do("evidence", STEP_RETRIES, () =>
+
+      const validation = await step.do('validate', STEP_RETRIES, () =>
+        this.validate(p, prefix, output.path, status)
+      );
+      const evidence = await step.do('evidence', STEP_RETRIES, () =>
         this.evidence(p, {
           status,
           started,
           pages: { total: split.pages, succeeded: succeeded.length, failed },
-          files: [output, ...(validation.file ? [validation.file] : [])],
+          files: [
+            { path: output.path, sha256: output.sha256, bytes: output.bytes },
+            ...(validation.file ? [validation.file] : []),
+          ],
           validation,
           timeline: [
-            { at: started, step: "start", status: "done" },
-            { at: split.at, step: "split", status: "done", detail: { pages: split.pages } },
+            { at: started, step: 'start', status: 'done' },
+            {
+              at: split.at,
+              step: 'split',
+              status: 'done',
+              detail: { pages: split.pages },
+            },
             {
               at: pagesDone,
-              step: "pages",
-              status: failed.length ? "partial" : "done",
+              step: 'pages',
+              status: failed.length ? 'partial' : 'done',
               detail: { succeeded: succeeded.length, failed },
             },
-            { at: output.at, step: "merge", status: "done" },
-            { at: validation.at, step: "validate", status: validation.status },
+            { at: output.at, step: 'merge', status: 'done' },
+            { at: validation.at, step: 'validate', status: validation.status },
           ],
-        }),
+        })
       );
 
-      await step.do("finish", STEP_RETRIES, async () => {
+      await step.do('finish', STEP_RETRIES, async () => {
         await db(async (tx) => {
           await updateJob(tx, p.jobId, {
             status,
@@ -266,20 +327,23 @@ export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> 
             completed: true,
           });
           await setJobSummary(tx, p.jobId, validation, {
-            status: "run",
+            status: 'run',
             engine: { name: env.ENGINE_NAME, version: env.ENGINE_VERSION },
             pages: { total: split.pages, succeeded: succeeded.length, failed },
-            ...(env.ENGINE_NAME === "fake"
-              ? { reason: "fake engine: structure tree only, the output is not PDF/UA compliant" }
+            ...(env.ENGINE_NAME === 'fake'
+              ? {
+                  reason:
+                    'fake engine: structure tree only, the output is not PDF/UA compliant',
+                }
               : {}),
           });
           await updateDocumentAfterJob(tx, p.documentId, {
             pageCount: split.pages,
             textLayer: split.hasTextLayer,
-            job: status === "completed" ? "completed" : "partial",
+            job: status === 'completed' ? 'completed' : 'partial',
           });
           // Only a complete output joins the cache; a partial one is re-run next time.
-          if (status === "completed") {
+          if (status === 'completed') {
             await recordArtifact(tx, {
               tenantId: p.tenantId,
               sha256: p.sha256,
@@ -289,7 +353,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> 
             });
           }
         });
-        await emit(status === "completed" ? "job.completed" : "job.partial", {
+        await emit(status === 'completed' ? 'job.completed' : 'job.partial', {
           failed_pages: failed,
           evidence: evidence.status,
         });
@@ -298,19 +362,19 @@ export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> 
     } catch (error) {
       const code = errorCodeOf(error);
       const message = errorMessageOf(error);
-      await step.do("fail", STEP_RETRIES, async () => {
+      await step.do('fail', STEP_RETRIES, async () => {
         await db(async (tx) => {
           await updateJob(tx, p.jobId, {
-            status: "failed",
+            status: 'failed',
             error_code: code,
             error_message: message,
             completed: true,
           });
-          await updateDocumentAfterJob(tx, p.documentId, { job: "failed" });
+          await updateDocumentAfterJob(tx, p.documentId, { job: 'failed' });
         });
-        await emit("job.failed", { error_code: code });
+        await emit('job.failed', { error_code: code });
       });
-      return { status: "failed", error_code: code };
+      return { status: 'failed', error_code: code };
     }
   }
 
@@ -319,69 +383,93 @@ export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> 
     step: WorkflowStep,
     p: RemediateParams,
     page: number,
-    lang: string,
+    lang: string
   ): Promise<PageOutcome> {
     const env = this.env;
-    const db = <T>(fn: Parameters<typeof withTenant<T>>[2]) => withTenant(env, p.tenantId, fn);
+    const db = <T>(fn: Parameters<typeof withTenant<T>>[2]) =>
+      withTenant(env, p.tenantId, fn);
     try {
       return await step.do(
         `page ${page}`,
-        { retries: PAGE_RETRIES, timeout: "5 minutes" },
+        { retries: PAGE_RETRIES, timeout: '5 minutes' },
         async (ctx): Promise<PageOutcome> => {
           await db((tx) =>
-            updatePageTask(tx, p.jobId, page, { status: "running", stage: "tag", attempts: ctx.attempt }),
+            updatePageTask(tx, p.jobId, page, {
+              status: 'running',
+              stage: 'tag',
+              attempts: ctx.attempt,
+            })
           );
-          const source = await env.PAGES.get(pageKey(p.tenantId, p.jobId, page));
-          if (!source) throw permanent("PAGE_MISSING", `page ${page} is not in R2`);
-          const query = new URLSearchParams({ page: String(page), profile: p.profile, lang });
-          if (p.debugFailPages?.includes(page)) query.set("fail", "1");
+          const source = await env.PAGES.get(
+            pageKey(p.tenantId, p.jobId, page)
+          );
+          if (!source)
+            throw permanent('PAGE_MISSING', `page ${page} is not in R2`);
+          const query = new URLSearchParams({
+            page: String(page),
+            profile: p.profile,
+            lang,
+          });
+          if (p.debugFailPages?.includes(page)) query.set('fail', '1');
           const began = Date.now();
           const response = await ensureOk(
             await callPipeline(env, `/tag-page?${query}`, {
-              method: "POST",
-              headers: { "content-type": "application/pdf" },
+              method: 'POST',
+              headers: { 'content-type': 'application/pdf' },
               body: await source.arrayBuffer(),
             }),
-            `tag page ${page}`,
+            `tag page ${page}`
           );
-          const engine = response.headers.get("x-engine");
-          const version = response.headers.get("x-engine-version");
+          const engine = response.headers.get('x-engine');
+          const version = response.headers.get('x-engine-version');
           if (engine !== env.ENGINE_NAME || version !== env.ENGINE_VERSION) {
             // The recipe names the engine; output from another one must not be cached under it.
             throw permanent(
-              "ENGINE_VERSION_MISMATCH",
-              `expected ${env.ENGINE_NAME} ${env.ENGINE_VERSION}, got ${engine} ${version}`,
+              'ENGINE_VERSION_MISMATCH',
+              `expected ${env.ENGINE_NAME} ${env.ENGINE_VERSION}, got ${engine} ${version}`
             );
           }
-          await env.PAGES.put(taggedPageKey(p.tenantId, p.jobId, page), await response.arrayBuffer(), {
-            httpMetadata: { contentType: "application/pdf" },
-          });
+          await env.PAGES.put(
+            taggedPageKey(p.tenantId, p.jobId, page),
+            await response.arrayBuffer(),
+            {
+              httpMetadata: { contentType: 'application/pdf' },
+            }
+          );
           await db((tx) =>
             updatePageTask(tx, p.jobId, page, {
-              status: "succeeded",
+              status: 'succeeded',
               attempts: ctx.attempt,
               engineMs: Date.now() - began,
-            }),
+            })
           );
           return { page, ok: true };
-        },
+        }
       );
     } catch (error) {
       const code = errorCodeOf(error);
       const message = errorMessageOf(error);
-      return step.do(`page ${page} failed`, STEP_RETRIES, async (): Promise<PageOutcome> => {
-        await db((tx) =>
-          updatePageTask(tx, p.jobId, page, { status: "failed", errorCode: code, errorMessage: message }),
-        );
-        await env.JOB_EVENTS.send({
-          type: "page.failed",
-          job_id: p.jobId,
-          tenant_id: p.tenantId,
-          at: now(),
-          detail: { page, error_code: code },
-        });
-        return { page, ok: false, errorCode: code };
-      });
+      return step.do(
+        `page ${page} failed`,
+        STEP_RETRIES,
+        async (): Promise<PageOutcome> => {
+          await db((tx) =>
+            updatePageTask(tx, p.jobId, page, {
+              status: 'failed',
+              errorCode: code,
+              errorMessage: message,
+            })
+          );
+          await env.JOB_EVENTS.send({
+            type: 'page.failed',
+            job_id: p.jobId,
+            tenant_id: p.tenantId,
+            at: now(),
+            detail: { page, error_code: code },
+          });
+          return { page, ok: false, errorCode: code };
+        }
+      );
     }
   }
 
@@ -390,27 +478,41 @@ export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> 
     p: RemediateParams,
     prefix: string,
     outputPath: string,
-    status: JobStatus,
+    status: JobStatus
   ): Promise<ValidationSummary> {
     const env = this.env;
     if (!env.VALIDATOR_URL) {
-      return { status: "not_run", reason: "no validator configured (VALIDATOR_URL is unset)", at: now() };
+      return {
+        status: 'not_run',
+        reason: 'no validator configured (VALIDATOR_URL is unset)',
+        at: now(),
+      };
     }
-    await withTenant(env, p.tenantId, (tx) => updateJob(tx, p.jobId, { status: "validating" }));
+    await withTenant(env, p.tenantId, (tx) =>
+      updateJob(tx, p.jobId, { status: 'validating' })
+    );
     const output = await env.ARTIFACTS.get(`${prefix}${outputPath}`);
-    if (!output) throw new StepError("OUTPUT_MISSING", "the merged output is not in R2");
-    const url = new URL("/validate", env.VALIDATOR_URL);
-    url.searchParams.set("profile", p.profile);
+    if (!output)
+      throw new StepError('OUTPUT_MISSING', 'the merged output is not in R2');
+    const url = new URL('/validate', env.VALIDATOR_URL);
+    url.searchParams.set('profile', p.profile);
     const response = await fetch(url, {
-      method: "POST",
-      headers: { "content-type": "application/pdf" },
+      method: 'POST',
+      headers: { 'content-type': 'application/pdf' },
       body: await output.arrayBuffer(),
     });
     if (response.status === 422) {
-      const body = (await response.json().catch(() => ({}))) as { error_code?: string; message?: string };
-      return { status: "error", reason: body.error_code ?? "VALIDATOR_ERROR", at: now() };
+      const body = (await response.json().catch(() => ({}))) as {
+        error_code?: string;
+        message?: string;
+      };
+      return {
+        status: 'error',
+        reason: body.error_code ?? 'VALIDATOR_ERROR',
+        at: now(),
+      };
     }
-    await ensureOk(response, "validate");
+    await ensureOk(response, 'validate');
     const text = await response.text();
     const result = JSON.parse(text) as {
       validator: { name: string; version: string };
@@ -419,13 +521,15 @@ export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> 
     };
     // A partial job's report sits beside its own output, so it never overwrites the cache's.
     const path =
-      status === "completed" ? "validator/verapdf.json" : `partial/${p.jobId}/validator/verapdf.json`;
+      status === 'completed'
+        ? 'validator/verapdf.json'
+        : `partial/${p.jobId}/validator/verapdf.json`;
     const bytes = new TextEncoder().encode(text);
     await env.ARTIFACTS.put(`${prefix}${path}`, bytes, {
-      httpMetadata: { contentType: "application/json" },
+      httpMetadata: { contentType: 'application/json' },
     });
     return {
-      status: "run",
+      status: 'run',
       compliant: result.compliant,
       failed_rules: result.failed_rules,
       validator: result.validator,
@@ -445,22 +549,31 @@ export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> 
       files: FileEntry[];
       validation: ValidationSummary;
       timeline: TimelineEntry[];
-    },
+    }
   ): Promise<EvidenceSummary> {
     const env = this.env;
-    if (env.EVIDENCE_ENABLED !== "1") {
-      return { status: "not_run", reason: "evidence is disabled (EVIDENCE_ENABLED is not 1)", at: now() };
+    if (env.EVIDENCE_ENABLED !== '1') {
+      return {
+        status: 'not_run',
+        reason: 'evidence is disabled (EVIDENCE_ENABLED is not 1)',
+        at: now(),
+      };
     }
-    await withTenant(env, p.tenantId, (tx) => updateJob(tx, p.jobId, { status: "evidence" }));
-    let validation: unknown = { status: run.validation.status, reason: run.validation.reason };
+    await withTenant(env, p.tenantId, (tx) =>
+      updateJob(tx, p.jobId, { status: 'evidence' })
+    );
+    let validation: unknown = {
+      status: run.validation.status,
+      reason: run.validation.reason,
+    };
     if (run.validation.report_key) {
       const report = await env.ARTIFACTS.get(run.validation.report_key);
       if (report) validation = await report.json();
     }
     const response = await ensureOk(
-      await callPipeline(env, "/evidence", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
+      await callPipeline(env, '/evidence', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           job_id: p.jobId,
           tenant_id: p.tenantId,
@@ -478,14 +591,19 @@ export class RemediateWorkflow extends WorkflowEntrypoint<Env, RemediateParams> 
           completed_at: now(),
         }),
       }),
-      "evidence",
+      'evidence'
     );
     const pack = (await response.json()) as EvidencePackRow;
     await withTenant(env, p.tenantId, (tx) =>
-      insertEvidencePack(tx, { ...pack, tenantId: p.tenantId, documentId: p.documentId, jobId: p.jobId }),
+      insertEvidencePack(tx, {
+        ...pack,
+        tenantId: p.tenantId,
+        documentId: p.documentId,
+        jobId: p.jobId,
+      })
     );
     return {
-      status: "run",
+      status: 'run',
       evidence_prefix: pack.evidence_prefix,
       manifest_sha256: pack.manifest_sha256,
       at: now(),
@@ -498,12 +616,11 @@ async function setJobSummary(
   tx: Tx,
   jobId: string,
   validation: ValidationSummary,
-  remediation: Record<string, unknown>,
+  remediation: Record<string, unknown>
 ): Promise<void> {
   const { file: _file, at: _at, ...summary } = validation;
-  await tx.query(`UPDATE jobs SET validation = $2, remediation = $3 WHERE id = $1`, [
-    jobId,
-    JSON.stringify(summary),
-    JSON.stringify(remediation),
-  ]);
+  await tx.query(
+    `UPDATE jobs SET validation = $2, remediation = $3 WHERE id = $1`,
+    [jobId, JSON.stringify(summary), JSON.stringify(remediation)]
+  );
 }

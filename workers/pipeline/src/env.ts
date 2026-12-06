@@ -1,7 +1,7 @@
 // Bindings and settings of the pipeline Worker (wrangler.jsonc; Alchemy in deployed stages).
-import type { RemediateParams } from "./remediate.ts";
+import type { RemediateParams } from './remediate.ts';
 
-export type Tier = "free" | "team" | "campus" | "system";
+export type Tier = 'free' | 'team' | 'campus' | 'system';
 
 export interface Env {
   // R2 buckets (ADR-0013). EVIDENCE is not here: evidence goes to the S3 Object Lock bucket
@@ -48,27 +48,31 @@ export interface Env {
 
 export interface JobEvent {
   type:
-    | "job.created"
-    | "job.cache_hit"
-    | "job.started"
-    | "page.tagged"
-    | "page.failed"
-    | "job.completed"
-    | "job.partial"
-    | "job.failed";
+    | 'job.created'
+    | 'job.cache_hit'
+    | 'job.started'
+    | 'page.tagged'
+    | 'page.failed'
+    | 'job.completed'
+    | 'job.partial'
+    | 'job.failed';
   job_id: string;
   tenant_id: string;
   at: string;
   detail?: Record<string, unknown>;
 }
 
-export const isLocal = (env: Env): boolean => env.ENVIRONMENT === "local";
+export const isLocal = (env: Env): boolean => env.ENVIRONMENT === 'local';
 
 export function pageConcurrency(env: Env, tier: Tier): number {
-  const table = JSON.parse(env.PAGE_CONCURRENCY_BY_TIER) as Partial<Record<Tier, number>>;
+  const table = JSON.parse(env.PAGE_CONCURRENCY_BY_TIER) as Partial<
+    Record<Tier, number>
+  >;
   const value = table[tier];
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
-    throw new Error(`PAGE_CONCURRENCY_BY_TIER has no positive integer for tier ${tier}`);
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
+    throw new Error(
+      `PAGE_CONCURRENCY_BY_TIER has no positive integer for tier ${tier}`
+    );
   }
   return value;
 }

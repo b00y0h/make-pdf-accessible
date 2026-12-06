@@ -226,6 +226,106 @@ jobs:
         if: always()
         run: docker compose --profile pipeline logs moto validator-verapdf evidence
 
+  # Pipeline Spec 5: the remediate Workflow and jobs API (workers/pipeline). Type-checks and
+  # unit-tests the Worker, then runs the whole local stack (Postgres, the pipeline service,
+  # veraPDF, moto for evidence, the Worker under wrangler dev) and the end-to-end test.
+  pipeline-worker:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      DATABASE_MIGRATOR_URL: postgresql://migrator:migrator_dev@localhost:5432/mpa
+      DATABASE_URL: postgresql://app_rw:app_rw_dev@localhost:5432/mpa
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: workers/pipeline/pnpm-lock.yaml
+
+      - name: Install the Worker's dependencies
+        working-directory: workers/pipeline
+        run: pnpm install --ignore-workspace --frozen-lockfile
+
+      - name: Type-check the Worker
+        working-directory: workers/pipeline
+        run: pnpm typecheck
+
+      - name: Unit-test the Worker
+        working-directory: workers/pipeline
+        run: pnpm test
+
+      - name: Install the Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install ./services/db "./services/pipeline[dev,aws]"
+
+      - name: Migrate and seed Postgres (as make db-up does)
+        run: |
+          psql -v ON_ERROR_STOP=1 -f services/db/docker/init-migrator.sql
+          mpa-db setup
+
+      - name: Start the validator and moto
+        run: docker compose --profile pipeline up -d --build --wait moto validator-verapdf
+
+      - name: Start the pipeline service and the Worker
+        run: |
+          env MPA_DEBUG_FAULTS=1 EVIDENCE_ENABLED=1 \
+            AWS_ENDPOINT_URL=http://127.0.0.1:5050 AWS_ACCESS_KEY_ID=testing \
+            AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=us-east-1 \
+            EVIDENCE_BOOTSTRAP_LOCAL=1 EVIDENCE_BUCKET=mpa-evidence-local \
+            EVIDENCE_KMS_KEY_ID=alias/mpa-evidence-local EVIDENCE_KMS_RAW_MESSAGES=1 \
+            EVIDENCE_OBJECT_LOCK_MODE=GOVERNANCE EVIDENCE_RETENTION_DAYS=1 \
+            nohup python -m mpa_pipeline.tasks.server --host 127.0.0.1 --port 8080 \
+            > "$RUNNER_TEMP/pipeline.log" 2>&1 &
+          cd workers/pipeline
+          nohup pnpm exec wrangler dev --enable-containers=false --port 8787 \
+            --var VALIDATOR_URL:http://127.0.0.1:8090 --var EVIDENCE_ENABLED:1 \
+            > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8787/healthz >/dev/null && curl -sf http://127.0.0.1:8080/healthz >/dev/null && exit 0
+            sleep 1
+          done
+          echo "the local stack did not start"
+          exit 1
+
+      - name: End-to-end test (Pipeline Spec 5 acceptance criteria)
+        env:
+          MPA_LOCAL_API: http://127.0.0.1:8787
+        run: pytest -c /dev/null -p no:cacheprovider -q tests/test_remediate_local.py
+
+      - name: Logs
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/pipeline.log" || true
+          cat "$RUNNER_TEMP/wrangler.log" || true
+          docker compose --profile pipeline logs moto validator-verapdf || true
+
   # JavaScript/TypeScript tests
   javascript-tests:
     runs-on: ubuntu-latest
@@ -394,6 +494,7 @@ jobs:
       - python-tests
       - pipeline-tests
       - pipeline-containers
+      - pipeline-worker
       - db-tests
       - javascript-tests
       - dashboard-auth-tests
@@ -423,6 +524,11 @@ jobs:
 
           if [ "${{ needs.pipeline-containers.result }}" != "success" ]; then
             echo "❌ Pipeline container checks failed or were skipped"
+            exit 1
+          fi
+
+          if [ "${{ needs.pipeline-worker.result }}" != "success" ]; then
+            echo "❌ Pipeline Worker checks failed or were skipped"
             exit 1
           fi
 

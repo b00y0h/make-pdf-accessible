@@ -11,6 +11,7 @@ The core of the remediation pipeline (`docs/REMEDIATION-PIPELINE-SPECS.md`, Spec
 | `mpa_pipeline.validation` | veraPDF runner, report parser and the `validator-verapdf` HTTP service (Spec 4)                                                                         |
 | `mpa_pipeline.evidence` | Evidence pack v1: assemble, sign, store with Object Lock, verify offline (Spec 4, ADR-0004)                                                                |
 | `mpa_pipeline.signing` | Manifest signers: `KmsSigner` (prod, and moto locally) and `LocalKeySigner`                                                                                 |
+| `mpa_pipeline.tasks`   | The `pipeline` Container's HTTP server (`python -m mpa_pipeline.tasks.server`): split, tag-page, merge and evidence for the `remediate` Workflow (Spec 5) |
 | `mpa_pipeline.aws`     | boto3 sessions from IAM Roles Anywhere certificates (ADR-0013)                                                                                               |
 
 ## The adapter contract
