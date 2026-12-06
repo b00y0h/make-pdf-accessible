@@ -98,6 +98,18 @@ class Settings(BaseSettings):
             return v.strip().lower()
         return v
 
+    @field_validator("public_pdf_check_prefix")
+    @classmethod
+    def require_check_folder(cls, v: str) -> str:
+        # Public checks share the temp bucket with the pipeline: an empty or
+        # root prefix would let a check read any <uuid>.pdf at the bucket root.
+        if not v.endswith("/") or v.startswith("/"):
+            raise ValueError(
+                "PUBLIC_PDF_CHECK_PREFIX must be a folder name ending in '/', "
+                "for example 'public-checks/'"
+            )
+        return v
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, v):

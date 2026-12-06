@@ -14,12 +14,13 @@ from urllib.parse import parse_qs, urlsplit
 import boto3
 import pikepdf
 import pytest
-from app.config import settings
+from app.config import Settings, settings
 from app.main import app
 from app.routes import public
 from botocore.exceptions import ClientError, NoCredentialsError
 from fastapi.testclient import TestClient
 from pikepdf import Array, Dictionary, Name
+from pydantic import ValidationError
 
 PRESIGN = "/v1/public/pdf-check/presign"
 CHECK = "/v1/public/pdf-check"
@@ -42,6 +43,8 @@ class FakeS3:
         self.calls: list[tuple[str, str]] = []
         self.client_kwargs: list[dict] = []
         self.presigned: list[tuple[str, dict, int]] = []
+        self.puts: list[tuple[str, dict, dict]] = []
+        self.on_head = None
         self.missing_code = "404"
         self.missing_get_code = "NoSuchKey"
         self.real = None
@@ -52,6 +55,8 @@ class FakeS3:
     def head_object(self, Bucket, Key):
         self._check_bucket(Bucket)
         self.calls.append(("head_object", Key))
+        if self.on_head:
+            self.on_head()
         if Key not in self.objects:
             raise _client_error(self.missing_code, "HeadObject")
         return {"ContentLength": len(self.objects[Key])}
@@ -67,7 +72,11 @@ class FakeS3:
     def put_object(self, Bucket, Key, Body, **kwargs):
         self._check_bucket(Bucket)
         self.calls.append(("put_object", Key))
-        self.objects[Key] = Body if isinstance(Body, bytes) else Body.encode()
+        data = Body if isinstance(Body, bytes) else Body.encode()
+        self.puts.append((Key, json.loads(data), kwargs))
+        if kwargs.get("IfNoneMatch") == "*" and Key in self.objects:
+            raise _client_error("PreconditionFailed", "PutObject")
+        self.objects[Key] = data
         return {}
 
     def generate_presigned_url(self, ClientMethod, Params=None, ExpiresIn=3600):
@@ -533,6 +542,7 @@ class TestRunCheck:
 
         assert "upload" in assert_message(response, 404).lower()
         assert_neutral(response)
+        assert s3.puts == []
 
     def test_access_denied_is_503_not_404(self, client, s3):
         # The API role can list the bucket, so a missing key is a 404; a 403
@@ -569,6 +579,91 @@ class TestRunCheck:
 
         message = assert_message(response, 503)
         assert "SlowDown" not in message
+
+
+class RuntimeKilled(BaseException):
+    """Stands in for a Lambda timeout or out-of-memory kill mid-check."""
+
+
+class TestRunsOnce:
+    """A check id runs at most once, even when a run never finishes."""
+
+    def test_marker_is_written_before_the_pdf_is_read(self, client, s3):
+        check_id = upload(s3, build_pdf())
+        pdf_key = f"public-checks/{check_id}.pdf"
+        json_key = f"public-checks/{check_id}.json"
+
+        client.post(CHECK, json={"check_id": check_id})
+
+        assert s3.calls == [
+            ("get_object", json_key),
+            ("head_object", pdf_key),
+            ("put_object", json_key),
+            ("get_object", pdf_key),
+            ("put_object", json_key),
+        ]
+        key, body, kwargs = s3.puts[0]
+        assert body == {"id": check_id, "status": "processing"}
+        assert kwargs.get("IfNoneMatch") == "*"
+        assert s3.puts[1][1]["status"] == "completed"
+        assert "IfNoneMatch" not in s3.puts[1][2]
+
+    def test_stored_processing_marker_is_returned_without_reading_the_pdf(
+        self, client, s3
+    ):
+        check_id = upload(s3, build_pdf())
+        marker = {"id": check_id, "status": "processing"}
+        s3.objects[f"public-checks/{check_id}.json"] = json.dumps(marker).encode()
+
+        posted = client.post(CHECK, json={"check_id": check_id})
+        fetched = client.get(f"{CHECK}/{check_id}")
+
+        assert posted.status_code == 200
+        assert posted.json() == marker
+        assert fetched.json() == marker
+        assert ("get_object", f"public-checks/{check_id}.pdf") not in s3.calls
+        assert ("head_object", f"public-checks/{check_id}.pdf") not in s3.calls
+        assert s3.puts == []
+
+    def test_losing_the_race_for_the_marker_does_not_read_the_pdf(self, client, s3):
+        check_id = upload(s3, build_pdf())
+        json_key = f"public-checks/{check_id}.json"
+        marker = {"id": check_id, "status": "processing"}
+
+        def other_instance_claims_it():
+            s3.objects.setdefault(json_key, json.dumps(marker).encode())
+
+        s3.on_head = other_instance_claims_it
+
+        response = client.post(CHECK, json={"check_id": check_id})
+
+        assert response.status_code == 200
+        assert response.json() == marker
+        assert ("get_object", f"public-checks/{check_id}.pdf") not in s3.calls
+        assert json.loads(s3.objects[json_key]) == marker
+
+    def test_a_run_that_dies_leaves_the_marker_and_is_not_repeated(
+        self, client, s3, monkeypatch
+    ):
+        from app.services import pdf_check as service
+
+        check_id = upload(s3, build_pdf())
+
+        def runtime_killed(*args, **kwargs):
+            raise RuntimeKilled()
+
+        # Called directly: through the ASGI stack a BaseException arrives
+        # wrapped in an exception group.
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "check_bytes", runtime_killed)
+            with pytest.raises(RuntimeKilled):
+                service.run_check(service.get_s3_client(), check_id)
+        s3.calls.clear()
+
+        response = client.post(CHECK, json={"check_id": check_id})
+
+        assert response.json() == {"id": check_id, "status": "processing"}
+        assert ("get_object", f"public-checks/{check_id}.pdf") not in s3.calls
 
 
 class TestFailedCheck:
@@ -730,6 +825,7 @@ class TestSummaryFields:
         assert run_check(client, s3, build_pdf(lang=""))["language"] is None
 
     def test_form_needs_fields(self, client, s3):
+        assert run_check(client, s3, build_pdf(form_fields=1))["is_form"] is True
         assert run_check(client, s3, build_pdf(form_fields=2))["is_form"] is True
         assert run_check(client, s3, build_pdf(form_fields=0))["is_form"] is False
         assert run_check(client, s3, build_pdf())["is_form"] is False
@@ -811,6 +907,16 @@ class TestDisabled:
         response = client.post(PRESIGN, json={"filename": "a.docx", "byte_size": -1})
 
         assert_message(response, 503)
+
+    @pytest.mark.parametrize("prefix", ["", "public-checks", "/public-checks/", "/"])
+    def test_prefix_must_be_a_folder_name_ending_in_a_slash(self, prefix):
+        with pytest.raises(ValidationError):
+            Settings(public_pdf_check_prefix=prefix)
+
+    def test_prefix_accepts_a_folder(self):
+        assert Settings(public_pdf_check_prefix="x/y/").public_pdf_check_prefix == (
+            "x/y/"
+        )
 
     def test_ships_disabled_with_documented_defaults(self):
         fields = type(settings).model_fields

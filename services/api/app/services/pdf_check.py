@@ -43,6 +43,14 @@ PRESIGN_EXPIRES_SECONDS = 15 * 60
 # 404. A 403 means credentials, KMS or policy trouble, and is reported as such
 # (CheckUnavailable), never as an unknown check.
 _MISSING_CODES = {"404", "NoSuchKey", "NotFound"}
+# A conditional PUT of the marker fails with 412 when the key exists, and with
+# 409 while another conditional write to it is in flight.
+_ALREADY_CLAIMED_CODES = {
+    "PreconditionFailed",
+    "412",
+    "ConditionalRequestConflict",
+    "409",
+}
 
 _TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
 
@@ -182,13 +190,47 @@ def get_status(client, check_id: str) -> dict:
     return {"id": check_id, "status": "queued"}
 
 
+def _claim(client, check_id: str) -> Optional[dict]:
+    """Write the ``processing`` marker unless a result or marker already exists.
+
+    Returns None when this call owns the run, or the stored body when another
+    call got there first. The write is conditional (``If-None-Match: *``), so
+    two concurrent POSTs can't both run the check.
+    """
+    marker = {"id": check_id, "status": "processing"}
+    try:
+        client.put_object(
+            Bucket=settings.pdf_temp_bucket,
+            Key=result_key(check_id),
+            Body=json.dumps(marker).encode(),
+            ContentType="application/json",
+            IfNoneMatch="*",
+        )
+        return None
+    except ClientError as exc:
+        if _error_code(exc) not in _ALREADY_CLAIMED_CODES:
+            raise _unavailable(exc) from None
+    except BotoCoreError as exc:
+        raise _unavailable(exc) from None
+    return read_result(client, check_id) or marker
+
+
 def run_check(client, check_id: str) -> dict:
-    """Check the upload once and store the result; later calls return it."""
+    """Check the upload at most once and store the result; later calls return it.
+
+    A ``processing`` marker is stored before the PDF is read. If the run never
+    finishes (a Lambda timeout or an out-of-memory kill), the marker stays and
+    every later call returns it, so one presigned upload buys at most one run.
+    """
     stored = read_result(client, check_id)
     if stored is not None:
         return stored
 
     size = upload_size(client, check_id)
+    claimed_by_other = _claim(client, check_id)
+    if claimed_by_other is not None:
+        return claimed_by_other
+
     if size > settings.public_pdf_check_max_bytes:
         result = _failed(check_id, too_large_message())
     else:
