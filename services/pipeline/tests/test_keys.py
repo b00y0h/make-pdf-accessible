@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -13,6 +15,7 @@ from mpa_pipeline.storage import (
     incoming_key,
     original_key,
     page_key,
+    tagged_page_key,
 )
 
 TENANT = UUID("0B6F4F7E-9A7E-4F6C-8A3D-5B8C2F9E7D10")
@@ -63,3 +66,21 @@ def test_every_key_starts_with_the_tenant() -> None:
 def test_rejects_unsafe_input(call: Any) -> None:
     with pytest.raises(ValueError):
         call()
+
+
+def test_shared_vectors_match_the_typescript_builder() -> None:
+    """workers/pipeline/test/keys.test.ts checks the same file."""
+    v = json.loads(
+        (Path(__file__).parent / "fixtures" / "key-vectors.json").read_text()
+    )
+    tenant, job = UUID(v["tenant_id"]), UUID(v["job_id"])
+    sha, recipe, page = v["sha256"], v["recipe"], v["page_number"]
+    actual = {
+        "incoming_key": incoming_key(tenant, v["upload_id"]),
+        "original_key": original_key(tenant, sha),
+        "artifact_prefix": artifact_prefix(tenant, sha, recipe),
+        "evidence_prefix": evidence_prefix(tenant, sha, recipe, job),
+        "page_key": page_key(tenant, job, page),
+        "tagged_page_key": tagged_page_key(tenant, job, page),
+    }
+    assert actual == v["expected"]

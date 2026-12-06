@@ -6,6 +6,7 @@ from mpa_pipeline.storage.keys import (
     incoming_key,
     original_key,
     page_key,
+    tagged_page_key,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "incoming_key",
     "original_key",
     "page_key",
+    "tagged_page_key",
 ]

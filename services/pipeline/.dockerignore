@@ -1,7 +1,8 @@
-tests
 **/__pycache__
 **/*.pyc
 .mypy_cache
 .pytest_cache
 .ruff_cache
 *.egg-info
+.venv
+tests

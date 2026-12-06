@@ -1,0 +1,46 @@
+// Postgres access through Hyperdrive (ADR-0006, ADR-0013). Every statement runs inside a
+// transaction that first sets `app.tenant_id`, which the row-level security policies read
+// (services/db): without it a query sees no rows and every insert fails.
+import { Client } from 'pg';
+import type { Env } from './env.ts';
+
+export interface Tx {
+  query<R extends Record<string, unknown> = Record<string, unknown>>(
+    text: string,
+    values?: unknown[]
+  ): Promise<R[]>;
+}
+
+export async function withTenant<T>(
+  env: Env,
+  tenantId: string,
+  fn: (tx: Tx) => Promise<T>
+): Promise<T> {
+  const client = new Client({
+    connectionString: env.HYPERDRIVE.connectionString,
+  });
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT set_config('app.tenant_id', $1, true)", [
+      tenantId,
+    ]);
+    const tx: Tx = {
+      async query<R extends Record<string, unknown>>(
+        text: string,
+        values?: unknown[]
+      ) {
+        const result = await client.query(text, values);
+        return result.rows as R[];
+      },
+    };
+    const value = await fn(tx);
+    await client.query('COMMIT');
+    return value;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    await client.end().catch(() => undefined);
+  }
+}

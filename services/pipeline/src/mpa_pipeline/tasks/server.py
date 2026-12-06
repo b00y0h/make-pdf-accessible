@@ -1,0 +1,363 @@
+"""HTTP server for the ``pipeline`` Container (Pipeline Spec 5).
+
+The ``remediate`` Workflow calls these routes; it reads and writes R2 itself,
+so requests and responses carry bytes and small JSON only.
+
+    GET  /healthz                 liveness
+    GET  /info                    engine name, version and capabilities
+    POST /split                   PDF body -> {pages, has_text_layer, title, lang, page_pdfs_b64}
+    POST /tag-page?page=&profile=&lang=
+                                  one-page PDF body -> tagged one-page PDF
+                                  (headers X-Struct-Elements, X-Ocr-Required,
+                                  X-Engine, X-Engine-Version)
+    POST /merge                   {doc_meta, pages: [{page_number, pdf_b64}]} -> PDF
+    POST /evidence                evidence pack request (Pipeline Spec 4), when the
+                                  ``mpa_pipeline.evidence`` module is installed
+    GET  /stats                   tag-page requests in flight now and at most
+    POST /stats/reset             reset the counters (local tests)
+
+Errors are JSON ``{error_code, message}``: 422 for bad input (the Workflow does
+not retry those), 500 for anything else.
+
+Run locally with ``python -m mpa_pipeline.tasks.server --port 8080``.
+``MPA_ENGINE`` picks the engine (default ``fake``). ``MPA_DEBUG_FAULTS=1``
+lets a request ask for a failure with ``fail=1``, for testing partial jobs.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import binascii
+import importlib
+import json
+import logging
+import os
+import threading
+from collections.abc import Callable
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+from pydantic import ValidationError
+
+from mpa_pipeline import __version__
+from mpa_pipeline.engines.base import EngineAdapter, EngineError
+from mpa_pipeline.engines.registry import get_engine
+from mpa_pipeline.models import DocMeta, Profile, TaggedPage, TagOptions
+from mpa_pipeline.tasks.split import split_pdf
+
+log = logging.getLogger("mpa_pipeline.server")
+
+MAX_BODY_BYTES = 512 * 1024 * 1024
+
+EvidenceHandler = Callable[[dict[str, Any]], dict[str, Any]]
+
+
+class RequestError(Exception):
+    """A client error answered with 422."""
+
+    def __init__(self, error_code: str, message: str) -> None:
+        super().__init__(message)
+        self.error_code = error_code
+        self.message = message
+
+
+class InjectedFault(Exception):
+    """A failure asked for with ``fail=1``; answered with 500 so the caller retries."""
+
+    error_code = "FAULT_INJECTED"
+
+
+class Stats:
+    """Counts tag-page requests in flight, so tests can check concurrency."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.in_flight = 0
+        self.max_in_flight = 0
+        self.tagged = 0
+
+    def enter(self) -> None:
+        with self._lock:
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+
+    def leave(self) -> None:
+        with self._lock:
+            self.in_flight -= 1
+            self.tagged += 1
+
+    def reset(self) -> None:
+        with self._lock:
+            self.max_in_flight = self.in_flight
+            self.tagged = 0
+
+    def snapshot(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                "in_flight": self.in_flight,
+                "max_in_flight": self.max_in_flight,
+                "tagged": self.tagged,
+            }
+
+
+def load_evidence_handler() -> EvidenceHandler | None:
+    """The evidence step (Spec 4) built once from the environment, or None.
+
+    None when ``mpa_pipeline.evidence`` or its AWS extra is not installed. A
+    misconfigured evidence store fails here, at startup, not on the first job.
+    """
+    try:
+        module = importlib.import_module("mpa_pipeline.evidence.service")
+        service = module.evidence_service_from_env()
+    except ImportError:
+        return None
+    handle = module.handle_evidence
+
+    def handler(body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = handle(body, service)
+        return result
+
+    return handler
+
+
+class PipelineApp:
+    """The routes, independent of the HTTP server so tests can call them."""
+
+    def __init__(
+        self,
+        engine: EngineAdapter,
+        *,
+        debug_faults: bool = False,
+        evidence: EvidenceHandler | None = None,
+    ) -> None:
+        self.engine = engine
+        self.debug_faults = debug_faults
+        self.evidence = evidence
+        self.stats = Stats()
+
+    def info(self) -> dict[str, Any]:
+        return {
+            "service": "pipeline",
+            "version": __version__,
+            "engine": {"name": self.engine.name, "version": self.engine.version},
+            "capabilities": self.engine.capabilities().model_dump(mode="json"),
+            "evidence": self.evidence is not None,
+        }
+
+    def split(self, body: bytes) -> dict[str, Any]:
+        result = split_pdf(body)
+        return {
+            "pages": len(result.pages),
+            "has_text_layer": result.has_text_layer,
+            "title": result.title,
+            "lang": result.lang,
+            "page_pdfs_b64": [base64.b64encode(p).decode() for p in result.pages],
+        }
+
+    def tag_page(
+        self, body: bytes, query: dict[str, str]
+    ) -> tuple[bytes, dict[str, str]]:
+        try:
+            page_number = int(query.get("page", ""))
+            options = TagOptions(
+                profile=Profile(query.get("profile", Profile.PDF_UA1_STANDARD)),
+                lang=query.get("lang") or "en",
+                page_number=page_number,
+            )
+        except (ValueError, ValidationError) as exc:
+            raise RequestError(
+                "INVALID_INPUT", f"bad tag-page parameters: {exc}"
+            ) from exc
+        self.stats.enter()
+        try:
+            if self.debug_faults and query.get("fail") == "1":
+                raise InjectedFault(f"fault injected on page {page_number}")
+            tagged = self.engine.tag_page(body, None, options)
+        finally:
+            self.stats.leave()
+        headers = {
+            "X-Struct-Elements": str(tagged.struct_elements),
+            "X-Ocr-Required": "1" if tagged.ocr_required else "0",
+            "X-Engine": tagged.engine,
+            "X-Engine-Version": tagged.engine_version,
+        }
+        return tagged.pdf, headers
+
+    def merge(self, body: bytes) -> bytes:
+        payload = _json(body)
+        try:
+            meta = DocMeta.model_validate(payload.get("doc_meta"))
+            pages = [
+                TaggedPage(
+                    page_number=int(item["page_number"]),
+                    pdf=base64.b64decode(item["pdf_b64"], validate=True),
+                    struct_elements=0,
+                    ocr_required=False,
+                    engine=self.engine.name,
+                    engine_version=self.engine.version,
+                )
+                for item in payload.get("pages", [])
+            ]
+        except (KeyError, TypeError, ValueError, binascii.Error) as exc:
+            raise RequestError("INVALID_INPUT", f"bad merge request: {exc}") from exc
+        return self.engine.merge(pages, meta)
+
+    def run_evidence(self, body: bytes) -> dict[str, Any]:
+        if self.evidence is None:
+            raise RequestError("EVIDENCE_NOT_CONFIGURED", "evidence is not installed")
+        return self.evidence(_json(body))
+
+
+def _json(body: bytes) -> dict[str, Any]:
+    try:
+        value = json.loads(body)
+    except ValueError as exc:
+        raise RequestError("INVALID_INPUT", "body is not JSON") from exc
+    if not isinstance(value, dict):
+        raise RequestError("INVALID_INPUT", "body must be a JSON object")
+    return value
+
+
+def _client_error(exc: Exception) -> tuple[str, str] | None:
+    """(error_code, message) for errors the caller caused, else None."""
+    if isinstance(exc, RequestError | EngineError):
+        return exc.error_code, exc.message
+    # The evidence and validation modules' errors carry an error_code too.
+    code = getattr(exc, "error_code", None)
+    if type(exc).__name__ == "EvidenceError" and isinstance(code, str):
+        return code, str(getattr(exc, "message", exc))
+    return None
+
+
+def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        server_version = f"mpa-pipeline/{__version__}"
+
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            log.info("%s %s", self.address_string(), format % args)
+
+        def _send(
+            self,
+            status: int,
+            body: bytes,
+            content_type: str,
+            headers: dict[str, str] | None = None,
+        ) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_json(self, status: int, value: Any) -> None:
+            self._send(status, json.dumps(value).encode(), "application/json")
+
+        def _body(self) -> bytes:
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY_BYTES:
+                raise RequestError("TOO_LARGE", "request body is too large")
+            return self.rfile.read(length) if length else b""
+
+        def do_GET(self) -> None:  # noqa: N802
+            path = urlsplit(self.path).path
+            if path == "/healthz":
+                self._send_json(HTTPStatus.OK, {"ok": True})
+            elif path == "/info":
+                self._send_json(HTTPStatus.OK, app.info())
+            elif path == "/stats":
+                self._send_json(HTTPStatus.OK, app.stats.snapshot())
+            else:
+                self._send_json(HTTPStatus.NOT_FOUND, {"error_code": "NOT_FOUND"})
+
+        def do_POST(self) -> None:  # noqa: N802
+            parts = urlsplit(self.path)
+            query = {k: v[-1] for k, v in parse_qs(parts.query).items()}
+            try:
+                body = self._body()
+                if parts.path == "/split":
+                    self._send_json(HTTPStatus.OK, app.split(body))
+                elif parts.path == "/tag-page":
+                    pdf, headers = app.tag_page(body, query)
+                    self._send(HTTPStatus.OK, pdf, "application/pdf", headers)
+                elif parts.path == "/merge":
+                    self._send(HTTPStatus.OK, app.merge(body), "application/pdf")
+                elif parts.path == "/evidence":
+                    self._send_json(HTTPStatus.OK, app.run_evidence(body))
+                elif parts.path == "/stats/reset":
+                    app.stats.reset()
+                    self._send_json(HTTPStatus.OK, app.stats.snapshot())
+                else:
+                    self._send_json(HTTPStatus.NOT_FOUND, {"error_code": "NOT_FOUND"})
+            except Exception as exc:  # noqa: BLE001 - every error becomes JSON
+                client = _client_error(exc)
+                if client is not None:
+                    code, message = client
+                    self._send_json(
+                        HTTPStatus.UNPROCESSABLE_ENTITY,
+                        {"error_code": code, "message": message},
+                    )
+                else:
+                    if not isinstance(exc, InjectedFault):
+                        log.exception("%s failed", parts.path)
+                    self._send_json(
+                        HTTPStatus.INTERNAL_SERVER_ERROR,
+                        {
+                            "error_code": getattr(exc, "error_code", "INTERNAL"),
+                            "message": str(exc),
+                        },
+                    )
+
+    return Handler
+
+
+def build_app() -> PipelineApp:
+    """The app as configured by the environment."""
+    engine = get_engine(os.environ.get("MPA_ENGINE", "fake"))
+    evidence = None
+    if os.environ.get("EVIDENCE_ENABLED", "1") == "1":
+        evidence = load_evidence_handler()
+    return PipelineApp(
+        engine,
+        debug_faults=os.environ.get("MPA_DEBUG_FAULTS") == "1",
+        evidence=evidence,
+    )
+
+
+def serve(host: str, port: int) -> None:
+    app = build_app()
+    server = ThreadingHTTPServer((host, port), make_handler(app))
+    server.daemon_threads = True
+    log.info(
+        "pipeline server on %s:%d (engine %s %s, evidence %s)",
+        host,
+        port,
+        app.engine.name,
+        app.engine.version,
+        "on" if app.evidence else "off",
+    )
+    try:
+        server.serve_forever()
+    finally:
+        server.server_close()
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--host", default=os.environ.get("HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
+    args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=os.environ.get("LOG_LEVEL", "INFO"),
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+    )
+    serve(args.host, args.port)
+
+
+if __name__ == "__main__":
+    main()

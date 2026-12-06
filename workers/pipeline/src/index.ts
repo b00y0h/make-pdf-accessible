@@ -1,0 +1,39 @@
+// The pipeline Worker: the jobs API, the `remediate` Workflow, the `pipeline` Container class
+// and the `job-events` consumer (ADR-0013, Pipeline Spec 5).
+import { HttpError, handleApi, json } from './api.ts';
+import { consolePage } from './console.ts';
+import { type Env, type JobEvent, isLocal } from './env.ts';
+import { handleJobEvents } from './events.ts';
+
+export { PipelineContainer } from './pipeline.ts';
+export { RemediateWorkflow } from './remediate.ts';
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    try {
+      if (pathname === '/healthz')
+        return json({ ok: true, environment: env.ENVIRONMENT });
+      if (pathname === '/' && isLocal(env) && request.method === 'GET') {
+        return new Response(consolePage, {
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      }
+      if (pathname.startsWith('/v1/')) return await handleApi(request, env);
+      return json({ error_code: 'NOT_FOUND', message: 'no such route' }, 404);
+    } catch (error) {
+      if (error instanceof HttpError) {
+        return json(
+          { error_code: error.errorCode, message: error.message },
+          error.status
+        );
+      }
+      console.error(error);
+      return json({ error_code: 'INTERNAL', message: 'unexpected error' }, 500);
+    }
+  },
+
+  async queue(batch: MessageBatch<JobEvent>): Promise<void> {
+    await handleJobEvents(batch);
+  },
+} satisfies ExportedHandler<Env, JobEvent>;
