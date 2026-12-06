@@ -4,10 +4,11 @@ import {
   accountFor,
   accountOf,
   domainsFor,
+  awsSliceNames,
   ENVIRONMENTS,
   environmentFor,
+  r2BucketNames,
 } from "../src/config.ts";
-import { subnetCidrs } from "../src/network.ts";
 
 describe("accounts and environments (ADR-0010)", () => {
   it("puts dev and staging in the dev account and prod in the prod account", () => {
@@ -22,30 +23,47 @@ describe("accounts and environments (ADR-0010)", () => {
     expect(accountFor("prod")).toBe(ACCOUNTS.prod);
   });
 
-  it("keeps the NAT count between 1 and the number of AZs", () => {
+  it("pairs each AWS account with its own Cloudflare account (ADR-0013)", () => {
+    expect(ACCOUNTS.nonprod.cloudflare.accountName).toBe("nonprod");
+    expect(ACCOUNTS.prod.cloudflare.accountName).toBe("prod");
     for (const account of Object.values(ACCOUNTS)) {
-      expect(account.natGatewayCount).toBeGreaterThanOrEqual(1);
-      expect(account.natGatewayCount).toBeLessThanOrEqual(account.availabilityZones.length);
-      expect(account.availabilityZones.length).toBeGreaterThanOrEqual(2);
+      const id = account.cloudflare.accountId;
+      if (id !== undefined) expect(id).toMatch(/^[0-9a-f]{32}$/);
     }
-  });
-
-  it("gives the accounts non-overlapping VPC ranges so they can be peered", () => {
-    expect(ACCOUNTS.nonprod.vpcCidr).not.toBe(ACCOUNTS.prod.vpcCidr);
   });
 });
 
-describe("subnet layout", () => {
-  it("uses /20 private and /24 public subnets like the Terraform account layer", () => {
-    expect(subnetCidrs("10.0.0.0/16", 2)).toEqual({
-      private: ["10.0.0.0/20", "10.0.16.0/20"],
-      public: ["10.0.240.0/24", "10.0.241.0/24"],
-    });
-    expect(subnetCidrs("10.1.0.0/16", 3).private[2]).toBe("10.1.32.0/20");
+describe("Cloudflare sizing", () => {
+  it("defaults page concurrency to the PRD's numbers (50 Team, 200 Campus, 500 System)", () => {
+    for (const env of Object.values(ENVIRONMENTS)) {
+      expect(env.pageConcurrencyByTier).toMatchObject({ team: 50, campus: 200, system: 500 });
+    }
   });
 
-  it("refuses a VPC that is not a /16", () => {
-    expect(() => subnetCidrs("10.0.0.0/20", 2)).toThrow(/\/16/);
+  it("caps containers lower outside prod", () => {
+    for (const [name, sizing] of Object.entries(ENVIRONMENTS.prod.containers)) {
+      const dev = ENVIRONMENTS.dev.containers[name as keyof typeof ENVIRONMENTS.dev.containers];
+      expect(sizing.maxInstances).toBeGreaterThan(dev.maxInstances);
+    }
+  });
+});
+
+describe("resource names", () => {
+  it("names R2 buckets per environment within R2's 63-character limit", () => {
+    for (const env of Object.values(ENVIRONMENTS)) {
+      for (const name of Object.values(r2BucketNames(env))) {
+        expect(name).toMatch(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/);
+        expect(name.startsWith(`pdf-accessibility-${env.name}-`)).toBe(true);
+      }
+    }
+  });
+
+  it("gives dev and staging their own AWS slice names in the shared dev account", () => {
+    const dev = awsSliceNames(ENVIRONMENTS.dev);
+    const staging = awsSliceNames(ENVIRONMENTS.staging);
+    expect(dev.evidenceBucket).toBe("pdf-accessibility-dev-evidence-403030570295");
+    expect(staging.evidenceBucket).not.toBe(dev.evidenceBucket);
+    expect(staging.dataKeyAliasPrefix.startsWith(dev.dataKeyAliasPrefix)).toBe(false);
   });
 });
 

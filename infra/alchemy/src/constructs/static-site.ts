@@ -6,6 +6,7 @@ import { MANAGED_CACHING_OPTIMIZED_POLICY_ID } from "@alchemy.run/aws/CloudFront
 import * as Namespace from "alchemy/Namespace";
 import * as Output from "alchemy/Output";
 import * as Effect from "effect/Effect";
+import { contentSecurityPolicy, PERMISSIONS_POLICY } from "./security-headers.ts";
 import { viewerRequestCode } from "./viewer-request.ts";
 
 export interface StaticSiteProps {
@@ -42,33 +43,7 @@ export interface StaticSiteProps {
   readonly tags: Record<string, string>;
 }
 
-/** The Content-Security-Policy the module generates from the site's origins. */
-export const contentSecurityPolicy = (props: {
-  apiOrigin?: string;
-  extraConnectSrc?: readonly string[];
-  extraFrameSrc?: readonly string[];
-  extraScriptSrc?: readonly string[];
-}) => {
-  const api = props.apiOrigin ? [props.apiOrigin] : [];
-  const connectSrc = ["'self'", ...api, ...(props.extraConnectSrc ?? [])].join(" ");
-  const scriptSrc = ["'self'", "'unsafe-inline'", ...(props.extraScriptSrc ?? [])].join(" ");
-  const frameSrc = props.extraFrameSrc?.length ? props.extraFrameSrc.join(" ") : "'none'";
-  const formAction = ["'self'", ...api].join(" ");
-  return [
-    "default-src 'self'",
-    `script-src ${scriptSrc}`,
-    "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
-    "font-src 'self'",
-    `connect-src ${connectSrc}`,
-    `frame-src ${frameSrc}`,
-    "object-src 'none'",
-    "base-uri 'self'",
-    `form-action ${formAction}`,
-    "frame-ancestors 'none'",
-    "upgrade-insecure-requests",
-  ].join("; ");
-};
+export { contentSecurityPolicy };
 
 export const StaticSite = (id: string, props: StaticSiteProps) =>
   Namespace.push(
@@ -148,7 +123,7 @@ export const StaticSite = (id: string, props: StaticSiteProps) =>
           Items: [
             {
               Header: "Permissions-Policy",
-              Value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+              Value: PERMISSIONS_POLICY,
               Override: true,
             },
             { Header: "Cross-Origin-Opener-Policy", Value: "same-origin", Override: true },

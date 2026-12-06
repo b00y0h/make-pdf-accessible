@@ -1,20 +1,34 @@
 #!/usr/bin/env bash
-# Plan every stack for every stage with no AWS account: the stacks run against a local AWS
-# emulator (moto, through scripts/offline_aws.py) with fake credentials, and state stays in
-# .alchemy/. Nothing is created anywhere and nothing costs money.
+# Plan every stack for every stage with no AWS or Cloudflare account: the stacks run against a
+# local AWS emulator (moto, through scripts/offline_aws.py) with fake credentials, Cloudflare API
+# requests are answered in process as an empty account (src/offline-cloudflare.ts), and state
+# stays in .alchemy/. Nothing is created anywhere and nothing costs money.
 #
-# Needs Python with moto[server] (MOTO_PYTHON, default python3) and Node 24.11.1 or later.
+# Needs Python with moto[server] (MOTO_PYTHON, default python3), openssl and Node 24.11.1 or later.
 #   pip install "moto[server]==5.2.6" && pnpm plan:offline
 set -euo pipefail
+# pipefail also makes a failed plan fail its `| tee`.
 
 cd "$(dirname "$0")/.."
 PORT="${OFFLINE_AWS_PORT:-5055}"
 PYTHON="${MOTO_PYTHON:-python3}"
 LOG="$(mktemp)"
+SCRATCH="$(mktemp -d)"
 
 "$PYTHON" -I scripts/offline_aws.py "$PORT" >"$LOG" 2>&1 &
 EMULATOR=$!
-trap 'kill "$EMULATOR" 2>/dev/null || true; rm -rf .alchemy "$LOG"' EXIT
+trap 'kill "$EMULATOR" 2>/dev/null || true; rm -rf .alchemy "$LOG" "$SCRATCH"' EXIT
+
+# A throwaway CA certificate per account, so the plan includes the Roles Anywhere trust anchor.
+for account in nonprod prod; do
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+    -subj "/CN=pdf-accessibility-$account roles-anywhere-ca" \
+    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -keyout "$SCRATCH/$account.key" -out "$SCRATCH/roles-anywhere-ca-$account.pem" 2>/dev/null
+done
+export MPA_ROLES_ANYWHERE_CA_DIR="$SCRATCH"
+# The marketing stack uploads the site's static export; plan against a small fixture.
+export MPA_MARKETING_SITE_DIR="$PWD/test/fixtures/marketing-site"
 
 for _ in $(seq 1 50); do
   curl -fsS "http://127.0.0.1:$PORT/moto-api/" >/dev/null 2>&1 && break
@@ -28,7 +42,8 @@ status=0
 plan() {
   local config=$1 stage=$2
   echo "::group::alchemy plan --config $config --stage $stage"
-  if ! pnpm exec alchemy plan --config "$config" --stage "$stage"; then
+  local out="$SCRATCH/plan-$(basename "$config" .ts)-$stage.log"
+  if ! pnpm exec alchemy plan --config "$config" --stage "$stage" 2>&1 | tee "$out"; then
     echo "::error::Offline plan failed for $config ($stage)"
     status=1
   fi
@@ -37,7 +52,13 @@ plan() {
 
 plan stacks/account.ts nonprod
 plan stacks/account.ts prod
+# ADR-0013: no VPC, subnet, NAT gateway, Elastic IP or endpoint in any account.
+if grep -E "AWS\.EC2\.|\[(Vpc|.*Subnet.*|NatGateway.*|NatEip.*|.*Endpoint)\]" "$SCRATCH"/plan-account-*.log; then
+  echo "::error::The account stack plans network resources; ADR-0013 has none."
+  status=1
+fi
 for stage in dev staging prod; do plan stacks/platform.ts "$stage"; done
+for stage in dev staging prod; do plan stacks/marketing.ts "$stage"; done
 plan stacks/marketing-preview.ts dev
 
 if [ "$status" -ne 0 ]; then
