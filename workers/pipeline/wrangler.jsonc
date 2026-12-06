@@ -1,0 +1,76 @@
+// Local development config for the pipeline Worker (ADR-0013, Pipeline Spec 5).
+// Deployed stages are created by Alchemy (infra/alchemy), not from this file; `wrangler dev`
+// uses it to run the Worker, the Workflow, R2, the Queue and Hyperdrive on the real Workers
+// runtime with local storage under .wrangler/state. See docs/LOCAL-PIPELINE.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mpa-pipeline",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  "vars": {
+    "ENVIRONMENT": "local",
+    // The Python steps without Docker (scripts/local/start.sh starts this server). Remove it
+    // and run `pnpm dev:containers` to use the Container image instead.
+    "PIPELINE_URL": "http://127.0.0.1:8080",
+    // Validator and evidence (Pipeline Spec 4): start.sh sets these when those services run.
+    "VALIDATOR_URL": "",
+    "EVIDENCE_ENABLED": "0",
+    // The seeded demo tenant (services/db). Local only; there is no auth yet.
+    "DEV_TENANT_ID": "00000000-0000-4000-8000-000000000001",
+    "DEFAULT_TIER": "team",
+    "ENGINE_NAME": "fake",
+    "ENGINE_VERSION": "0.1.0",
+    "VALIDATOR_NAME": "veraPDF",
+    "VALIDATOR_VERSION": "1.28.1",
+    "BEDROCK_MODEL_ALT_TEXT": "us.anthropic.claude-opus-5-5",
+    "BEDROCK_MODEL_SEMANTIC_QA": "us.anthropic.claude-opus-5-5",
+    "BEDROCK_MODEL_CLASSIFY": "us.anthropic.claude-haiku-5-5",
+    "PROMPT_VERSIONS": "{\"alt_text\":\"alt_text.v1\",\"qa\":\"qa.v1\"}",
+    "GUARDRAIL_VERSION": "",
+    // infra/alchemy/src/config.ts pageConcurrencyByTier; deployed stages get it from there.
+    "PAGE_CONCURRENCY_BY_TIER": "{\"free\":10,\"team\":50,\"campus\":200,\"system\":500}",
+    "MAX_UPLOAD_BYTES": "104857600"
+  },
+
+  "r2_buckets": [
+    { "binding": "INCOMING", "bucket_name": "mpa-local-incoming" },
+    { "binding": "ORIGINALS", "bucket_name": "mpa-local-originals" },
+    { "binding": "ARTIFACTS", "bucket_name": "mpa-local-artifacts" },
+    { "binding": "PAGES", "bucket_name": "mpa-local-pages" }
+  ],
+
+  "workflows": [
+    { "name": "remediate", "binding": "REMEDIATE", "class_name": "RemediateWorkflow" }
+  ],
+
+  "queues": {
+    "producers": [{ "binding": "JOB_EVENTS", "queue": "job-events" }],
+    "consumers": [{ "queue": "job-events", "max_batch_size": 50, "max_batch_timeout": 1 }]
+  },
+
+  // Local Postgres from services/db (`make db-up && make db-setup`), as the RLS-bound app role.
+  // Override with CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "00000000000000000000000000000000",
+      "localConnectionString": "postgresql://app_rw:app_rw_dev@localhost:5432/mpa"
+    }
+  ],
+
+  "containers": [
+    {
+      "class_name": "PipelineContainer",
+      "image": "../../services/pipeline/Dockerfile.pipeline",
+      "image_build_context": "../../services/pipeline",
+      "max_instances": 4
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "PIPELINE", "class_name": "PipelineContainer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PipelineContainer"] }]
+}

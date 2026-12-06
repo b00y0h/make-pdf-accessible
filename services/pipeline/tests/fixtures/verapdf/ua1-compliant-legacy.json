@@ -1,0 +1,17 @@
+{
+  "report": {
+    "buildInformation": {"releaseDetails": {"id": "core", "version": "1.22.3", "buildDate": 1700000000000}},
+    "jobs": [
+      {
+        "itemDetails": {"name": "document.pdf", "size": 1200},
+        "validationResult": {
+          "details": {"passedRules": 106, "failedRules": 0, "passedChecks": 980, "failedChecks": 0, "ruleSummaries": []},
+          "jobEndStatus": "normal",
+          "profileName": "PDF/UA-1 validation profile",
+          "statement": "PDF file is compliant with Validation Profile requirements.",
+          "compliant": true
+        }
+      }
+    ]
+  }
+}

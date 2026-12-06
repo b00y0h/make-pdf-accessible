@@ -1,0 +1,236 @@
+"""Assemble an evidence pack (ADR-0004, pipeline PRD feature 5).
+
+A pack is a directory under ``{tenant}/evidence/{sha256}/{recipe}/{job_id}/``:
+
+    evidence.json            schema evidence.v1 (schema/evidence.v1.json)
+    timeline.jsonl           one stage event per line
+    validator/verapdf.json   the validator step's full result, raw report included
+    qa/elements.jsonl        per-element semantic QA scores (empty until Spec 6)
+    manifest.json            every file above, and every artifact, with its SHA-256
+    manifest.sig             RSASSA-PKCS1-v1_5 SHA-256 signature of manifest.json
+
+Artifacts (the tagged PDF and friends) stay in R2; the manifest lists them as
+``artifacts/<path>`` with the SHA-256 the Workflow computed when it wrote them,
+so a downloaded artifact can be checked against the signed manifest.
+
+Assembly is pure: no I/O, so it is tested without a store or a KMS key.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+from mpa_pipeline import __version__
+from mpa_pipeline.evidence.models import EvidenceRequest
+from mpa_pipeline.models import (
+    PROFILE_PDFUA_PART,
+    EvidenceManifest,
+    ManifestEntry,
+)
+from mpa_pipeline.signing import Signer
+from mpa_pipeline.storage.keys import artifact_prefix, evidence_prefix
+
+SCHEMA = "evidence.v1"
+QA_FLAG_THRESHOLD = 0.75
+EVIDENCE_JSON = "evidence.json"
+TIMELINE = "timeline.jsonl"
+VALIDATOR_REPORT = "validator/verapdf.json"
+QA_ELEMENTS = "qa/elements.jsonl"
+MANIFEST = "manifest.json"
+SIGNATURE = "manifest.sig"
+ARTIFACTS_DIR = "artifacts/"
+
+
+def _json(value: Any) -> bytes:
+    return (
+        json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
+    ).encode("utf-8")
+
+
+def _jsonl(rows: list[dict[str, Any]]) -> bytes:
+    return "".join(
+        json.dumps(row, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        + "\n"
+        for row in rows
+    ).encode("utf-8")
+
+
+def _iso(value: datetime) -> str:
+    return value.isoformat().replace("+00:00", "Z")
+
+
+@dataclass(frozen=True)
+class PackFile:
+    path: str
+    body: bytes
+    content_type: str
+
+    @property
+    def sha256(self) -> str:
+        return hashlib.sha256(self.body).hexdigest()
+
+
+@dataclass(frozen=True)
+class EvidencePack:
+    prefix: str
+    evidence: dict[str, Any]
+    manifest: EvidenceManifest
+    files: tuple[PackFile, ...] = field(default_factory=tuple)
+
+    def file(self, path: str) -> PackFile:
+        for item in self.files:
+            if item.path == path:
+                return item
+        raise KeyError(path)
+
+
+def derived_status(request: EvidenceRequest) -> str:
+    """The document status the pack supports (``verified`` needs review, Spec 6)."""
+    return "partial" if request.status == "partial" else "remediated"
+
+
+def build_evidence(
+    request: EvidenceRequest, *, lock_mode: str, retain_until: datetime
+) -> dict[str, Any]:
+    validation = request.validation
+    flagged = [qa for qa in request.qa if qa.confidence < QA_FLAG_THRESHOLD]
+    part = PROFILE_PDFUA_PART[request.profile]
+    a_prefix = artifact_prefix(
+        request.tenant_id, request.document_sha256, request.recipe
+    )
+    document = request.document
+    return {
+        "schema": SCHEMA,
+        "document": {
+            "id": str(document.id) if document and document.id else None,
+            "sha256": request.document_sha256,
+            "title": document.title if document else None,
+            "pages": request.pages.total,
+            "class": document.document_class if document else None,
+        },
+        "job": {
+            "id": str(request.job_id),
+            "tenant_id": str(request.tenant_id),
+            "profile": request.profile.value,
+            "status": request.status,
+            "recipe": request.recipe,
+            "pipeline": {"name": "mpa-pipeline", "version": __version__},
+            "engine": request.engine.model_dump() if request.engine else None,
+            "validator": (
+                {
+                    "name": validation.validator.name,
+                    "version": validation.validator.version,
+                    "profile": f"PDF/UA-{part}" if part else None,
+                    "flavour": validation.flavour,
+                }
+                if validation
+                else None
+            ),
+            "models": dict(sorted(request.models.items())),
+            "prompt_versions": dict(sorted(request.prompt_versions.items())),
+            "started_at": _iso(request.started_at),
+            "completed_at": _iso(request.completed_at),
+        },
+        "results": {
+            "status": derived_status(request),
+            "validation": (
+                ("passed" if validation.compliant else "failed")
+                if validation
+                else "not_run"
+            ),
+            "validator_compliant": validation.compliant if validation else None,
+            "validator_failed_rules": validation.failed_rules if validation else None,
+            "validator_failed_checks": validation.failed_checks if validation else None,
+            "validator_passed_checks": validation.passed_checks if validation else None,
+            "qa_elements": len(request.qa),
+            "qa_flagged": len(flagged),
+            "pages_total": request.pages.total,
+            "pages_succeeded": request.pages.succeeded_count,
+            "pages_failed": list(request.pages.failed),
+        },
+        "review": None,
+        "artifacts": [
+            {
+                "path": ref.path,
+                "location": f"r2:{a_prefix}{ref.path}",
+                "sha256": ref.sha256,
+                "bytes": ref.bytes,
+            }
+            for ref in request.files
+        ],
+        "reports": {
+            "validator": VALIDATOR_REPORT if validation else None,
+            "qa": QA_ELEMENTS,
+        },
+        "timeline": TIMELINE,
+        "retention": {"mode": lock_mode, "retain_until": _iso(retain_until)},
+    }
+
+
+def assemble(
+    request: EvidenceRequest,
+    *,
+    signer: Signer,
+    lock_mode: str,
+    retain_until: datetime,
+    created_at: datetime,
+) -> EvidencePack:
+    """Build every file of the pack, the manifest and its signature."""
+    prefix = evidence_prefix(
+        request.tenant_id, request.document_sha256, request.recipe, request.job_id
+    )
+    evidence = build_evidence(request, lock_mode=lock_mode, retain_until=retain_until)
+    files: list[PackFile] = [
+        PackFile(EVIDENCE_JSON, _json(evidence), "application/json"),
+        PackFile(
+            TIMELINE,
+            _jsonl(
+                [
+                    event.model_dump(mode="json", exclude_none=True)
+                    for event in sorted(request.timeline, key=lambda e: e.at)
+                ]
+            ),
+            "application/x-ndjson",
+        ),
+        PackFile(
+            QA_ELEMENTS,
+            _jsonl([qa.model_dump(mode="json") for qa in request.qa]),
+            "application/x-ndjson",
+        ),
+    ]
+    if request.validation is not None:
+        files.append(
+            PackFile(
+                VALIDATOR_REPORT,
+                _json(request.validation.model_dump(mode="json")),
+                "application/json",
+            )
+        )
+
+    entries = [
+        ManifestEntry(path=item.path, sha256=item.sha256, bytes=len(item.body))
+        for item in files
+    ] + [
+        ManifestEntry(path=ARTIFACTS_DIR + ref.path, sha256=ref.sha256, bytes=ref.bytes)
+        for ref in request.files
+    ]
+    manifest = EvidenceManifest(
+        job_id=request.job_id,
+        tenant_id=request.tenant_id,
+        document_sha256=request.document_sha256,
+        recipe=request.recipe,
+        entries=tuple(entries),
+        signing_key_arn=signer.key_id,
+        created_at=created_at,
+    )
+    manifest_bytes = manifest.canonical_bytes()
+    signature = signer.sign(manifest_bytes)
+    files.append(PackFile(MANIFEST, manifest_bytes, "application/json"))
+    files.append(PackFile(SIGNATURE, signature, "application/octet-stream"))
+    return EvidencePack(
+        prefix=prefix, evidence=evidence, manifest=manifest, files=tuple(files)
+    )

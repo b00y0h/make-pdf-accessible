@@ -1,0 +1,73 @@
+{
+  "report": {
+    "buildInformation": {
+      "releaseDetails": [
+        {"id": "core", "version": "1.30.1", "buildDate": 1762300800000},
+        {"id": "validation-model", "version": "1.30.1", "buildDate": 1762300800000},
+        {"id": "gui", "version": "1.30.4", "buildDate": 1762300800000}
+      ]
+    },
+    "jobs": [
+      {
+        "itemDetails": {"name": "/tmp/verapdf-x/document.pdf", "size": 48211},
+        "validationResult": [
+          {
+            "details": {
+              "passedRules": 104,
+              "failedRules": 2,
+              "passedChecks": 2310,
+              "failedChecks": 41,
+              "ruleSummaries": [
+                {
+                  "ruleStatus": "FAILED",
+                  "specification": "ISO 14289-1:2014",
+                  "clause": "7.1",
+                  "testNumber": 3,
+                  "status": "failed",
+                  "failedChecks": 40,
+                  "tags": ["artifact"],
+                  "description": "Content shall be marked as Artifact or tagged as real content",
+                  "object": "SESimpleContentItem",
+                  "test": "isTaggedContent == true || parentsTags.contains('Artifact') == true",
+                  "checks": [
+                    {
+                      "status": "failed",
+                      "context": "root/document[0]/pages[0](4 0 obj PDPage)/contentStream[0]/content[0]",
+                      "errorMessage": "Content is neither marked as Artifact nor tagged as real content",
+                      "errorArguments": []
+                    }
+                  ]
+                },
+                {
+                  "ruleStatus": "FAILED",
+                  "specification": "ISO 14289-1:2014",
+                  "clause": "7.18.1",
+                  "testNumber": 4,
+                  "status": "failed",
+                  "failedChecks": 1,
+                  "tags": ["annotation"],
+                  "description": "An annotation shall have a Contents key or an alternative description",
+                  "object": "PDAnnot",
+                  "test": "Contents != null || containsAltText == true",
+                  "checks": []
+                }
+              ]
+            },
+            "jobEndStatus": "normal",
+            "profileName": "PDF/UA-1 validation profile",
+            "statement": "PDF file is not compliant with Validation Profile requirements.",
+            "compliant": false
+          }
+        ],
+        "processingTime": {"start": 1765060000000, "finish": 1765060000812, "duration": "00:00:00.812", "difference": 812}
+      }
+    ],
+    "batchSummary": {
+      "duration": {"start": 1765059999900, "finish": 1765060000900, "duration": "00:00:01.000", "difference": 1000},
+      "totalJobs": 1,
+      "outOfMemory": 0,
+      "veraExceptions": 0,
+      "validationSummary": {"nonCompliantPdfaCount": 1, "compliantPdfaCount": 0, "failedJobCount": 0, "totalJobCount": 1, "successfulJobCount": 1}
+    }
+  }
+}

@@ -10,6 +10,7 @@
 | [`research/pdfix-licensing-2026-10.md`](research/pdfix-licensing-2026-10.md)                     | PDFix SDK licensing for a multi-tenant SaaS: public terms and prices, questions to ask, contacts, draft email                                                                                |
 | [`research/identity-options-2026-10.md`](research/identity-options-2026-10.md)                   | B2B identity for customers of every size: Cognito vs WorkOS, Auth0, Clerk and others; recommendation for ADR-0007                                                                            |
 | [`ADR-COMPLETION-PLAN.md`](ADR-COMPLETION-PLAN.md)                                               | What remains to implement ADR-0001 to ADR-0013 (audit of 2026-10-11, updated for ADR-0013 on 2026-12-06): status per decision, decisions to take, owner actions, build order, in-flight work |
+| [`LEGAL-REVIEW.md`](LEGAL-REVIEW.md)                                                             | Questions to take to counsel: each item's ask, why it matters, the milestone it gates and its status                                                                                         |
 
 ## Product requirement documents (PRDs)
 

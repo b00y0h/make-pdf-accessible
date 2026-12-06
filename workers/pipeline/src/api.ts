@@ -1,0 +1,441 @@
+// The jobs API (Pipeline Spec 5): ingest runs here, before any Workflow exists. It hashes the
+// bytes, rejects encrypted PDFs, looks up the content-hash cache (ADR-0001) and only then
+// starts a `remediate` instance. A cache hit completes the job without one.
+//
+//   POST /v1/jobs                    upload a PDF (raw application/pdf body, or multipart `file`)
+//   GET  /v1/jobs                    recent jobs
+//   GET  /v1/jobs/:id                one job, with page counts, validation and evidence
+//   GET  /v1/jobs/:id/pages          page_tasks rows
+//   GET  /v1/jobs/:id/output         the remediated PDF
+//   GET  /v1/jobs/:id/validation     the validator report, when one was produced
+//
+// Authentication is not built yet: the tenant comes from X-Tenant-Id, or DEV_TENANT_ID when
+// ENVIRONMENT is local. Do not route public traffic here until the edge Worker checks tokens.
+import { Buffer } from 'node:buffer';
+import { withTenant } from './db.ts';
+import { type Env, type Tier, isLocal } from './env.ts';
+import { isUuid, originalKey } from './keys.ts';
+import {
+  PROFILES,
+  type Profile,
+  computeRecipe,
+  recipeInputsFor,
+  sha256Hex,
+} from './recipe.ts';
+import type { RemediateParams } from './remediate.ts';
+import {
+  type JobRow,
+  TERMINAL,
+  findCachedArtifact,
+  getEvidencePack,
+  getJob,
+  insertJob,
+  listJobs,
+  listPageTasks,
+  pageSummary,
+  tenantPlan,
+  updateJob,
+  upsertDocument,
+} from './store.ts';
+
+const TIERS: readonly Tier[] = ['free', 'team', 'campus', 'system'];
+const DEFAULT_MAX_UPLOAD = 100 * 1024 * 1024;
+
+export class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly errorCode: string,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+export const json = (
+  value: unknown,
+  status = 200,
+  headers: HeadersInit = {}
+): Response =>
+  new Response(JSON.stringify(value, null, 2), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
+  });
+
+export function tenantOf(request: Request, env: Env): string {
+  const tenant =
+    request.headers.get('x-tenant-id') ??
+    (isLocal(env) ? env.DEV_TENANT_ID : undefined);
+  if (!tenant) throw new HttpError(401, 'TENANT_REQUIRED', 'send X-Tenant-Id');
+  if (!isUuid(tenant))
+    throw new HttpError(400, 'INVALID_TENANT', 'X-Tenant-Id must be a UUID');
+  return tenant.toLowerCase();
+}
+
+/** True when the PDF declares encryption: its trailer references an /Encrypt dictionary. */
+export function looksEncrypted(bytes: Uint8Array): boolean {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).includes(
+    '/Encrypt'
+  );
+}
+
+export const isPdf = (bytes: Uint8Array): boolean =>
+  Buffer.from(
+    bytes.buffer,
+    bytes.byteOffset,
+    Math.min(bytes.byteLength, 1024)
+  ).includes('%PDF-');
+
+interface Upload {
+  bytes: Uint8Array;
+  filename: string | null;
+  fields: URLSearchParams;
+}
+
+async function readUpload(request: Request, env: Env): Promise<Upload> {
+  const max = Number(env.MAX_UPLOAD_BYTES ?? DEFAULT_MAX_UPLOAD);
+  const declared = Number(request.headers.get('content-length') ?? 0);
+  if (declared > max)
+    throw new HttpError(413, 'TOO_LARGE', `the limit is ${max} bytes`);
+  const fields = new URL(request.url).searchParams;
+  const type = request.headers.get('content-type') ?? '';
+  let bytes: Uint8Array;
+  let filename: string | null = null;
+  if (type.startsWith('multipart/form-data')) {
+    const form = await request.formData();
+    const file = form.get('file');
+    if (!file || typeof file === 'string') {
+      throw new HttpError(
+        400,
+        'FILE_REQUIRED',
+        'send the PDF in a form field named file'
+      );
+    }
+    bytes = new Uint8Array(await file.arrayBuffer());
+    filename = file.name || null;
+    for (const [key, value] of form.entries()) {
+      if (key !== 'file' && typeof value === 'string' && value !== '')
+        fields.set(key, value);
+    }
+  } else {
+    bytes = new Uint8Array(await request.arrayBuffer());
+    filename = request.headers.get('x-filename');
+  }
+  if (bytes.byteLength > max)
+    throw new HttpError(413, 'TOO_LARGE', `the limit is ${max} bytes`);
+  if (bytes.byteLength === 0)
+    throw new HttpError(400, 'EMPTY_UPLOAD', 'the upload is empty');
+  return { bytes, filename, fields };
+}
+
+function profileOf(fields: URLSearchParams): Profile {
+  const profile = (fields.get('profile') ?? 'pdf_ua1_standard') as Profile;
+  if (!PROFILES.includes(profile)) {
+    throw new HttpError(
+      400,
+      'INVALID_PROFILE',
+      `profile must be one of ${PROFILES.join(', ')}`
+    );
+  }
+  if (profile === 'html_first') {
+    throw new HttpError(
+      422,
+      'PROFILE_NOT_SUPPORTED',
+      'html_first is not built yet (Pipeline Spec 8)'
+    );
+  }
+  return profile;
+}
+
+/** The tenant's plan sets page concurrency; locally a request may pick another tier to test. */
+function tierOf(
+  fields: URLSearchParams,
+  env: Env,
+  plan: string | undefined
+): Tier {
+  const requested = isLocal(env) ? fields.get('tier') : null;
+  const tier = (requested || plan || env.DEFAULT_TIER || 'free') as Tier;
+  if (!TIERS.includes(tier))
+    throw new HttpError(
+      400,
+      'INVALID_TIER',
+      `tier must be one of ${TIERS.join(', ')}`
+    );
+  return tier;
+}
+
+function debugFailPages(
+  fields: URLSearchParams,
+  env: Env
+): number[] | undefined {
+  const raw = fields.get('debug_fail_pages');
+  if (!raw) return undefined;
+  if (!isLocal(env))
+    throw new HttpError(400, 'NOT_ALLOWED', 'debug_fail_pages is local only');
+  const pages = raw.split(',').map((s) => Number(s.trim()));
+  if (pages.some((n) => !Number.isInteger(n) || n < 1)) {
+    throw new HttpError(
+      400,
+      'INVALID_INPUT',
+      'debug_fail_pages is a comma-separated page list'
+    );
+  }
+  return pages;
+}
+
+const titleFrom = (
+  fields: URLSearchParams,
+  filename: string | null
+): string | null =>
+  fields.get('title') || (filename ? filename.replace(/\.pdf$/i, '') : null);
+
+/** POST /v1/jobs: ingest, then a cache hit or a new `remediate` instance. */
+async function createJob(request: Request, env: Env): Promise<Response> {
+  const tenantId = tenantOf(request, env);
+  const upload = await readUpload(request, env);
+  const profile = profileOf(upload.fields);
+  const failPages = debugFailPages(upload.fields, env);
+  if (!isPdf(upload.bytes))
+    throw new HttpError(422, 'NOT_A_PDF', 'the upload is not a PDF');
+  if (looksEncrypted(upload.bytes)) {
+    throw new HttpError(
+      422,
+      'ENCRYPTED_PDF',
+      'encrypted PDFs cannot be remediated; remove the password first'
+    );
+  }
+
+  const sha256 = await sha256Hex(upload.bytes);
+  const inputs = recipeInputsFor(env, profile);
+  const recipe = await computeRecipe(inputs);
+  const title = titleFrom(upload.fields, upload.filename);
+  const jobId = crypto.randomUUID();
+  const newJob = {
+    id: jobId,
+    tenantId,
+    profile,
+    engine: env.ENGINE_NAME,
+    engineVersion: env.ENGINE_VERSION,
+    validatorVersion: `${inputs.validator_name} ${inputs.validator_version}`,
+    sha256,
+    recipe,
+    requestedVia: 'api',
+  };
+
+  // Content-addressed original: identical bytes are stored once per tenant.
+  const key = originalKey(tenantId, sha256);
+  if (!(await env.ORIGINALS.head(key))) {
+    await env.ORIGINALS.put(key, upload.bytes, {
+      httpMetadata: { contentType: 'application/pdf' },
+      sha256,
+    });
+  }
+
+  const { job, cacheHit, documentId, tier } = await withTenant(
+    env,
+    tenantId,
+    async (tx) => {
+      const tier = tierOf(upload.fields, env, await tenantPlan(tx, tenantId));
+      const documentId = await upsertDocument(tx, {
+        tenantId,
+        sha256,
+        byteSize: upload.bytes.byteLength,
+        title,
+      });
+      const cached = await findCachedArtifact(tx, tenantId, sha256, recipe);
+      if (cached) {
+        const source = await getJob(tx, cached.job_id);
+        const job = await insertJob(
+          tx,
+          { ...newJob, documentId },
+          {
+            outputKey: `${cached.artifact_prefix}output.pdf`,
+            pageCount: source?.page_count ?? null,
+          }
+        );
+        return { job, cacheHit: true, documentId, tier };
+      }
+      // Quota and concurrent-job limits go here, after the lookup, once plan_limits exists.
+      const job = await insertJob(tx, { ...newJob, documentId });
+      return { job, cacheHit: false, documentId, tier };
+    }
+  );
+
+  if (cacheHit) {
+    await env.JOB_EVENTS.send({
+      type: 'job.cache_hit',
+      job_id: jobId,
+      tenant_id: tenantId,
+      at: new Date().toISOString(),
+    });
+    return json(present(job, request), 200);
+  }
+
+  const params: RemediateParams = {
+    jobId,
+    tenantId,
+    documentId,
+    sha256,
+    recipe,
+    profile,
+    tier,
+    title,
+    lang: upload.fields.get('lang'),
+    ...(failPages ? { debugFailPages: failPages } : {}),
+  };
+  try {
+    const instance = await env.REMEDIATE.create({ id: jobId, params });
+    await withTenant(env, tenantId, (tx) =>
+      updateJob(tx, jobId, { workflow_instance_id: instance.id })
+    );
+  } catch (error) {
+    await withTenant(env, tenantId, (tx) =>
+      updateJob(tx, jobId, {
+        status: 'failed',
+        error_code: 'WORKFLOW_START_FAILED',
+        error_message: String(error).slice(0, 1000),
+        completed: true,
+      })
+    );
+    throw error;
+  }
+  await env.JOB_EVENTS.send({
+    type: 'job.created',
+    job_id: jobId,
+    tenant_id: tenantId,
+    at: new Date().toISOString(),
+  });
+  const created = await withTenant(env, tenantId, (tx) => getJob(tx, jobId));
+  return json(present(created!, request), 202, {
+    location: `/v1/jobs/${jobId}`,
+  });
+}
+
+/** The public shape of a job. */
+function present(
+  job: JobRow,
+  request: Request,
+  extra: Record<string, unknown> = {}
+) {
+  const base = new URL(request.url).origin;
+  const done = TERMINAL.includes(job.status);
+  return {
+    id: job.id,
+    status: job.status,
+    profile: job.profile,
+    cache_hit: job.cache_hit,
+    source_sha256: job.source_sha256,
+    recipe: job.recipe,
+    engine: job.engine
+      ? { name: job.engine, version: job.engine_version }
+      : null,
+    page_count: job.page_count,
+    failed_pages: job.failed_pages ?? [],
+    validation: job.validation ?? null,
+    remediation: job.remediation ?? null,
+    error: job.error_code
+      ? { code: job.error_code, message: job.error_message }
+      : null,
+    created_at: job.created_at,
+    started_at: job.started_at,
+    completed_at: job.completed_at,
+    links: {
+      self: `${base}/v1/jobs/${job.id}`,
+      pages: `${base}/v1/jobs/${job.id}/pages`,
+      ...(done && job.output_key
+        ? { output: `${base}/v1/jobs/${job.id}/output` }
+        : {}),
+      ...((job.validation as { report_key?: string } | null)?.report_key
+        ? { validation: `${base}/v1/jobs/${job.id}/validation` }
+        : {}),
+    },
+    ...extra,
+  };
+}
+
+async function loadJob(
+  env: Env,
+  tenantId: string,
+  jobId: string
+): Promise<JobRow> {
+  if (!isUuid(jobId)) throw new HttpError(404, 'NOT_FOUND', 'no such job');
+  const job = await withTenant(env, tenantId, (tx) => getJob(tx, jobId));
+  if (!job) throw new HttpError(404, 'NOT_FOUND', 'no such job');
+  return job;
+}
+
+async function streamObject(
+  bucket: R2Bucket,
+  key: string,
+  filename: string
+): Promise<Response> {
+  const object = await bucket.get(key);
+  if (!object)
+    throw new HttpError(404, 'NOT_FOUND', 'the file is not available');
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set('etag', object.httpEtag);
+  headers.set('content-disposition', `attachment; filename="${filename}"`);
+  return new Response(object.body, { headers });
+}
+
+export async function handleApi(request: Request, env: Env): Promise<Response> {
+  const url = new URL(request.url);
+  const parts = url.pathname.split('/').filter(Boolean); // ["v1", "jobs", id?, sub?]
+  if (parts[0] !== 'v1' || parts[1] !== 'jobs' || parts.length > 4) {
+    throw new HttpError(404, 'NOT_FOUND', 'no such route');
+  }
+  const [, , jobId, sub] = parts;
+
+  if (!jobId) {
+    if (request.method === 'POST') return createJob(request, env);
+    if (request.method === 'GET') {
+      const tenantId = tenantOf(request, env);
+      const jobs = await withTenant(env, tenantId, (tx) => listJobs(tx));
+      return json({ jobs: jobs.map((job) => present(job, request)) });
+    }
+    throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use GET or POST');
+  }
+  if (request.method !== 'GET')
+    throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use GET');
+
+  const tenantId = tenantOf(request, env);
+  const job = await loadJob(env, tenantId, jobId);
+  switch (sub) {
+    case undefined: {
+      const [pages, evidence] = await withTenant(env, tenantId, async (tx) => [
+        await pageSummary(tx, job.id),
+        await getEvidencePack(tx, job.id),
+      ]);
+      return json(present(job, request, { pages, evidence: evidence ?? null }));
+    }
+    case 'pages':
+      return json({
+        pages: await withTenant(env, tenantId, (tx) =>
+          listPageTasks(tx, job.id)
+        ),
+      });
+    case 'output': {
+      if (!TERMINAL.includes(job.status) || !job.output_key) {
+        throw new HttpError(409, 'NOT_READY', `the job is ${job.status}`);
+      }
+      return streamObject(
+        env.ARTIFACTS,
+        job.output_key,
+        `accessible-${job.source_sha256.slice(0, 12)}.pdf`
+      );
+    }
+    case 'validation': {
+      const report = (job.validation as { report_key?: string } | null)
+        ?.report_key;
+      if (!report)
+        throw new HttpError(
+          404,
+          'NOT_FOUND',
+          'no validator report for this job'
+        );
+      return streamObject(env.ARTIFACTS, report, 'verapdf.json');
+    }
+    default:
+      throw new HttpError(404, 'NOT_FOUND', 'no such route');
+  }
+}

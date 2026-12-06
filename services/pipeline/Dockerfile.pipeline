@@ -1,0 +1,21 @@
+# The `pipeline` Container (ADR-0013, Pipeline Spec 5): split, tag-page (engine adapter),
+# merge and, once Spec 4 lands, the evidence step, behind one small HTTP server on 8080.
+# Build context: services/pipeline. Cloudflare Containers run linux/amd64.
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+RUN useradd --create-home --uid 10001 pipeline
+WORKDIR /app
+
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN pip install ".[aws]"
+
+USER pipeline
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz')"
+CMD ["python", "-m", "mpa_pipeline.tasks.server", "--port", "8080"]

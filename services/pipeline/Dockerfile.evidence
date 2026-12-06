@@ -1,0 +1,19 @@
+# The evidence step on its own (Pipeline Spec 4), for the local stack.
+#
+# In the deployed pipeline the same code runs inside the `pipeline` Container
+# (Dockerfile.pipeline, Spec 5), which mounts POST /evidence from
+# mpa_pipeline.evidence.service. This image serves only that route.
+#
+#   docker build -f Dockerfile.evidence -t mpa-evidence services/pipeline
+
+FROM python:3.11-slim-bookworm
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1
+WORKDIR /app
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN pip install ".[aws]" && useradd --system --uid 10001 evidence
+USER evidence
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=4)"
+CMD ["python", "-m", "mpa_pipeline.evidence", "serve", "--port", "8080"]

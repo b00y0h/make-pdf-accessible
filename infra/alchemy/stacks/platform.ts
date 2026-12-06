@@ -4,9 +4,10 @@
 //   - GitHub Actions roles: deploy (Alchemy deploy) and plan (read-only, for pull requests)
 //   - IAM Roles Anywhere roles and profiles for the Cloudflare workloads (pipeline, api, edge)
 //   - R2 buckets: incoming, originals, artifacts, pages
+//   - Evidence (ADR-0004): the KMS signing key and the Object Lock S3 bucket
 //
-// Later specs add the API, the remediate Workflow, Containers, Queues, Hyperdrive, KMS keys and
-// the evidence buckets in src/platform/<area>.ts. The marketing site is its own stack
+// Later specs add the API, the remediate Workflow, Containers, Queues, Hyperdrive, the data keys
+// and the audit-export bucket in src/platform/<area>.ts. The marketing site is its own stack
 // (stacks/marketing.ts). Deploy:
 //
 //   pnpm alchemy deploy --config stacks/platform.ts --stage dev --profile pdf-dev
@@ -23,6 +24,8 @@ import {
   PROJECT,
 } from "../src/config.ts";
 import { githubTrustPolicy, roleSubjects } from "../src/github.ts";
+import { EvidenceBucket } from "../src/platform/evidence.ts";
+import { EvidenceSigningKey } from "../src/platform/kms.ts";
 import { R2Buckets } from "../src/platform/r2.ts";
 import { RolesAnywhereWorkloads } from "../src/platform/roles-anywhere.ts";
 import {
@@ -133,6 +136,16 @@ export default Alchemy.Stack(
     const workloads = yield* RolesAnywhereWorkloads(env, tags("iam", "security"));
 
     // ---------------------------------------------------------------------------------------
+    // AWS slice: evidence packs (ADR-0004, Pipeline Spec 4)
+    // ---------------------------------------------------------------------------------------
+
+    const evidenceKey = yield* EvidenceSigningKey(env, tags("kms", "evidence"));
+    const evidenceBucket = yield* EvidenceBucket(
+      env,
+      tags("s3", "evidence", { DataClassification: "compliance-record" }),
+    );
+
+    // ---------------------------------------------------------------------------------------
     // Cloudflare: object storage (ADR-0013)
     // ---------------------------------------------------------------------------------------
 
@@ -154,6 +167,14 @@ export default Alchemy.Stack(
           roleArn: workloads.edge.role.roleArn,
           profileArn: workloads.edge.profile.profileArn,
         },
+      },
+      // The pipeline Container's EVIDENCE_BUCKET and EVIDENCE_KMS_KEY_ID.
+      evidence: {
+        bucket: evidenceBucket.bucketName,
+        signingKeyArn: evidenceKey.key.keyArn,
+        signingKeyAlias: evidenceKey.alias.aliasName,
+        objectLockMode: env.evidenceObjectLockMode,
+        retentionDays: env.evidenceRetentionDays,
       },
       r2Buckets: {
         incoming: buckets.incoming.bucketName,
