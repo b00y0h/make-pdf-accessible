@@ -46,14 +46,24 @@ export function SiteFooter() {
                   </li>
                 ))}
                 {column.id === 'footer-trust' ? (
-                  <li>
-                    <a
-                      href={`mailto:${SITE.contactEmail}`}
-                      className="text-muted underline-offset-4 hover:text-ink hover:underline"
-                    >
-                      {SITE.contactEmail}
-                    </a>
-                  </li>
+                  <>
+                    <li>
+                      <Link
+                        href="/contact/"
+                        className="text-muted underline-offset-4 hover:text-ink hover:underline"
+                      >
+                        Contact us
+                      </Link>
+                    </li>
+                    <li>
+                      <a
+                        href={`mailto:${SITE.contactEmail}`}
+                        className="text-muted underline-offset-4 hover:text-ink hover:underline"
+                      >
+                        {SITE.contactEmail}
+                      </a>
+                    </li>
+                  </>
                 ) : null}
               </ul>
             </nav>

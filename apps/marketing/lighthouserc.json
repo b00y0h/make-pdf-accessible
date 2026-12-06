@@ -2,7 +2,14 @@
   "ci": {
     "collect": {
       "staticDistDir": "./out",
-      "url": ["/", "/pricing/", "/free-report/", "/check/", "/trust/"],
+      "url": [
+        "/",
+        "/pricing/",
+        "/free-report/",
+        "/check/",
+        "/trust/",
+        "/contact/"
+      ],
       "numberOfRuns": 2,
       "settings": { "preset": "desktop" }
     },

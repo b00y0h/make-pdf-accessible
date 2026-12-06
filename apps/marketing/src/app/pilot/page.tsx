@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Container } from '@/components/Container';
+import { LeadForm } from '@/components/LeadForm';
 import { PageHeader } from '@/components/PageHeader';
 import { SITE } from '@/content/site';
 
@@ -65,19 +66,21 @@ export default function PilotPage() {
             Start the conversation
           </h2>
           <p className="mt-4">
-            Email{' '}
+            Tell us about your institution, your website and what you want to
+            learn in 30 days.
+          </p>
+          <div className="mt-6">
+            <LeadForm source="pilot" />
+          </div>
+          <p className="mt-6 text-[0.9375rem]">
+            Prefer email? Write to{' '}
             <a
               href={`mailto:${SITE.contactEmail}?subject=${subject}&body=${body}`}
-              className="text-link font-semibold"
+              className="text-link font-semibold wrap-anywhere"
             >
               {SITE.contactEmail}
-            </a>{' '}
-            with your institution, website and what you want to learn. We reply
-            within one business day.
-          </p>
-          <p className="mt-4 text-[0.9375rem] text-muted">
-            A web form with scheduling arrives with the next release of this
-            site.
+            </a>
+            . We reply within one business day.
           </p>
         </section>
       </Container>
