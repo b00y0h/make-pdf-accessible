@@ -225,8 +225,9 @@ const checkDependencies = () => {
   const requirementsChanged = hasChangesInPath('requirements.txt');
   const pyprojectChanged = hasChangesInPath('pyproject.toml');
 
-  // Workspace packages lock in pnpm-lock.yaml; standalone npm projects (such as
-  // the WordPress plugin's e2e tests) have their own package-lock.json.
+  // Workspace packages lock in pnpm-lock.yaml; standalone projects have their
+  // own lockfile beside package.json: package-lock.json for npm (the WordPress
+  // plugin's e2e tests) or pnpm-lock.yaml for pnpm (infra/alchemy).
   const changedFiles = getChangedFiles();
   const unlockedPackageJsons = changedFiles
     .filter((file) => file.endsWith('package.json'))
@@ -235,7 +236,8 @@ const checkDependencies = () => {
         !changedFiles.includes('pnpm-lock.yaml') &&
         !changedFiles.includes(
           file.replace(/package\.json$/, 'package-lock.json')
-        )
+        ) &&
+        !changedFiles.includes(file.replace(/package\.json$/, 'pnpm-lock.yaml'))
     );
 
   if (unlockedPackageJsons.length > 0) {
