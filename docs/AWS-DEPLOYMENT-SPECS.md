@@ -72,7 +72,7 @@ Spec 11 (6 December 2026, ADR-0013) moves the platform to Cloudflare with a serv
 
 ## Spec 3 — Environment-aware domains and the static-site module for the marketing site
 
-**Status:** Done, except `outputs.tf` `application_urls`, which is still hard-coded to the production hostnames instead of the domain locals.
+**Status:** Done. The Terraform `outputs.tf` `application_urls` exception no longer applies: ADR-0012's `infra/alchemy/stacks/platform.ts` derives `applicationUrls` from `domainsFor()` (`domains.root`, `domains.dashboard`, `domains.api`).
 
 ### Problem
 
