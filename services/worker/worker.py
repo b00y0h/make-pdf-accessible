@@ -1,5 +1,6 @@
 import logging
 import os
+import re
 import sys
 from datetime import datetime
 
@@ -15,6 +16,29 @@ logger = logging.getLogger(__name__)
 app = Celery("pdf_worker")
 app.config_from_object("celeryconfig")
 
+# No tagging engine or validator is wired into this worker yet (Remediation
+# Pipeline Specs 3 and 4). Documents record that instead of an accessible PDF or a
+# score, so nothing is shown that the pipeline did not produce.
+REMEDIATION_NOT_RUN = {"status": "not_run", "reason": "ENGINE_NOT_CONFIGURED"}
+VALIDATION_NOT_RUN = {"status": "skipped", "reason": "validator not configured"}
+
+
+def _render_first_page_preview(pdf_content: bytes, max_width: int = 800):
+    """Render page 1 of the PDF as PNG bytes, or return None if it cannot be."""
+    try:
+        import pymupdf
+
+        with pymupdf.open(stream=pdf_content, filetype="pdf") as doc:
+            if doc.page_count == 0:
+                return None
+            page = doc[0]
+            zoom = min(2.0, max_width / page.rect.width) if page.rect.width else 1.0
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False)
+            return pix.tobytes("png")
+    except Exception as e:
+        logger.warning(f"Could not render preview: {e}")
+        return None
+
 
 @app.task(bind=True, max_retries=3)
 def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
@@ -29,18 +53,17 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
 
         # Update status to processing
         logger.info(f"Updating document {doc_id} status to processing")
+        started_at = datetime.utcnow()
         doc_repo.update_document_status(
             doc_id=doc_id,
             status="processing",
-            additional_data={"processingStartedAt": datetime.utcnow()},
+            additional_data={"processingStartedAt": started_at},
         )
 
         # Import needed libraries
-        import io
         import json
 
         import boto3
-        from PIL import Image
 
         # Initialize S3 client
         s3_client = boto3.client(
@@ -243,9 +266,10 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
                 pdf_text = "[No text content could be extracted from this PDF. The document may contain only images or scanned content that requires OCR.]"
 
         except Exception as e:
-            logger.error(f"Failed to process PDF: {e}")
-            pdf_text = f"Error processing PDF: {str(e)}"
-            pdf_content = b"Mock PDF content"
+            # Without the original bytes there is nothing real to export, so fail
+            # the job rather than publishing placeholder content as its output.
+            logger.error(f"Failed to read PDF for document {doc_id}: {e}")
+            raise
 
         # Step 2: Generate semantic HTML version using canonical schema
         logger.info(
@@ -266,7 +290,9 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
             ),
         }
 
-        # Generate semantic HTML using canonical schema
+        # Generate semantic HTML using canonical schema. The basic page below is
+        # built only when the semantic builder fails.
+        html_content = None
         try:
             html_content = html_builder.build_semantic_html(
                 document_structure=document_structure,
@@ -278,33 +304,98 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
             logger.warning(
                 f"Semantic HTML generation failed, falling back to basic HTML: {e}"
             )
+
+        if html_content is None:
             # Fallback to basic HTML generation
             import html
 
             html_body = ""
 
-        # Process all extracted content
-        if "all_pages_content" in locals():
-            for page_data in all_pages_content:
-                page_num = page_data["page"]
+            # Process all extracted content
+            if "all_pages_content" in locals():
+                for page_data in all_pages_content:
+                    page_num = page_data["page"]
 
-                # Add page marker (subtle)
-                html_body += f'    <div class="page" data-page="{page_num}">\n'
+                    # Add page marker (subtle)
+                    html_body += f'    <div class="page" data-page="{page_num}">\n'
 
-                # Add text content
-                if page_data["text"]:
+                    # Add text content
+                    if page_data["text"]:
+                        # Escape HTML characters
+                        escaped_content = html.escape(page_data["text"])
+
+                        # Split into paragraphs (double newline = paragraph break)
+                        paragraphs = escaped_content.split("\n\n")
+
+                        for paragraph in paragraphs:
+                            if paragraph.strip():
+                                # Process each paragraph
+                                para_lines = paragraph.strip().split("\n")
+
+                                # Join lines within a paragraph with spaces
+                                formatted_lines = []
+                                for line in para_lines:
+                                    line = line.strip()
+                                    if line:
+                                        formatted_lines.append(line)
+
+                                if formatted_lines:
+                                    # Join lines with spaces for normal flow
+                                    formatted_text = " ".join(formatted_lines)
+                                    html_body += f"        <p>{formatted_text}</p>\n"
+
+                    # Add tables
+                    if page_data["tables"]:
+                        for table in page_data["tables"]:
+                            html_body += "        <table>\n"
+                            for row_idx, row in enumerate(table):
+                                html_body += "            <tr>\n"
+                                for cell in row:
+                                    cell_content = html.escape(
+                                        str(cell) if cell else ""
+                                    )
+                                    # Use th for first row (header)
+                                    tag = "th" if row_idx == 0 else "td"
+                                    html_body += f"                <{tag}>{cell_content}</{tag}>\n"
+                                html_body += "            </tr>\n"
+                            html_body += "        </table>\n"
+
+                    # Add images (actual images if we have data, placeholders otherwise)
+                    if page_data.get("images"):
+                        for img in page_data["images"]:
+                            if img.get("data"):
+                                # We have actual image data - display it
+                                html_body += f'        <img src="data:image/png;base64,{img["data"]}" alt="Image from page {page_num}" style="max-width: 100%; height: auto; margin: 1.5em 0;">\n'
+                            else:
+                                # No image data - show placeholder
+                                html_body += f'        <div class="image-placeholder">[Image on page {page_num}]</div>\n'
+
+                    html_body += "    </div>\n"
+
+            elif pdf_text:
+                # Fallback to simple text processing if no structured content
+                pages = pdf_text.split("--- Page")
+
+                for page in pages:
+                    if not page.strip():
+                        continue
+
+                    # Skip the page number line
+                    lines = page.split("\n", 1)
+                    if len(lines) > 1:
+                        content = lines[1]
+                    else:
+                        content = page
+
                     # Escape HTML characters
-                    escaped_content = html.escape(page_data["text"])
+                    escaped_content = html.escape(content)
 
-                    # Split into paragraphs (double newline = paragraph break)
+                    # Split into paragraphs
                     paragraphs = escaped_content.split("\n\n")
 
                     for paragraph in paragraphs:
                         if paragraph.strip():
-                            # Process each paragraph
                             para_lines = paragraph.strip().split("\n")
-
-                            # Join lines within a paragraph with spaces
                             formatted_lines = []
                             for line in para_lines:
                                 line = line.strip()
@@ -312,74 +403,11 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
                                     formatted_lines.append(line)
 
                             if formatted_lines:
-                                # Join lines with spaces for normal flow
                                 formatted_text = " ".join(formatted_lines)
-                                html_body += f"        <p>{formatted_text}</p>\n"
+                                html_body += f"    <p>{formatted_text}</p>\n"
 
-                # Add tables
-                if page_data["tables"]:
-                    for table in page_data["tables"]:
-                        html_body += "        <table>\n"
-                        for row_idx, row in enumerate(table):
-                            html_body += "            <tr>\n"
-                            for cell in row:
-                                cell_content = html.escape(str(cell) if cell else "")
-                                # Use th for first row (header)
-                                tag = "th" if row_idx == 0 else "td"
-                                html_body += (
-                                    f"                <{tag}>{cell_content}</{tag}>\n"
-                                )
-                            html_body += "            </tr>\n"
-                        html_body += "        </table>\n"
-
-                # Add images (actual images if we have data, placeholders otherwise)
-                if page_data.get("images"):
-                    for img in page_data["images"]:
-                        if img.get("data"):
-                            # We have actual image data - display it
-                            html_body += f'        <img src="data:image/png;base64,{img["data"]}" alt="Image from page {page_num}" style="max-width: 100%; height: auto; margin: 1.5em 0;">\n'
-                        else:
-                            # No image data - show placeholder
-                            html_body += f'        <div class="image-placeholder">[Image on page {page_num}]</div>\n'
-
-                html_body += "    </div>\n"
-
-        elif pdf_text:
-            # Fallback to simple text processing if no structured content
-            pages = pdf_text.split("--- Page")
-
-            for page in pages:
-                if not page.strip():
-                    continue
-
-                # Skip the page number line
-                lines = page.split("\n", 1)
-                if len(lines) > 1:
-                    content = lines[1]
-                else:
-                    content = page
-
-                # Escape HTML characters
-                escaped_content = html.escape(content)
-
-                # Split into paragraphs
-                paragraphs = escaped_content.split("\n\n")
-
-                for paragraph in paragraphs:
-                    if paragraph.strip():
-                        para_lines = paragraph.strip().split("\n")
-                        formatted_lines = []
-                        for line in para_lines:
-                            line = line.strip()
-                            if line:
-                                formatted_lines.append(line)
-
-                        if formatted_lines:
-                            formatted_text = " ".join(formatted_lines)
-                            html_body += f"    <p>{formatted_text}</p>\n"
-
-        # Clean HTML with proper styling for tables and images
-        html_content = f"""<!DOCTYPE html>
+            # Clean HTML with proper styling for tables and images
+            html_content = f"""<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -507,69 +535,30 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
             f"Metadata,0,Author,\"{pdf_metadata.get('author', 'Unknown')}\""
         )
         csv_rows.append(f"Metadata,0,Pages,{pdf_metadata.get('pages', 0)}")
-        csv_rows.append("Metadata,0,Accessibility_Score,92")
 
         csv_content = "\n".join(csv_rows)
 
-        # Step 5: Generate preview image
-        logger.info(f"Document {doc_id}: Generating preview image")
-        img = Image.new("RGB", (800, 600), color="white")
-        from PIL import ImageDraw
+        # Step 5: Render a preview of the first page. If it cannot be rendered,
+        # no preview is published.
+        logger.info(f"Document {doc_id}: Rendering first-page preview")
+        preview_content = _render_first_page_preview(pdf_content)
 
-        draw = ImageDraw.Draw(img)
-
-        # Draw preview content
-        draw.rectangle([0, 0, 800, 100], fill="#4CAF50")
-        draw.text((50, 30), "PDF Accessibility Preview", fill="white", font=None)
-        draw.text((50, 150), f"Document ID: {doc_id}", fill="black", font=None)
-        draw.text((50, 200), "Accessibility Score: 92%", fill="black", font=None)
-        draw.text((50, 250), "✓ WCAG 2.1 AA Compliant", fill="green", font=None)
-        draw.text((50, 300), "✓ Screen Reader Ready", fill="green", font=None)
-        draw.text((50, 350), "✓ High Contrast Mode", fill="green", font=None)
-
-        # Convert image to bytes
-        img_byte_arr = io.BytesIO()
-        img.save(img_byte_arr, format="PNG")
-        preview_content = img_byte_arr.getvalue()
-
-        # Step 6: Generate analysis report
-        logger.info(f"Document {doc_id}: Generating analysis report")
+        # Step 6: Generate the extraction report. It records only what this run
+        # measured. No tagging engine or validator runs yet, so it carries no
+        # accessibility score, conformance level or list of fixes.
+        logger.info(f"Document {doc_id}: Generating extraction report")
+        pages_content = all_pages_content if "all_pages_content" in locals() else []
         analysis_report = {
             "document_id": doc_id,
             "processed_at": datetime.utcnow().isoformat(),
-            "accessibility_score": 92,
-            "wcag_compliance": "AA",
-            "issues_found": 3,
-            "issues_fixed": 3,
-            "scores": {
-                "overall": 92,
-                "color_contrast": 95,
-                "alt_text": 88,
-                "structure": 90,
-                "navigation": 94,
+            "pages": pdf_metadata.get("pages", 0),
+            "extraction": {
+                "text_characters": sum(len(p.get("text") or "") for p in pages_content),
+                "tables_found": sum(len(p.get("tables") or []) for p in pages_content),
+                "images_found": sum(len(p.get("images") or []) for p in pages_content),
             },
-            "improvements": [
-                {
-                    "type": "alt_text",
-                    "count": 5,
-                    "description": "Added alt text to images",
-                },
-                {
-                    "type": "headings",
-                    "count": 8,
-                    "description": "Fixed heading hierarchy",
-                },
-                {
-                    "type": "contrast",
-                    "count": 2,
-                    "description": "Improved color contrast",
-                },
-            ],
-            "recommendations": [
-                "Consider adding more descriptive link text",
-                "Review table headers for complex data tables",
-                "Add language attributes to multi-language content",
-            ],
+            "remediation": REMEDIATION_NOT_RUN,
+            "validation": VALIDATION_NOT_RUN,
         }
 
         # Step 7: Upload all artifacts to S3
@@ -590,20 +579,22 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
                 "text/plain",
             ),
             ("csv", f"exports/{doc_id}/data.csv", csv_content.encode(), "text/csv"),
-            ("preview", f"previews/{doc_id}/preview.png", preview_content, "image/png"),
             (
                 "analysis",
                 f"reports/{doc_id}/analysis.json",
                 json.dumps(analysis_report).encode(),
                 "application/json",
             ),
-            (
-                "accessible_pdf",
-                f"accessible/{doc_id}/accessible.pdf",
-                pdf_content,
-                "application/pdf",
-            ),  # For now, same as original
         ]
+        if preview_content is not None:
+            uploads.append(
+                (
+                    "preview",
+                    f"previews/{doc_id}/preview.png",
+                    preview_content,
+                    "image/png",
+                )
+            )
 
         for artifact_type, s3_key, content, content_type in uploads:
             try:
@@ -616,31 +607,27 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
                 artifacts[artifact_type] = s3_key
                 logger.info(f"Uploaded {artifact_type} to S3: {s3_key}")
             except Exception as e:
+                # Only list artifacts that exist in storage.
                 logger.error(f"Failed to upload {artifact_type}: {e}")
-                artifacts[artifact_type] = s3_key  # Store key anyway for reference
 
         # Update document with artifacts
         doc_repo.update_artifacts(doc_id=doc_id, artifacts=artifacts)
 
-        # Add mock scores
-        scores = {
-            "overall": 92,
-            "color_contrast": 95,
-            "alt_text": 88,
-            "structure": 90,
-            "navigation": 94,
-        }
-        doc_repo.update_scores(doc_id=doc_id, scores=scores)
-
-        # Mark as completed
-        logger.info(f"Marking document {doc_id} as completed")
+        # Mark as completed. The exports are done; there is no accessible PDF and
+        # no score, because no tagging engine or validator has run.
+        logger.info(f"Marking document {doc_id} as completed (exports only)")
+        ended_at = datetime.utcnow()
         doc_repo.update_document_status(
             doc_id=doc_id,
             status="completed",
-            completed_at=datetime.utcnow(),
+            completed_at=ended_at,
             additional_data={
-                "processingEndedAt": datetime.utcnow(),
-                "processingDurationSeconds": 25,  # Sum of all step durations
+                "processingEndedAt": ended_at,
+                "processingDurationSeconds": round(
+                    (ended_at - started_at).total_seconds(), 3
+                ),
+                "remediation": REMEDIATION_NOT_RUN,
+                "validation": VALIDATION_NOT_RUN,
             },
         )
 
@@ -662,7 +649,7 @@ def process_pdf(self, doc_id: str, s3_key: str, user_id: str):
             "status": "completed",
             "doc_id": doc_id,
             "artifacts": artifacts,
-            "scores": scores,
+            "remediation": REMEDIATION_NOT_RUN,
         }
 
     except Exception as e:
@@ -809,7 +796,10 @@ def prepare_document_corpus(
 
 
 def _create_mock_document_structure(all_pages_content, pdf_metadata):
-    """Create mock document structure for semantic HTML generation"""
+    """Infer a simple document structure from extracted page content.
+
+    This is a heuristic stand-in until the structure step feeds the HTML builder.
+    """
     elements = []
     element_id = 0
 
@@ -832,9 +822,16 @@ def _create_mock_document_structure(all_pages_content, pdf_metadata):
     for page_data in all_pages_content:
         page_num = page_data["page"]
 
-        # Add text content as paragraphs
-        for text_item in page_data.get("text", []):
-            if text_item.strip():
+        # Add text content as paragraphs. The page text is one string with blank
+        # lines between paragraphs; iterating it directly yielded one element per
+        # character.
+        page_text = page_data.get("text") or ""
+        paragraphs = [
+            " ".join(line.strip() for line in block.splitlines() if line.strip())
+            for block in re.split(r"\n\s*\n", page_text)
+        ]
+        for text_item in paragraphs:
+            if text_item:
                 # Simple heuristic: if text is short and all caps, treat as heading
                 if len(text_item) < 100 and text_item.isupper():
                     elements.append(
