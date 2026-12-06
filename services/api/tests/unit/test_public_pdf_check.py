@@ -719,6 +719,14 @@ class TestSummaryFields:
         assert run_check(client, s3, build_pdf(text=True))["has_text_layer"] is True
         assert run_check(client, s3, build_pdf())["has_text_layer"] is False
 
+    def test_empty_font_dictionary_is_not_text(self, client, s3):
+        pdf = pikepdf.open(io.BytesIO(build_pdf()))
+        pdf.pages[0].Resources = Dictionary(Font=Dictionary())
+        out = io.BytesIO()
+        pdf.save(out)
+
+        assert run_check(client, s3, out.getvalue())["has_text_layer"] is False
+
     def test_text_operator_alone_counts_as_text(self, client, s3):
         summary = run_check(client, s3, build_pdf(text_ops_only=True))
 
