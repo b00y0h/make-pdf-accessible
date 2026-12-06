@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Start the whole remediation pipeline locally with one command (docs/LOCAL-PIPELINE.md):
+#
+#   Postgres 17 (Docker Compose, migrated and seeded by services/db)
+#   the Python pipeline service (split, tag-page, merge, evidence) on :8080
+#   the validator and evidence store (Docker Compose "pipeline" profile), when present
+#   the pipeline Worker under `wrangler dev` on :8787: jobs API, remediate Workflow,
+#   R2 buckets and the job-events Queue on the real Workers runtime, state in .wrangler/
+#
+# Nothing touches a cloud account. Ctrl-C stops everything this script started; Postgres keeps
+# running (make dev-stop or docker compose stop postgres).
+#
+# Options:
+#   --containers     run the Python steps as a Cloudflare Container (needs Docker) instead of
+#                    a local process, as deployed stages do
+#   --no-validation  skip the validator and evidence services even if they are available
+#   --reset          delete local R2, Workflow and Queue state first (.wrangler/state)
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+WORKER="$ROOT/workers/pipeline"
+PIPELINE="$ROOT/services/pipeline"
+VENV="$PIPELINE/.venv"
+API_PORT="${API_PORT:-8787}"
+PIPELINE_PORT="${PIPELINE_PORT:-8080}"
+VALIDATOR_PORT="${VALIDATOR_PORT:-8090}"
+
+use_containers=0
+validation=1
+reset=0
+for arg in "$@"; do
+  case "$arg" in
+    --containers) use_containers=1 ;;
+    --no-validation) validation=0 ;;
+    --reset) reset=1 ;;
+    -h | --help)
+      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "unknown option: $arg (try --help)" >&2
+      exit 2
+      ;;
+  esac
+done
+
+say() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+fail() {
+  printf '\033[1;31mError:\033[0m %s\n' "$*" >&2
+  exit 1
+}
+
+# --- Prerequisites ------------------------------------------------------------------------
+command -v docker >/dev/null || fail "Docker is required for Postgres (https://docs.docker.com/get-docker/)"
+docker info >/dev/null 2>&1 || fail "Docker is installed but not running; start Docker Desktop and retry"
+command -v node >/dev/null || fail "Node.js 22.12 or later is required"
+node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=12)?0:1)' ||
+  fail "Node.js 22.12 or later is required (found $(node -v))"
+command -v pnpm >/dev/null || fail "pnpm is required (corepack enable)"
+
+PYTHON=""
+for candidate in python3.13 python3.12 python3.11 python3; do
+  if command -v "$candidate" >/dev/null &&
+    "$candidate" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' 2>/dev/null; then
+    PYTHON="$candidate"
+    break
+  fi
+done
+[ -n "$PYTHON" ] || fail "Python 3.11 or later is required for services/pipeline"
+
+if docker compose version >/dev/null 2>&1; then
+  COMPOSE=(docker compose)
+else
+  COMPOSE=(docker-compose)
+fi
+
+# --- Postgres -----------------------------------------------------------------------------
+say "Starting Postgres and applying migrations (services/db)"
+(cd "$ROOT" && "${COMPOSE[@]}" up -d --wait postgres && "${COMPOSE[@]}" run --rm --build db-setup) ||
+  fail "Postgres did not start; see: ${COMPOSE[*]} logs postgres"
+
+# --- Python pipeline service ----------------------------------------------------------------
+if [ ! -x "$VENV/bin/python" ]; then
+  say "Creating $VENV with $PYTHON"
+  "$PYTHON" -m venv "$VENV"
+fi
+stamp="$VENV/.installed"
+if [ ! -f "$stamp" ] || [ "$PIPELINE/pyproject.toml" -nt "$stamp" ]; then
+  say "Installing services/pipeline into its venv"
+  "$VENV/bin/pip" install --quiet --upgrade pip
+  "$VENV/bin/pip" install --quiet -e "$PIPELINE[dev]"
+  touch "$stamp"
+fi
+
+# --- Worker dependencies --------------------------------------------------------------------
+if [ ! -d "$WORKER/node_modules" ] || [ "$WORKER/pnpm-lock.yaml" -nt "$WORKER/node_modules/.modules.yaml" ]; then
+  say "Installing the Worker's dependencies"
+  (cd "$WORKER" && pnpm install --ignore-workspace --frozen-lockfile)
+fi
+if [ "$reset" = 1 ]; then
+  say "Deleting local Worker state"
+  rm -rf "$WORKER/.wrangler/state"
+fi
+
+# --- Validator and evidence (Pipeline Spec 4) ------------------------------------------------
+vars=()
+pipeline_env=(MPA_DEBUG_FAULTS=1 EVIDENCE_ENABLED=0)
+compose_services="$(cd "$ROOT" && "${COMPOSE[@]}" --profile pipeline config --services 2>/dev/null || true)"
+if [ "$validation" = 1 ] && grep -qx "validator-verapdf" <<<"$compose_services"; then
+  extra=(validator-verapdf)
+  grep -qx "moto" <<<"$compose_services" && extra+=(moto)
+  say "Starting ${extra[*]} (Docker Compose profile pipeline)"
+  (cd "$ROOT" && "${COMPOSE[@]}" --profile pipeline up -d --wait "${extra[@]}")
+  vars+=(--var "VALIDATOR_URL:http://127.0.0.1:$VALIDATOR_PORT")
+  if "$VENV/bin/python" -c "import mpa_pipeline.evidence.service" 2>/dev/null && grep -qx "moto" <<<"$compose_services"; then
+    vars+=(--var "EVIDENCE_ENABLED:1")
+    pipeline_env=(
+      MPA_DEBUG_FAULTS=1
+      EVIDENCE_ENABLED=1
+      EVIDENCE_SIGNER="${EVIDENCE_SIGNER:-kms}"
+      EVIDENCE_BUCKET="${EVIDENCE_BUCKET:-mpa-local-evidence}"
+      EVIDENCE_KMS_KEY_ID="${EVIDENCE_KMS_KEY_ID:-alias/mpa-local-evidence}"
+      AWS_ENDPOINT_URL="${AWS_ENDPOINT_URL:-http://127.0.0.1:5050}"
+      AWS_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID:-testing}"
+      AWS_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY:-testing}"
+      AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
+    )
+  fi
+elif [ "$validation" = 1 ]; then
+  say "No validator service in docker-compose.yml yet: validation and evidence are recorded as not_run"
+fi
+
+# --- Run ------------------------------------------------------------------------------------
+pids=()
+cleanup() {
+  trap - INT TERM EXIT
+  say "Stopping"
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  wait 2>/dev/null || true
+}
+trap cleanup INT TERM EXIT
+
+if [ "$use_containers" = 1 ]; then
+  say "Python steps will run in the pipeline Container (first start builds the image)"
+  vars+=(--var "PIPELINE_URL:")
+  (cd "$WORKER" && pnpm exec wrangler dev --port "$API_PORT" "${vars[@]}") &
+  pids+=($!)
+else
+  say "Starting the pipeline service on :$PIPELINE_PORT"
+  env "${pipeline_env[@]}" "$VENV/bin/python" -m mpa_pipeline.tasks.server \
+    --host 127.0.0.1 --port "$PIPELINE_PORT" &
+  pids+=($!)
+  vars+=(--var "PIPELINE_URL:http://127.0.0.1:$PIPELINE_PORT")
+  (cd "$WORKER" && pnpm exec wrangler dev --enable-containers=false --port "$API_PORT" "${vars[@]}") &
+  pids+=($!)
+fi
+
+for _ in $(seq 1 60); do
+  curl -sf "http://127.0.0.1:$API_PORT/healthz" >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -sf "http://127.0.0.1:$API_PORT/healthz" >/dev/null 2>&1 || fail "the Worker did not start; see the output above"
+
+cat <<EOF
+
+  Local pipeline is running.
+
+    Test console   http://localhost:$API_PORT/
+    Jobs API       http://localhost:$API_PORT/v1/jobs
+    Upload a PDF   curl -F file=@services/pipeline/tests/fixtures/born-digital-40p.pdf http://localhost:$API_PORT/v1/jobs
+    End-to-end     make local-e2e   (in another terminal)
+
+  Press Ctrl-C to stop.
+
+EOF
+wait -n "${pids[@]}"
