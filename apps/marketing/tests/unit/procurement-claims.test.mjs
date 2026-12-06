@@ -34,6 +34,7 @@ const CLAIMS_TODAY = [
   /addendums? (is|are) available/i,
   /data processing terms are available/i,
   /is provided with the data processing addendum/i,
+  /addendum[^.]*\bavailable\b/i,
 ];
 
 describe('procurement rows', () => {
