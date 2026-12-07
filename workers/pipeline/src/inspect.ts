@@ -217,6 +217,7 @@ export async function inspectJob(
   const validation = validationInspection(summary, report);
   const remediation = job.remediation as {
     engine?: { name?: string; version?: string };
+    fonts?: unknown;
   } | null;
   const engines = engineSummaries(
     pages,
@@ -225,6 +226,7 @@ export async function inspectJob(
       engine: remediation?.engine?.name ?? env.ENGINE_NAME,
       version: remediation?.engine?.version ?? null,
       validation,
+      fonts: remediation?.fonts,
     },
     (engine, validated) =>
       engine === (remediation?.engine?.name ?? env.ENGINE_NAME)

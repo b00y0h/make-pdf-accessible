@@ -197,6 +197,15 @@ function stepsSection(x) {
       ["Step", "Status", "Attempts", "Started", "Took", "Timeline", "Detail"], rows));
 }
 
+// Fonts the merge embedded a same-width substitute for, and missing fonts left for review.
+function fontsCell(f) {
+  if (!f) return "";
+  const parts = [];
+  if (f.substituted.length) parts.push(h("div", {}, "embedded: " + f.substituted.map((s) => s.original + " as " + s.substitute).join(", ")));
+  if (f.unembedded.length) parts.push(h("div", { class: "warn" }, "review, not embedded: " + f.unembedded.join(", ")));
+  return parts.length ? parts : "all embedded";
+}
+
 function enginesSection(x) {
   const es = x.engines || [];
   if (es.length < 2) return "";
@@ -210,12 +219,13 @@ function enginesSection(x) {
       e.pages_tagged + (e.pages_failed ? " (" + e.pages_failed + " failed)" : ""), e.struct_elements, fmtMs(e.tag_ms),
       v ? (v.status === "run" ? yes(v.compliant) : statusTag(v.status)) : "",
       v && v.failed_rules !== null ? v.failed_rules + (v.failed_rules === 1 ? " rule, " : " rules, ") + v.failed_checks + (v.failed_checks === 1 ? " check" : " checks") : "", top,
+      fontsCell(e.fonts),
       [e.error_code ? h("span", { class: "bad" }, e.error_code + " ") : "", e.error_message || ""],
       [link(e.links.output, "output"), e.links.validation ? " " : "", link(e.links.validation, "veraPDF")]];
   });
   return h("section", { "aria-labelledby": "h-eng" }, h("h3", { id: "h-eng" }, "Engines"),
     table("Each engine tagged every page. Only the main engine's output is the job's output; the others are for comparison.",
-      ["Engine", "Version", "Status", "Pages", "Elements", "Tag time", "PDF/UA", "Failed", "Rules", "Error", "Files"], rows));
+      ["Engine", "Version", "Status", "Pages", "Elements", "Tag time", "PDF/UA", "Failed", "Rules", "Fonts", "Error", "Files"], rows));
 }
 
 function pagesSection(x) {
@@ -345,6 +355,7 @@ async function showJob(id) {
       h("dt", {}, "Document"), h("dd", {}, (d.filename || d.title || "untitled") + (d.byte_size ? ", " + Math.round(d.byte_size / 1024) + " KB" : "") + (d.document_class ? ", " + d.document_class : "")),
       h("dt", {}, "Profile"), h("dd", {}, j.profile),
       h("dt", {}, "Engine"), h("dd", {}, j.engine ? j.engine.name + " " + j.engine.version : ""),
+      h("dt", {}, "Fonts"), h("dd", {}, fontsCell((j.remediation || {}).fonts)),
       h("dt", {}, "Cache hit"), h("dd", {}, j.cache_hit ? "yes: served from an earlier job's output, nothing ran" : "no"),
       h("dt", {}, "Created"), h("dd", {}, new Date(j.created_at).toLocaleString()),
       h("dt", {}, "Took"), h("dd", {}, fmtMs(took)),

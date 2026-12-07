@@ -14,10 +14,10 @@ Held out: expectations written before any engine ran on them, and no engine's re
 | fake | 0.1.0 | seen | 15 | 0 of 15 | 4 of 96 (4%) |
 | fake | 0.1.0 | tuned | 11 | 0 of 11 | 5 of 49 (10%) |
 | fake | 0.1.0 | all | 31 | 0 of 31 | 13 of 179 (7%) |
-| inhouse | 0.2.0+heuristic | held out | 5 | 4 of 5 | 25 of 34 (74%) |
-| inhouse | 0.2.0+heuristic | seen | 15 | 13 of 15 | 51 of 96 (53%) |
-| inhouse | 0.2.0+heuristic | tuned | 11 | 11 of 11 | 42 of 49 (86%) |
-| inhouse | 0.2.0+heuristic | all | 31 | 28 of 31 | 118 of 179 (66%) |
+| inhouse | 0.2.1+heuristic | held out | 5 | 5 of 5 | 25 of 34 (74%) |
+| inhouse | 0.2.1+heuristic | seen | 15 | 14 of 15 | 51 of 96 (53%) |
+| inhouse | 0.2.1+heuristic | tuned | 11 | 11 of 11 | 42 of 49 (86%) |
+| inhouse | 0.2.1+heuristic | all | 31 | 30 of 31 | 118 of 179 (66%) |
 
 ## By document
 
@@ -41,7 +41,7 @@ Held out: expectations written before any engine ran on them, and no engine's re
 | epa-pesticides-sales.pdf | seen | born-digital, ruled table with spanning headers, flow-chart figure (held out) | 2 | fail (2 rules: 7.1, 7.21.3.2) | 0 of 9 | pass | 4 of 9 |
 | bls-monthly-labor-review.pdf | seen | born-digital magazine article, two columns, side notes, drop cap (held out) | 1 | fail (6 rules: 7.1, 7.18.1, 7.18.3, 7.18.5, 7.21.4.2) | 1 of 4 | pass | 3 of 4 |
 | nces-pirls-2011-excerpt.pdf | seen | born-digital report: two columns, run-in headings, footnote, then a full-page data table (held out); pages 1-2 of 6 | 2 | fail (2 rules: 7.1, 7.21.4.2) | 0 of 7 | pass | 5 of 7 |
-| scotus-transcript-p1.pdf | seen | born-digital court transcript, numbered lines, monospaced layout (held out) | 1 | fail (2 rules: 7.1, 7.21.4.1) | 1 of 3 | fail (1 rules: 7.21.4.1) | 3 of 3 |
+| scotus-transcript-p1.pdf | seen | born-digital court transcript, numbered lines, monospaced layout (held out) | 1 | fail (2 rules: 7.1, 7.21.4.1) | 1 of 3 | pass | 3 of 3 |
 | tidyverse-data-import-cheatsheet.pdf | seen | born-digital cheat sheet: three columns, many small sections, logos, lists (held out); page 1 of 2 | 1 | fail (5 rules: 7.1, 7.18.1, 7.18.3, 7.18.5) | 0 of 6 | pass | 3 of 6 |
 | pdflatex-forms.pdf | seen | born-digital (pdfTeX) AcroForm: text field, check box, button (held out) | 1 | fail (4 rules: 7.1, 7.18.1, 7.18.3, 7.18.4) | 0 of 4 | pass | 4 of 4 |
 | libreoffice-form.pdf | seen | born-digital (LibreOffice) AcroForm: text fields, radio buttons, check boxes, list box (held out) | 1 | fail (4 rules: 7.1, 7.18.1, 7.18.3, 7.18.4) | 0 of 4 | pass | 4 of 4 |
@@ -52,7 +52,7 @@ Held out: expectations written before any engine ran on them, and no engine's re
 | fully-featured-layout.pdf | held out | born-digital (LibreOffice from Word): title, h1/h2 headings, merged-cell table, two columns across a page break, picture, grid table, footnote links, running head and foot | 3 | fail (2 rules: 7.1, 7.18.5) | 2 of 17 | pass | 12 of 17 |
 | usenet-news-slides.pdf | held out | slides kept as a Word document (old MS Word, converted with LibreOffice): one slide a page, titles, bullet lists; pages 1-4 of 17 | 4 | fail (1 rules: 7.1) | 0 of 6 | pass | 5 of 6 |
 | wikipedia-vote-graph.pdf | held out | vector line chart with axis labels and legend (one picture, no body text) | 1 | fail (1 rules: 7.1) | 2 of 2 | pass | 2 of 2 |
-| text-field-appearances.pdf | held out | born-digital AcroForm: 21 text, list and combo fields with labels, two rotated pages | 3 | fail (5 rules: 7.1, 7.18.1, 7.18.3, 7.18.4, 7.21.4.1) | 0 of 3 | fail (1 rules: 7.21.4.1) | 2 of 3 |
+| text-field-appearances.pdf | held out | born-digital AcroForm: 21 text, list and combo fields with labels, two rotated pages | 3 | fail (5 rules: 7.1, 7.18.1, 7.18.3, 7.18.4, 7.21.4.1) | 0 of 3 | pass | 2 of 3 |
 | dplyr-data-transformation-cheatsheet.pdf | held out | born-digital cheat sheet: three columns, section headings, diagrams, logo; page 1 of 2 | 1 | fail (5 rules: 7.1, 7.18.1, 7.18.3, 7.18.5) | 0 of 6 | pass | 4 of 6 |
 
 ## Checks missed
@@ -200,5 +200,3 @@ Held out: expectations written before any engine ran on them, and no engine's re
 ### inhouse
 
 - **geotopo-excerpt.pdf** 7.21.7-1 (33 checks): The Font dictionary of all fonts shall define the map of all used character codes to Unicode values, either via a ToUnicode entry, or other mechanisms as defined in ISO 14289-1, 7.21.7
-- **scotus-transcript-p1.pdf** 7.21.4.1-1 (2 checks): The font programs for all fonts used for rendering within a conforming file shall be embedded within that file, as defined in ISO 32000-1:2008, 9.9
-- **text-field-appearances.pdf** 7.21.4.1-1 (3 checks): The font programs for all fonts used for rendering within a conforming file shall be embedded within that file, as defined in ISO 32000-1:2008, 9.9

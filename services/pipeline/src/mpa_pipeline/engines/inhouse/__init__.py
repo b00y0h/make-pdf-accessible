@@ -46,7 +46,7 @@ from mpa_pipeline.engines.inhouse.structure import (
     write_tree,
 )
 from mpa_pipeline.engines.inhouse.tagger import assign_unplaced, build, fill_text
-from mpa_pipeline.fonts import fix_fonts
+from mpa_pipeline.fonts import embed_missing_fonts, fix_fonts
 from mpa_pipeline.forms import carry_acroform
 from mpa_pipeline.models import (
     PROFILE_PDFUA_PART,
@@ -57,7 +57,7 @@ from mpa_pipeline.models import (
     TagOptions,
 )
 
-ENGINE_VERSION = "0.2.0"
+ENGINE_VERSION = "0.2.1"
 
 
 def _open(data: bytes) -> Pdf:
@@ -213,6 +213,7 @@ class InhouseEngine:
                 write_tree(out, page_nodes, keep_sizes=False)
                 carry_acroform(out, sources)
                 fix_fonts(out)
+                embed_missing_fonts(out)
                 _document_metadata(out, doc_meta)
                 return _save(out)
         finally:

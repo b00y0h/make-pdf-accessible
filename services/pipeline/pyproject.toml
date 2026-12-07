@@ -16,6 +16,9 @@ dependencies = [
     # which is AGPL).
     "pypdfium2>=5.15",
     "pillow>=13.0",
+    # Subsets the bundled Liberation fonts (SIL OFL 1.1, font_data/OFL.txt) embedded in
+    # place of missing Arial, Helvetica, Times and Courier (mpa_pipeline.fonts). MIT.
+    "fonttools>=4.55",
 ]
 
 [project.optional-dependencies]
@@ -62,7 +65,13 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-mpa_pipeline = ["py.typed", "evidence/schema/*.json", "describe/prompts/*.md"]
+mpa_pipeline = [
+    "py.typed",
+    "evidence/schema/*.json",
+    "describe/prompts/*.md",
+    "font_data/*.ttf",
+    "font_data/OFL.txt",
+]
 
 [tool.black]
 line-length = 88
@@ -88,6 +97,11 @@ plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
 module = ["pypdfium2", "pypdfium2.*"]
+ignore_missing_imports = true
+
+# fontTools ships no type information.
+[[tool.mypy.overrides]]
+module = ["fontTools", "fontTools.*"]
 ignore_missing_imports = true
 
 # WeasyPrint (the ``render`` extra) ships no type information.
