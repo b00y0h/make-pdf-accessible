@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import pikepdf
 
 from mpa_pipeline.engines.base import EngineError
+from mpa_pipeline.forms import carry_acroform
 
 _TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
 
@@ -67,6 +68,7 @@ def split_pdf(data: bytes) -> SplitResult:
             flags.append(page_has_text(page))
             with pikepdf.new() as single:
                 single.pages.append(page)
+                carry_acroform(single, [source])
                 buffer = io.BytesIO()
                 single.save(buffer, deterministic_id=True)
                 pages.append(buffer.getvalue())

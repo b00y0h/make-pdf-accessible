@@ -1,0 +1,94 @@
+name: Docling layout eval
+
+# Scores the in-house engine's Docling and hybrid layouts on the eval set
+# (services/pipeline/eval) against the real veraPDF service. Docling's models come
+# from Hugging Face, which GitHub's runners can reach and the cloud sandboxes
+# cannot, so this is where those runs are reproducible. Not a required check: it
+# downloads about 1 GB (cached after the first run) and takes several minutes.
+# Each layout fails on a regression against its own committed baseline.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'services/pipeline/src/mpa_pipeline/engines/**'
+      - 'services/pipeline/src/mpa_pipeline/fonts.py'
+      - 'services/pipeline/src/mpa_pipeline/forms.py'
+      - 'services/pipeline/src/mpa_pipeline/tasks/split.py'
+      - 'services/pipeline/eval/**'
+      - 'services/pipeline/pyproject.toml'
+      - '.github/workflows/docling-eval.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  docling-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        layout: [docling, hybrid]
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Start the veraPDF validator
+        run: docker compose --profile pipeline up -d --build --wait validator-verapdf
+
+      - name: Install the package with the layout extra (CPU-only PyTorch)
+        run: |
+          python -m pip install --upgrade pip
+          pip install --extra-index-url https://download.pytorch.org/whl/cpu \
+            "./services/pipeline[layout]"
+
+      - name: Cache Docling models
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/huggingface
+          key: docling-models-${{ hashFiles('services/pipeline/pyproject.toml') }}
+          restore-keys: docling-models-
+
+      - name: Eval (${{ matrix.layout }} layout)
+        env:
+          MPA_INHOUSE_LAYOUT: ${{ matrix.layout }}
+          MPA_INHOUSE_ADVISOR: 'off'
+        run: >-
+          python services/pipeline/eval/run_eval.py
+          --engines inhouse
+          --validator-url http://127.0.0.1:8090
+          --out "$RUNNER_TEMP/eval"
+          --check services/pipeline/eval/results/baseline-${{ matrix.layout }}.json
+
+      - name: Results summary and annotations
+        if: always()
+        run: python services/pipeline/eval/report_ci.py "$RUNNER_TEMP/eval"
+
+      - name: Table mapping details (annotations)
+        if: always() && matrix.layout == 'hybrid'
+        continue-on-error: true
+        run: >-
+          python services/pipeline/eval/debug_tables.py
+          nics-background-checks-2015-11.pdf google-doc-document.pdf
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: eval-${{ matrix.layout }}
+          path: ${{ runner.temp }}/eval
+          if-no-files-found: ignore
+
+      - name: Validator logs
+        if: failure()
+        run: docker compose --profile pipeline logs validator-verapdf

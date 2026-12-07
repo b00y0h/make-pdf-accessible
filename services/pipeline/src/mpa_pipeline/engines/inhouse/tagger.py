@@ -25,7 +25,7 @@ from mpa_pipeline.engines.inhouse.content import (
     contains,
     overlap,
 )
-from mpa_pipeline.engines.inhouse.layout import PageLayout, Region
+from mpa_pipeline.engines.inhouse.layout import Cell, PageLayout, Region
 from mpa_pipeline.engines.inhouse.structure import AnnotRef, Node
 from mpa_pipeline.pdfium_lock import PDFIUM
 
@@ -114,7 +114,7 @@ def assign_unplaced(content: PageContent, layout: PageLayout) -> None:
                         if contains(c.bbox, center(item.bbox), 1.0)
                     ),
                     None,
-                )
+                ) or _best_cell(item.bbox, region.cells)
                 if cell is not None:
                     cell.items.append(item.index)
                     continue
@@ -180,7 +180,7 @@ def build(
             element_boxes.append((region.bbox, body))
         elif region.role == "Table" and region.cells:
             rows: dict[int, list[Node]] = defaultdict(list)
-            for cell in sorted(region.cells, key=lambda c: (c.row, c.col)):
+            for cell in complete_grid(region.cells):
                 tag = "TH" if cell.header else "TD"
                 ids = claim(cell.items, tag)
                 attributes: dict[str, str] = {"O": "Table"}
@@ -238,6 +238,8 @@ def build(
         node = Node(tag, [AnnotRef(index)])
         if tag == "Link" and "/Contents" not in annot:
             annot.Contents = String(_link_text(annot, box, content))
+        if tag == "Form":
+            _describe_field(annot, box, content)
         host: Node | None = None
         if box is not None:
             best = 0.0
@@ -269,3 +271,126 @@ def _link_text(annot: pikepdf.Object, box: BBox | None, content: PageContent) ->
     if isinstance(action, Dictionary) and "/URI" in action:
         return f"Link to {action.URI}"
     return "Link"
+
+
+def _best_cell(box: BBox, cells: Sequence[Cell]) -> Cell | None:
+    """The cell a text item overlaps most, for items whose centre misses every cell.
+
+    Docling's cell boxes hug the text it saw, so a run of text that is a little
+    wider or offset (and so centred in a gap) still lands in the right cell.
+    """
+    best, share = None, 0.0
+    for cell in cells:
+        shared = overlap(cell.bbox, box)
+        if shared > share:
+            best, share = cell, shared
+    return best if best is not None and share >= 0.3 * area(box) else None
+
+
+def complete_grid(cells: Sequence[Cell]) -> list[Cell]:
+    """Cells in row order with every grid position covered exactly once.
+
+    PDF/UA (veraPDF 7.2) needs each row to span the same number of columns.
+    Layout providers leave out empty cells and can report two cells starting at
+    one position; empty positions get an empty TD and duplicates are dropped.
+    """
+    taken: set[tuple[int, int]] = set()
+    kept: list[Cell] = []
+    for cell in sorted(cells, key=lambda c: (c.row, c.col)):
+        if (cell.row, cell.col) in taken:
+            continue
+        span = {
+            (r, c)
+            for r in range(cell.row, cell.row + max(1, cell.row_span))
+            for c in range(cell.col, cell.col + max(1, cell.col_span))
+        }
+        overlap_ = span & taken
+        if overlap_:
+            # Shrink a span that runs into a cell already placed.
+            if any(r == cell.row for r, _ in overlap_):
+                cols = min(c for r, c in overlap_ if r == cell.row) - cell.col
+                cell.col_span = max(1, cols)
+            below = [r for r, _ in overlap_ if r > cell.row]
+            if below:
+                cell.row_span = max(1, min(below) - cell.row)
+            span = {
+                (r, c)
+                for r in range(cell.row, cell.row + cell.row_span)
+                for c in range(cell.col, cell.col + cell.col_span)
+            }
+        taken |= span
+        kept.append(cell)
+    if not kept:
+        return kept
+    nrows = max(r for r, _ in taken) + 1
+    ncols = max(c for _, c in taken) + 1
+    for r in range(nrows):
+        for c in range(ncols):
+            if (r, c) not in taken:
+                header = any(k.header for k in kept if k.row == r) and r == 0
+                bbox = next((k.bbox for k in kept if k.row == r), kept[0].bbox)
+                kept.append(Cell(row=r, col=c, bbox=bbox, header=header))
+    return sorted(kept, key=lambda c: (c.row, c.col))
+
+
+def _field_dict(annot: Dictionary) -> Dictionary | None:
+    """The field a widget belongs to: itself when merged, else its parent."""
+    if "/T" in annot:
+        return annot
+    parent = annot.get("/Parent")
+    return parent if isinstance(parent, Dictionary) else None
+
+
+def _describe_field(annot: Dictionary, box: BBox | None, content: PageContent) -> None:
+    """Give a form field a TU (its accessible name) when it has none.
+
+    PDF/UA 7.18.1 wants a TU or an Alt on the Form element. The name is the
+    label printed next to the widget (left of a text box, right of a check box
+    or radio button), else the field's own name.
+    """
+    field = _field_dict(annot)
+    if field is None or "/TU" in field:
+        return
+    kind = str(annot.get("/FT", field.get("/FT", "")))
+    flags = int(field.get("/Ff", 0))
+    label = ""
+    caption = annot.get("/MK", Dictionary()).get("/CA")
+    if kind == "/Btn" and flags & (1 << 16) and caption is not None:
+        label = str(caption).strip()  # a push button's own caption
+    if not label and box is not None:
+        label = _field_label(box, content, prefer_right=kind == "/Btn")
+    if not label:
+        label = str(field.get("/T", "")).replace("_", " ").strip()
+    if label:
+        field.TU = String(label[:200])
+
+
+def _field_label(box: BBox, content: PageContent, prefer_right: bool) -> str:
+    """The text printed beside or just above a widget."""
+    x0, y0, x1, y1 = box
+    mid = (y0 + y1) / 2
+    inside: list[tuple[float, str]] = []
+    left: list[tuple[float, str]] = []
+    right: list[tuple[float, str]] = []
+    above: list[tuple[float, str]] = []
+    for item in content.items:
+        text = item.text.strip() if item.kind == "text" else ""
+        if not text:
+            continue
+        ix0, iy0, ix1, iy1 = item.bbox
+        same_line = iy0 - 3 <= mid <= iy1 + 3
+        if overlap(item.bbox, box) > 0.5 * area(item.bbox):
+            inside.append((0.0, text))
+        elif same_line and ix1 <= x0 + 2 and x0 - ix1 < 150:
+            left.append((x0 - ix1, text))
+        elif same_line and ix0 >= x1 - 2 and ix0 - x1 < 30:
+            right.append((ix0 - x1, text))
+        elif iy0 >= y1 - 2 and iy0 - y1 < 20 and ix0 < x1 and ix1 > x0:
+            above.append((iy0 - y1, text))
+    order = (
+        (inside, right, left, above) if prefer_right else (inside, left, above, right)
+    )
+    for candidates in order:
+        if candidates:
+            return min(candidates)[1].rstrip(":").strip()
+    return ""
