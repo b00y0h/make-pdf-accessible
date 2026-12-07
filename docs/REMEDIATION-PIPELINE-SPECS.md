@@ -373,7 +373,7 @@ Two pipelines. Target: one, the `remediate` Workflow.
 | ----------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `services/worker/worker.py`, `services/worker/celeryconfig.py`, `services/api/app/celery_app.py`            | Delete                                                                                                                                                     |
 | `services/worker/src/pdf_worker/**`                                                                         | Move reusable modules (`utils/pdf.py`, `quota/*`) into `services/pipeline/`; delete the rest, including the `aws/*` S3, SQS, DynamoDB and Textract clients |
-| `docker-compose.yml`                                                                                        | Remove `worker` and Redis-as-broker; keep Redis only if the API still uses it for rate limiting                                                            |
+| `docker-compose.yml`                                                                                        | Remove `worker` and Redis (decided 2026-12-07: Redis is dropped; see Decisions below)                                                                      |
 | `infra/step-functions/`, `services/functions/` (every Lambda the Workflow's Containers replaced)            | Delete                                                                                                                                                     |
 | `infra/alchemy/src/platform/monitoring.ts`                                                                  | Alerts on Workflow failures, Container errors and queue backlog (Cloudflare notifications)                                                                 |
 | `Makefile`, `.github/workflows/ci.yml`, `release.yml`, `required-checks.yml`, `build-and-deploy-lambda.yml` | Remove the worker image, build targets, test jobs and required-check entries                                                                               |
@@ -381,6 +381,10 @@ Two pipelines. Target: one, the `remediate` Workflow.
 | `services/worker/src/embeddings_service.py`, `chunking_service.py`                                          | Either give the corpus task and Titan embeddings a fourth model role (ADR-0011) or delete them; record which                                               |
 | `services/functions/structure/`                                                                             | Fold into the per-page describe step or delete with v1                                                                                                     |
 | `PDF_PROCESSING_PIPELINE.md`                                                                                | Replace with a pointer to the PRD and this spec                                                                                                            |
+
+### Decisions
+
+- **Redis is dropped (owner, 2026-12-07).** Nothing deployed uses it: jobs run on Workflows and Queues, state is in Postgres. Rate limits move to the Workers Rate Limiting binding (included with Workers Paid); a Durable Object counter is the fallback if exact per-tenant quotas are needed. No managed Redis is added. Remove `redis` from `docker-compose.yml`, `pyproject.toml`, the Makefile, `README.md`, `CLAUDE.md` and `docs/costs/RUNBOOK.md`.
 
 ### Acceptance criteria
 
