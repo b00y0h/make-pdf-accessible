@@ -96,7 +96,7 @@ jobs:
             # pipeline-containers builds services/pipeline images from docker-compose.yml.
             [pipeline_containers]='^services/pipeline/|^docker-compose\.yml$'
             # pipeline-worker: the Worker plus the db and pipeline packages it runs end to end.
-            [pipeline_worker]='^workers/pipeline/|^services/(db|pipeline)/|^docker-compose\.yml$|^tests/'
+            [pipeline_worker]='^workers/(pipeline|auth)/|^services/(db|pipeline|crawler)/|^docker-compose\.yml$|^tests/|^scripts/local/'
             # auth-worker: sign-in and SSO (workers/auth) against Keycloak, and the jobs API's
             # session check, which it runs too.
             [auth_worker]='^workers/(auth|pipeline)/|^services/db/|^docker-compose\.yml$|^scripts/local/keycloak/'
@@ -507,7 +507,7 @@ jobs:
       - name: Install the Python packages
         run: |
           python -m pip install --upgrade pip
-          pip install ./services/db "./services/pipeline[dev,aws]"
+          pip install ./services/db "./services/pipeline[dev,aws]" ./services/crawler
 
       - name: Migrate and seed Postgres (as make db-up does)
         run: |
@@ -527,13 +527,16 @@ jobs:
             EVIDENCE_OBJECT_LOCK_MODE=GOVERNANCE EVIDENCE_RETENTION_DAYS=1 \
             nohup python -m mpa_pipeline.tasks.server --host 127.0.0.1 --port 8080 \
             > "$RUNNER_TEMP/pipeline.log" 2>&1 &
+          MPA_CRAWLER_ALLOW_PRIVATE=1 nohup python -m mpa_crawler.server --host 127.0.0.1 --port 8081 \
+            > "$RUNNER_TEMP/crawler.log" 2>&1 &
           cd workers/pipeline
           nohup pnpm exec wrangler dev --enable-containers=false --port 8787 \
             --var VALIDATOR_URL:http://127.0.0.1:8090 --var EVIDENCE_ENABLED:1 \
             --var COMPARE_ENGINES:inhouse \
             > "$RUNNER_TEMP/wrangler.log" 2>&1 &
           for _ in $(seq 1 60); do
-            curl -sf http://127.0.0.1:8787/healthz >/dev/null && curl -sf http://127.0.0.1:8080/healthz >/dev/null && exit 0
+            curl -sf http://127.0.0.1:8787/healthz >/dev/null && curl -sf http://127.0.0.1:8080/healthz >/dev/null \
+              && curl -sf http://127.0.0.1:8081/healthz >/dev/null && exit 0
             sleep 1
           done
           echo "the local stack did not start"
@@ -544,10 +547,16 @@ jobs:
           MPA_LOCAL_API: http://127.0.0.1:8787
         run: pytest -c /dev/null -p no:cacheprovider -q tests/test_remediate_local.py
 
+      - name: End-to-end crawl (Inventory Spec 2)
+        env:
+          MPA_LOCAL_API: http://127.0.0.1:8787
+        run: pytest -c /dev/null -p no:cacheprovider -q tests/test_crawl_local.py
+
       - name: Logs
         if: always()
         run: |
           cat "$RUNNER_TEMP/pipeline.log" || true
+          cat "$RUNNER_TEMP/crawler.log" || true
           cat "$RUNNER_TEMP/wrangler.log" || true
           docker compose --profile pipeline logs moto validator-verapdf || true
 

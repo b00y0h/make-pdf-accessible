@@ -20,6 +20,8 @@ The website crawler for the document inventory (`docs/INVENTORY-TRIAGE-SPECS.md`
 - **Orphans.** A PDF found only through the sitemap has no rows in `inventory_links`, so triage sees `inbound_page_count = 0`.
 - **External PDFs.** A PDF on another host gets a row with `source_flags = {crawler, external}`, but the crawler never fetches it.
 - **Batches and cancel.** All state lives in Postgres, so any Container instance can run the next batch. Setting `crawls.status = 'cancelled'` stops a crawl between batches. The last batch marks items this crawl didn't see as removed, and counts new, changed and removed documents.
+- **Private networks.** Every request, redirects included, must go to a host whose addresses are all public, so a site cannot point the crawler at internal services such as a cloud metadata endpoint. `MPA_CRAWLER_ALLOW_PRIVATE=1` turns this off for local runs and the tests. Bodies are read up to 50 MB (5 MB for pages, 512 KB for robots.txt) and the rest is never downloaded.
+- **Plan caps.** The `crawl` Workflow passes the plan's cap as `max_pages`: free 1,000 fetches, Team 20,000, Campus 250,000. A lower `max_pages` on the site still wins. A crawl that stops at its cap has not seen the whole site, so it marks nothing removed.
 - **Settings.** `sites.crawl_config` accepts `sitemap_urls`, `include` and `exclude` (regular expressions), `max_depth`, `max_pages` (the plan cap), `max_pdf_bytes` and `rps` (at most 4).
 
 ## Develop

@@ -1,0 +1,149 @@
+"""End-to-end test of a crawl through the local stack (Inventory Spec 2).
+
+Starts a crawl with ``POST /v1/sites/:id/crawls`` on the pipeline Worker, which runs the
+``crawl`` Workflow; each batch calls the crawler service (:8081), which writes the inventory
+to Postgres. The site is the crawler's generated fixture site, served on 127.0.0.1.
+
+    make local          # terminal 1
+    make local-e2e      # terminal 2
+
+Needs the pipeline venv (pikepdf builds the fixture PDFs, mpa_db creates the site row).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+import pytest
+
+API = os.environ.get("MPA_LOCAL_API", "")
+API_KEY = os.environ.get(
+    "MPA_LOCAL_API_KEY", "mpa_dev_demo_0000000000000000000000000000"
+)
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL", "postgresql://app_rw:app_rw_dev@localhost:5432/mpa"
+)
+DEMO_TENANT = UUID("00000000-0000-4000-8000-000000000001")
+CRAWLER_TESTS = Path(__file__).resolve().parents[1] / "services/crawler/tests"
+
+pytestmark = pytest.mark.skipif(
+    not API, reason="set MPA_LOCAL_API (make local-e2e) to run against `make local`"
+)
+
+pytest.importorskip("pikepdf")
+pytest.importorskip("mpa_db")
+sys.path.insert(0, str(CRAWLER_TESTS))
+from fixture_site import Site, build_site, serve  # noqa: E402
+
+
+def _json(method: str, url: str, body: Any = None) -> tuple[int, Any]:
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(
+        url,
+        data=data,
+        method=method,
+        headers={
+            "authorization": f"Bearer {API_KEY}",
+            "content-type": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def _sql(query: str, **params: Any) -> Any:
+    from mpa_db import make_engine, tenant_transaction
+    from sqlalchemy import text
+
+    engine = make_engine(DATABASE_URL)
+    try:
+        with tenant_transaction(engine, DEMO_TENANT) as conn:
+            return conn.execute(text(query), params).all()
+    finally:
+        engine.dispose()
+
+
+def _new_site(base: str) -> str:
+    rows = _sql(
+        "INSERT INTO sites (tenant_id, base_url, name) VALUES"
+        " (app_current_tenant_id(), :b, 'e2e fixture site') RETURNING id",
+        b=base,
+    )
+    return str(rows[0][0])
+
+
+def _wait(crawl_id: str, timeout: float = 300) -> Any:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status, body = _json("GET", f"{API}/v1/crawls/{crawl_id}")
+        assert status == 200, body
+        if body["crawl"]["status"] in ("completed", "cancelled", "failed"):
+            return body["crawl"]
+        time.sleep(2)
+    raise AssertionError(f"crawl {crawl_id} did not finish in {timeout}s")
+
+
+@pytest.fixture(scope="module")
+def site() -> Iterator[Site]:
+    with serve(build_site()) as served:
+        yield served
+
+
+def test_a_crawl_fills_the_inventory(site: Site) -> None:
+    site_id = _new_site(site.base)
+    status, body = _json("POST", f"{API}/v1/sites/{site_id}/crawls")
+    assert status == 202, body
+    crawl_id = body["crawl"]["id"]
+    assert body["crawl"]["workflow_instance_id"] == crawl_id
+
+    # One crawl per site at a time.
+    again, conflict = _json("POST", f"{API}/v1/sites/{site_id}/crawls")
+    assert again == 409 and conflict["error_code"] == "CRAWL_RUNNING", conflict
+
+    crawl = _wait(crawl_id)
+    assert crawl["status"] == "completed", crawl
+    assert crawl["pdfs_new"] == 50
+    rows = _sql(
+        "SELECT count(*) FROM inventory_items WHERE site_id = :s"
+        " AND NOT ('external' = ANY(source_flags))",
+        s=site_id,
+    )
+    assert rows[0][0] == 50
+
+    status, listed = _json("GET", f"{API}/v1/sites/{site_id}/crawls")
+    assert status == 200 and listed["crawls"][0]["id"] == crawl_id
+
+
+def test_a_crawl_can_be_cancelled() -> None:
+    with serve(build_site()) as other:
+        site_id = _new_site(other.base)
+        status, body = _json("POST", f"{API}/v1/sites/{site_id}/crawls")
+        assert status == 202, body
+        crawl_id = body["crawl"]["id"]
+        time.sleep(3)
+        status, body = _json("POST", f"{API}/v1/crawls/{crawl_id}/cancel")
+        assert status == 200 and body["crawl"]["status"] == "cancelled", body
+        crawl = _wait(crawl_id)
+        assert crawl["status"] == "cancelled"
+        assert crawl["pdfs_found"] < 50
+
+
+def test_unknown_and_malformed_ids_are_not_found() -> None:
+    status, body = _json(
+        "POST", f"{API}/v1/sites/00000000-0000-4000-8000-0000000000ff/crawls"
+    )
+    assert status == 404, body
+    status, body = _json("GET", f"{API}/v1/crawls/not-a-uuid")
+    assert status == 404, body

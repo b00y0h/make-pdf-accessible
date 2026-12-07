@@ -64,6 +64,11 @@ FakeEngine, Tesseract
 | Evidence store        | moto in Docker                                             | S3 with Object Lock and KMS in the AWS account           |
 | Database              | Postgres 17 in Docker, migrated by `services/db`           | Neon through Hyperdrive                                  |
 | Files                 | local R2 under `workers/pipeline/.wrangler/state`          | R2 buckets `incoming`, `originals`, `artifacts`, `pages` |
+| Crawler               | `services/crawler`, `python -m mpa_crawler.server` (:8081) | the `crawler` Container (`services/crawler/Dockerfile`)  |
+
+### Crawls
+
+`POST /v1/sites/<site id>/crawls` starts the `crawl` Workflow, which calls the crawler service in batches of 500 fetches until the site is done; `GET /v1/crawls/<id>` shows progress and `POST /v1/crawls/<id>/cancel` stops it. Sites are created through the API service (`/v1/sites`) or straight in Postgres. Locally the crawler may fetch sites on `localhost` (`MPA_CRAWLER_ALLOW_PRIVATE=1`); deployed it refuses private addresses. Crawls are capped per plan: free 1,000 fetches, Team 20,000, Campus 250,000.
 
 ### Tagging engines
 
@@ -122,7 +127,7 @@ With `make local` running, in a second terminal:
 make local-e2e
 ```
 
-It checks Pipeline Spec 5's acceptance criteria against the running stack: a 40-page PDF completes with 40 succeeded pages, page concurrency stays within the tier's limit, a page that fails every attempt makes the job `partial`, a second upload of the same bytes is a cache hit with no Workflow, encrypted and non-PDF uploads are refused, the job carries the veraPDF report and a signed evidence pack, and a scanned document gets OCR on its text page and review-flagged alt text on its picture page.
+It checks Pipeline Spec 5's acceptance criteria against the running stack: a 40-page PDF completes with 40 succeeded pages, page concurrency stays within the tier's limit, a page that fails every attempt makes the job `partial`, a second upload of the same bytes is a cache hit with no Workflow, encrypted and non-PDF uploads are refused, the job carries the veraPDF report and a signed evidence pack, and a scanned document gets OCR on its text page and review-flagged alt text on its picture page. It also crawls the crawler's fixture site through the `crawl` Workflow (50 documents), cancels a second crawl, and checks that a site runs one crawl at a time.
 
 ## OCR and alt text
 

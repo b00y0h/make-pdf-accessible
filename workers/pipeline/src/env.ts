@@ -1,4 +1,5 @@
 // Bindings and settings of the pipeline Worker (wrangler.jsonc; Alchemy in deployed stages).
+import type { CrawlParams } from './crawl.ts';
 import type { RemediateParams } from './remediate.ts';
 
 export type Tier = 'free' | 'team' | 'campus' | 'system';
@@ -12,6 +13,8 @@ export interface Env {
   PAGES: R2Bucket;
 
   REMEDIATE: Workflow<RemediateParams>;
+  /** The `crawl` Workflow (Inventory Spec 2). */
+  CRAWL: Workflow<CrawlParams>;
   JOB_EVENTS: Queue<JobEvent>;
   HYPERDRIVE: Hyperdrive;
   /** The `pipeline` Container (Durable Object namespace). Unused when PIPELINE_URL is set. */
@@ -21,6 +24,15 @@ export interface Env {
   ENVIRONMENT: string;
   /** Call the Python steps at this URL instead of a Container (local runs without Docker). */
   PIPELINE_URL?: string;
+  /** The `crawler` Container (Durable Object namespace). Unused when CRAWLER_URL is set. */
+  CRAWLER?: DurableObjectNamespace;
+  /** Call the crawler service at this URL instead of a Container (local runs). */
+  CRAWLER_URL?: string;
+  /**
+   * Postgres URL for the crawler Container, as the app role (secret). The Container connects
+   * itself because it cannot use HYPERDRIVE.
+   */
+  CRAWLER_DATABASE_URL?: string;
   /** veraPDF validator (Pipeline Spec 4). Unset: validation is recorded as not_run. */
   VALIDATOR_URL?: string;
   /** "1" to run the evidence step (Pipeline Spec 4) in the pipeline service. */

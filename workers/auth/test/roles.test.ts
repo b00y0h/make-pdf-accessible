@@ -38,7 +38,23 @@ describe('roles', () => {
       'jobs:read',
       'documents:read',
       'evidence:read',
+      'inventory:read',
     ]);
+  });
+
+  it('grants inventory scopes as the API service does', () => {
+    expect(ROLES.filter((r) => can(r, 'inventory:write'))).toEqual([
+      'owner',
+      'admin',
+      'editor',
+    ]);
+    expect(ROLES.filter((r) => can(r, 'triage:write'))).toEqual([
+      'owner',
+      'admin',
+      'editor',
+      'reviewer',
+    ]);
+    expect(can('billing', 'inventory:read')).toBe(false);
   });
 
   it('recognises only known roles', () => {

@@ -18,25 +18,36 @@ export const PERMISSIONS = [
   'documents:read',
   'evidence:read',
   'review:write',
+  'inventory:read',
+  'inventory:write',
+  'triage:write',
   'members:manage',
   'sso:manage',
   'billing:manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
-const READ: Permission[] = ['jobs:read', 'documents:read', 'evidence:read'];
+const READ: Permission[] = [
+  'jobs:read',
+  'documents:read',
+  'evidence:read',
+  'inventory:read',
+];
+// The same grants as services/api/app/permissions.py ROLE_SCOPES.
+const INVENTORY_EDIT: Permission[] = ['inventory:write', 'triage:write'];
 
 const GRANTS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
   admin: [
     ...READ,
+    ...INVENTORY_EDIT,
     'jobs:write',
     'review:write',
     'members:manage',
     'sso:manage',
   ],
-  editor: [...READ, 'jobs:write', 'review:write'],
-  reviewer: [...READ, 'review:write'],
+  editor: [...READ, ...INVENTORY_EDIT, 'jobs:write', 'review:write'],
+  reviewer: [...READ, 'triage:write', 'review:write'],
   viewer: READ,
   billing: ['billing:manage'],
 };

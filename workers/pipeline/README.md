@@ -1,6 +1,6 @@
 # Pipeline Worker
 
-The `remediate` Workflow, the `/v1/jobs` API and the `job-events` consumer (ADR-0013, Pipeline Spec 5), in TypeScript on Cloudflare Workers.
+The `remediate` Workflow, the `/v1/jobs` API and the `job-events` consumer (ADR-0013, Pipeline Spec 5), and the `crawl` Workflow with its routes (Inventory Spec 2), in TypeScript on Cloudflare Workers.
 
 | File                | What it holds                                                                                             |
 | ------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -15,6 +15,8 @@ The `remediate` Workflow, the `/v1/jobs` API and the `job-events` consumer (ADR-
 | `src/inspection.ts` | `JobInspection`, the job view's data shape, and its pure builder (no Worker imports, for the dashboard)   |
 | `src/inspect.ts`    | Gathers a `JobInspection` for `GET /v1/jobs/:id/inspect` (Postgres, R2, the evidence pack check)          |
 | `src/console.ts`    | The local test console served at `/`: job list and job inspection                                         |
+| `src/crawl.ts`      | The `crawl` Workflow (batches through the crawler service), the `crawler` Container and the plan caps     |
+| `src/crawls.ts`     | The crawl routes: start, list, progress and cancel (Inventory Spec 2)                                     |
 
 Run the whole pipeline with `make local` from the repository root; see `docs/LOCAL-PIPELINE.md`.
 

@@ -177,6 +177,33 @@ def test_cancel_stops_the_next_batch(
     )
 
 
+def test_plan_cap_stops_the_crawl_without_removing_items(
+    app: Engine, tenant: Any, site_server: Any
+) -> None:
+    from mpa_db import tenant_transaction
+
+    from mpa_crawler.pgsink import run_batch
+
+    site, first = _new_crawl(app, tenant.tenant_id, site_server.base)
+    assert _run(app, tenant.tenant_id, first).status == "completed"
+    _, second = _new_crawl(app, tenant.tenant_id, site_server.base)
+    result = run_batch(
+        app, tenant.tenant_id, second, budget=50, max_pages=5, clock=_fast_clock()
+    )
+    assert result.status == "completed"
+    assert result.stats["capped"] is True
+    assert result.stats["pages_fetched"] == 5
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        removed = conn.execute(
+            text(
+                "SELECT count(*) FROM inventory_items"
+                " WHERE site_id = :s AND removed_at IS NOT NULL"
+            ),
+            {"s": site},
+        ).scalar_one()
+    assert removed == 0
+
+
 def test_another_tenant_cannot_run_it(
     app: Engine, tenant: Any, site_server: Any
 ) -> None:

@@ -3,6 +3,7 @@
 #
 #   Postgres 17 (Docker Compose, migrated and seeded by services/db)
 #   the Python pipeline service (split, OCR, tag-page, describe, merge, evidence) on :8080
+#   the crawler service (services/crawler) on :8081, which the crawl Workflow calls in batches
 #   the validator and evidence store (Docker Compose "pipeline" profile), when present
 #   the pipeline Worker under `wrangler dev` on :8787: jobs API, remediate Workflow,
 #   R2 buckets and the job-events Queue on the real Workers runtime, state in .wrangler/
@@ -42,6 +43,7 @@ PIPELINE="$ROOT/services/pipeline"
 VENV="$PIPELINE/.venv"
 API_PORT="${API_PORT:-8787}"
 PIPELINE_PORT="${PIPELINE_PORT:-8080}"
+CRAWLER_PORT="${CRAWLER_PORT:-8081}"
 VALIDATOR_PORT="${VALIDATOR_PORT:-8090}"
 
 use_containers=0
@@ -55,7 +57,7 @@ for arg in "$@"; do
     --reset) reset=1 ;;
     --sso) sso=1 ;;
     -h | --help)
-      sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,34p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -152,6 +154,18 @@ if [ ! -f "$stamp" ] || [ "$PIPELINE/pyproject.toml" -nt "$stamp" ]; then
     "$VENV/bin/python" -m pip install --quiet -e "$PIPELINE[$extras]"
   fi
   touch "$stamp"
+fi
+# The crawler and mpa_db share the venv (they need httpx, pikepdf, SQLAlchemy and psycopg).
+crawler_stamp="$VENV/.installed-crawler"
+if [ ! -f "$crawler_stamp" ] || [ "$ROOT/services/crawler/pyproject.toml" -nt "$crawler_stamp" ] ||
+  [ "$ROOT/services/db/pyproject.toml" -nt "$crawler_stamp" ]; then
+  say "Installing services/db and services/crawler into the venv"
+  if [ -n "$UV" ]; then
+    "$UV" pip install --quiet --python "$VENV/bin/python" -e "$ROOT/services/db" -e "$ROOT/services/crawler"
+  else
+    "$VENV/bin/python" -m pip install --quiet -e "$ROOT/services/db" -e "$ROOT/services/crawler"
+  fi
+  touch "$crawler_stamp"
 fi
 
 # --- Worker dependencies --------------------------------------------------------------------
@@ -268,6 +282,16 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
+# The crawler runs as a local process in both modes: as a Container it would need a database
+# URL that reaches this machine's Postgres. MPA_CRAWLER_ALLOW_PRIVATE lets it crawl sites on
+# localhost; deployed, it refuses private addresses.
+say "Starting the crawler service on :$CRAWLER_PORT"
+env DATABASE_URL="${MPA_LOCAL_APP_DATABASE_URL:-postgresql://app_rw:app_rw_dev@localhost:5432/mpa}" \
+  MPA_CRAWLER_ALLOW_PRIVATE="${MPA_CRAWLER_ALLOW_PRIVATE:-1}" \
+  "$VENV/bin/python" -m mpa_crawler.server --host 127.0.0.1 --port "$CRAWLER_PORT" &
+pids+=($!)
+vars+=(--var "CRAWLER_URL:http://127.0.0.1:$CRAWLER_PORT")
+
 if [ "$use_containers" = 1 ]; then
   say "Python steps will run in the pipeline Container (first start builds the image)"
   vars+=(--var "PIPELINE_URL:")
@@ -321,6 +345,7 @@ cat <<EOF
     Test console   http://localhost:$API_PORT/   (sign in: demo@example.com / demo-password-1)
     Sign-in        http://localhost:$AUTH_PORT/
     Jobs API       http://localhost:$API_PORT/v1/jobs   (API key mpa_dev_demo_0000000000000000000000000000)
+    Crawls         POST http://localhost:$API_PORT/v1/sites/<site id>/crawls  (crawler on :$CRAWLER_PORT)
     Upload a PDF   curl -H 'Authorization: Bearer mpa_dev_demo_0000000000000000000000000000' \\
                      -F file=@services/pipeline/tests/fixtures/born-digital-40p.pdf http://localhost:$API_PORT/v1/jobs
     End-to-end     make local-e2e   (in another terminal)$sso_lines
