@@ -1,8 +1,8 @@
 # Legal review register
 
-Last updated 2026-12-06. Live, editable copy (with a Status dropdown per item): [Legal review register](https://claude.ai/artifact/V7XXnMCnwV4BFwnTj4CDf8).
+Last updated 2026-12-07. Live, editable copy (with a Status dropdown per item): [Legal review register](https://claude.ai/artifact/V7XXnMCnwV4BFwnTj4CDf8).
 
-Twenty items need a lawyer before launch, and seven of them gate the first paid pilots and the first production evidence pack in December 2026. Each item says what to ask counsel, why it matters (with the document it comes from), the milestone it must clear before, and its status.
+Twenty-one items need a lawyer before launch, and seven of them gate the first paid pilots and the first production evidence pack in December 2026. Each item says what to ask counsel, why it matters (with the document it comes from), the milestone it must clear before, and its status.
 
 These are questions for counsel, not legal answers. Where an item names a law or a reading of one, that is what the docs assume and what counsel should confirm. When counsel answers, record it in the item's Status line and tick the item in the tracker.
 
@@ -24,6 +24,7 @@ Sorted by the milestone each item must clear first.
 - [ ] **L12** Privacy policy, email consent, cookies — before the free tools go public
 - [ ] **L14** Crawler and free website report — before the free website report goes public
 - [ ] **L8** Triage exception recommendations and guides — before triage plans go to pilots (S1) and guides publish
+- [ ] **L21** Which linked PDFs are in scope: other organisations' sites and the school's hosted services — before triage plans go to pilots (S1)
 - [ ] **L17** Adobe PDF Services terms — before the Adobe adapter touches customer documents
 - [ ] **L20** Verified-tier reviewer contracts — before the verified tier (S4, Feb 2027)
 - [ ] **L19** SOC 2 auditor and automation platform — before evidence collection starts (E3)
@@ -115,6 +116,13 @@ Sorted by the milestone each item must clear first.
 - **Why it matters:** [`PLATFORM-PRD.md`](PLATFORM-PRD.md) acceptance 11 and [`ENTERPRISE-READINESS-PRD.md`](ENTERPRISE-READINESS-PRD.md) Feature 6 require VPAT 2.5 ACRs for the dashboard, marketing site and evidence PDFs; [ADR-0005](adr/0005-html-first-output.md) adds one for the HTML template. A product that sells accessibility is judged harder on its own.
 - **Needed before:** the accessibility statement at site launch; the ACRs before the procurement package, S5 (Mar 2027).
 - **Status:** ACR for the dashboard shown as "In progress" on the site. No counsel review.
+
+### L21. Which linked documents are in scope: other organisations' sites and the school's hosted services
+
+- **Ask counsel:** Under the DOJ Title II web rule (28 CFR part 35, subpart H), is a public institution responsible for PDFs that its site links to but that live on another organisation's site (for example a partner college's or a state agency's page)? Our working reading is that those are third-party content: we list them as `external`, leave them out of cost and priority, and the R-3P-01 rule says "verify who publishes it" (28 CFR 35.201(c) and the "content posted by third parties" discussion). Is that right, and does linking to the file, or embedding it, change anything? Separately, we treat PDFs on services the institution itself runs as its own and in scope: its SharePoint or OneDrive tenant (for example `wcquakers-my.sharepoint.com` for Wilmington College), Box, Google Drive, and CDN or site-builder file hosts the site uses (for example `static1.squarespace.com`). Is that right, including files a staff member shares from a personal OneDrive?
+- **Why it matters:** The crawler decides from this what to fetch and price (Inventory Spec 2; `mpa_crawler.crawler.HOSTING_SERVICES`, the per-site `owned_hosts` and `excluded_hosts`), and the plan PDF and dashboard tell customers what they must fix. Raised by Bob on 2026-12-07 after a dev crawl of wilmington.edu listed PDFs on walsh.edu, ohio.gov and the college's own SharePoint. Bob agreed with the working reading above, pending counsel.
+- **Needed before:** triage plans go to pilot customers (S1), with L8.
+- **Status:** Not started.
 
 ## AI-generated content
 

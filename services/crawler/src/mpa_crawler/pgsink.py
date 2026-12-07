@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -75,6 +76,50 @@ class PgFrontier:
         if row.created:
             return "new"
         return "pending" if row.state == "pending" else "done"
+
+    def add_many(
+        self, items: Sequence[tuple[str, int, Referrer | None]]
+    ) -> list[Added]:
+        """:meth:`add` for a page's links in one statement (one round trip)."""
+        if not items:
+            return []
+        first: dict[str, int] = {}  # url -> index of its first occurrence
+        for i, (url, _, _) in enumerate(items):
+            first.setdefault(url, i)
+        unique = [items[i] for i in sorted(first.values())]
+        with self._s.tx() as conn:
+            rows = conn.execute(
+                text(
+                    "INSERT INTO crawl_frontier (tenant_id, crawl_id, url_hash, url,"
+                    " depth, referrers)"
+                    " SELECT app_current_tenant_id(), :c, h, u, d, CAST(r AS jsonb)"
+                    " FROM unnest(CAST(:hs AS bytea[]), CAST(:us AS text[]),"
+                    "  CAST(:ds AS int[]), CAST(:rs AS text[])) AS t(h, u, d, r)"
+                    " ON CONFLICT (crawl_id, url_hash) DO UPDATE SET referrers ="
+                    " CASE WHEN crawl_frontier.state = 'pending'"
+                    "  AND jsonb_array_length(crawl_frontier.referrers) < :max"
+                    " THEN crawl_frontier.referrers || EXCLUDED.referrers"
+                    " ELSE crawl_frontier.referrers END"
+                    " RETURNING url, (xmax = 0) AS created, state"
+                ),
+                {
+                    "c": self._s.crawl_id,
+                    "hs": [_hash(u) for u, _, _ in unique],
+                    "us": [u for u, _, _ in unique],
+                    "ds": [d for _, d, _ in unique],
+                    "rs": [json.dumps([list(r)] if r else []) for _, _, r in unique],
+                    "max": MAX_REFERRERS,
+                },
+            ).all()
+        result: dict[str, Added] = {
+            r.url: "new" if r.created else "pending" if r.state == "pending" else "done"
+            for r in rows
+        }
+        out: list[Added] = []
+        for i, (url, _, _) in enumerate(items):
+            # a repeat within the batch saw the first one queued
+            out.append(result[url] if first[url] == i else "pending")
+        return out
 
     def take(self, limit: int) -> list[tuple[str, int]]:
         with self._s.tx() as conn:

@@ -60,7 +60,9 @@ def tenant_context(
         host = urlsplit(site.base_url).hostname
         if host:
             domains.append(host)
-        cms_hosts.extend(str(h) for h in (site.crawl_config or {}).get("cms_hosts", []))
+        config = site.crawl_config or {}
+        for key in ("cms_hosts", "owned_hosts"):
+            cms_hosts.extend(str(h) for h in config.get(key, []))
     return (
         str(tenant["plan"]),
         TenantContext.build(

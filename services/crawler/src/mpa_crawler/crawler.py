@@ -3,8 +3,11 @@
 Politeness (Inventory & Triage PRD, Feature 1): robots.txt is honoured for our
 user agent, requests to a host are spaced to ``rps`` (or the site's
 ``Crawl-delay`` if slower), 429 and 503 back off (``Retry-After`` respected),
-and the user agent is documented. PDFs on other hosts are listed but never
-fetched. A crawl stops when the frontier is empty, a cap is reached, or
+and the user agent is documented. PDFs on other organisations' hosts are listed
+(flag ``external``) but never fetched. PDFs on hosts the institution uses for its
+own files (its SharePoint or OneDrive, Box, a CDN or the site builder's file host;
+:func:`owned_host`) are fetched and probed like the site's own (flag
+``owned_host``), but pages there are not crawled. A crawl stops when the frontier is empty, a cap is reached, or
 ``should_stop`` returns True (checked between batches; this is how a crawl is
 cancelled).
 """
@@ -23,7 +26,7 @@ import httpx
 
 from .canonical import canonicalize, host_of, looks_like_pdf, same_site
 from .extract import extract_links, parse_sitemap
-from .frontier import Frontier, MemoryFrontier
+from .frontier import Frontier, MemoryFrontier, add_all
 from .netguard import BlockedAddressError, GuardedTransport, allow_private_from_env
 from .probe import probe_bytes
 from .robots import Robots
@@ -35,6 +38,48 @@ USER_AGENT = "MakePDFAccessibleBot/1.0 (+https://makepdfaccessible.com/bot)"
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 MAX_HTML_BYTES = 5 * 1024 * 1024
 MAX_ROBOTS_BYTES = 512 * 1024  # RFC 9309 asks crawlers to read at least 500 KiB
+
+#: File and storage services an institution uses for its own documents. A PDF a
+#: site links to on one of these is the institution's own unless the site lists
+#: the host in ``excluded_hosts``; ``owned_hosts`` adds hosts not listed here.
+HOSTING_SERVICES = (
+    r"(^|\.)sharepoint\.com$",  # SharePoint and OneDrive for Business tenants
+    r"^1drv\.ms$",
+    r"^onedrive\.live\.com$",
+    r"(^|\.)box\.com$",
+    r"^(drive|docs)\.google\.com$",
+    r"^storage\.googleapis\.com$",
+    r"(^|\.)squarespace(-cdn)?\.com$",
+    r"(^|\.)wixstatic\.com$",
+    r"(^|\.)cloudfront\.net$",
+    r"(^|\.)s3([.-][a-z0-9-]+)*\.amazonaws\.com$",
+    r"(^|\.)blob\.core\.windows\.net$",
+    r"(^|\.)hubspotusercontent[a-z0-9-]*\.net$",
+    r"(^|\.)files\.wordpress\.com$",
+    r"(^|\.)dropbox(usercontent)?\.com$",
+)
+_HOSTING = [re.compile(p) for p in HOSTING_SERVICES]
+
+
+def _under(host: str, domains: list[str]) -> bool:
+    host = host.lower().removeprefix("www.")
+    return any(
+        host == d or host.endswith("." + d)
+        for d in (x.lower().removeprefix("www.").strip(".") for x in domains)
+        if d
+    )
+
+
+def owned_host(host: str, owned: list[str], excluded: list[str]) -> bool:
+    """Whether files on ``host`` are the institution's own (see HOSTING_SERVICES)."""
+    if not host or _under(host, excluded):
+        return False
+    return _under(host, owned) or any(p.search(host.lower()) for p in _HOSTING)
+
+
+def _clean(text: str) -> str:
+    """Postgres text and jsonb refuse NUL characters; pages sometimes carry them."""
+    return text.replace("\x00", "")
 
 
 @dataclass
@@ -67,12 +112,22 @@ class CrawlConfig:
     user_agent: str = USER_AGENT
     retries: int = 3
     max_backoff: float = 60.0
+    #: hosts whose PDFs are the institution's own (beyond HOSTING_SERVICES)
+    owned_hosts: list[str] = field(default_factory=list)
+    #: hosts never treated as the institution's own, even if HOSTING_SERVICES matches
+    excluded_hosts: list[str] = field(default_factory=list)
 
     @classmethod
     def from_site(cls, base_url: str, config: dict[str, object]) -> CrawlConfig:
         """From ``sites.crawl_config`` (unknown keys are ignored)."""
         out = cls(base_url=base_url)
-        for name in ("sitemap_urls", "include", "exclude"):
+        for name in (
+            "sitemap_urls",
+            "include",
+            "exclude",
+            "owned_hosts",
+            "excluded_hosts",
+        ):
             value = config.get(name)
             if isinstance(value, list):
                 setattr(out, name, [str(v) for v in value])
@@ -258,8 +313,23 @@ class Crawler:
                 if deadline is not None and time.monotonic() >= deadline:
                     self.frontier.release(work[i:])  # the next run starts with these
                     return self.stats
-                self._visit(url, depth)
+                try:
+                    self._visit(url, depth)
+                except Exception:  # noqa: BLE001 - one bad URL must not stop the crawl
+                    # A URL that fails the same way every time would otherwise fail
+                    # every retry of the batch, and with it the whole crawl.
+                    logger.exception("visiting %s failed", url)
+                    self.stats.errors += 1
+                    try:
+                        self.frontier.done(url, "failed")
+                    except Exception:  # noqa: BLE001
+                        logger.exception("could not mark %s failed", url)
                 fetched_here += 1
+
+    def _owned(self, url: str) -> bool:
+        return owned_host(
+            host_of(url), self.config.owned_hosts, self.config.excluded_hosts
+        )
 
     def _wanted(self, url: str) -> bool:
         if self._include and not any(p.search(url) for p in self._include):
@@ -323,8 +393,9 @@ class Crawler:
             self.frontier.done(url, "failed")
             return
         final = canonicalize(str(response.url)) or url
+        on_site = same_site(final, self.base_host)
         if final != url and not (
-            same_site(final, self.base_host) and self.robots_for(final).allowed(final)
+            (on_site or self._owned(final)) and self.robots_for(final).allowed(final)
         ):
             self.frontier.done(url, "skipped")
             return
@@ -336,6 +407,11 @@ class Crawler:
         body = response.content
         if content_type == "application/pdf" or body[:5] == b"%PDF-":
             self._found_pdf(url, final, body)
+        elif not on_site:
+            # an owned host's page (a sign-in screen, a viewer): not ours to crawl
+            self.stats.errors += 1
+            self.frontier.done(url, "failed")
+            return
         elif content_type in HTML_TYPES and len(body) <= MAX_HTML_BYTES:
             # resolve links against the URL as served: canonical form drops a
             # directory's trailing slash, which relative links depend on
@@ -347,29 +423,39 @@ class Crawler:
             self.stats.errors += 1
             return
         probe = probe_bytes(body)
-        flags = ("sitemap",) if url in self._sitemap_pdfs else ()
+        flags: tuple[str, ...] = ("sitemap",) if url in self._sitemap_pdfs else ()
+        if not same_site(final, self.base_host):
+            flags += ("owned_host",)
         item = self.sink.record_pdf(final, probe, flags=flags)
         if url != final:
             self.sink.record_pdf(url, probe, flags=flags)  # alias the linked URL
         for page, text in self.frontier.referrers(url):
-            self.sink.record_link(url, page, text)
+            self.sink.record_link(url, page, _clean(text))
         self.stats.pdfs_found += 1
         logger.debug("pdf %s -> %s", url, item)
 
     def _found_page(self, page: str, depth: int, html: str, served: str) -> None:
-        links, nofollow = extract_links(html, served)
+        links, nofollow = extract_links(_clean(html), served)
+        queue: list[tuple[str, int, tuple[str, str]]] = []
         for link in links:
+            pdf_like = looks_like_pdf(link.url)
             if not same_site(link.url, self.base_host):
-                if looks_like_pdf(link.url):
+                # PDFs only: an owned host's files are fetched, anyone else's listed
+                if pdf_like and self._owned(link.url):
+                    queue.append((link.url, depth + 1, (page, _clean(link.text))))
+                elif pdf_like:
                     self.sink.record_external(link.url, page)
                 continue
             if not self._wanted(link.url):
                 continue
-            pdf_like = looks_like_pdf(link.url)
             if nofollow and not pdf_like:
                 continue
             if not pdf_like and depth >= self.config.max_depth:
                 continue
-            added = self.frontier.add(link.url, depth + 1, (page, link.text))
-            if added == "done" and self.sink.canonical_for(link.url):
-                self.sink.record_link(link.url, page, link.text)
+            queue.append((link.url, depth + 1, (page, _clean(link.text))))
+        # one round trip for the page's links, not one per link
+        for (url, _, (_, text)), added in zip(
+            queue, add_all(self.frontier, queue), strict=True
+        ):
+            if added == "done" and self.sink.canonical_for(url):
+                self.sink.record_link(url, page, text)
