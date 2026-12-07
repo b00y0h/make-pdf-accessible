@@ -8,6 +8,8 @@ import {
   originalKey,
   pageKey,
   taggedPageKey,
+  ocrPageKey,
+  describedPageKey,
 } from '../src/keys.ts';
 
 const vectors = JSON.parse(
@@ -44,6 +46,8 @@ describe('key-builder', () => {
       evidence_prefix: evidencePrefix(t, s, r, j),
       page_key: pageKey(t, j, n),
       tagged_page_key: taggedPageKey(t, j, n),
+      ocr_page_key: ocrPageKey(t, j, n),
+      described_page_key: describedPageKey(t, j, n),
     }).toEqual(vectors.expected);
   });
 

@@ -188,3 +188,76 @@ def test_validation_and_evidence_are_recorded() -> None:
         pytest.skip("evidence store not configured")
     assert len(evidence["manifest_sha256"]) == 64
     assert evidence["evidence_prefix"].endswith(f"/{job['id']}/")
+
+
+def scanned_document() -> bytes:
+    """Two image-only pages: a scan of real text, and a picture with no words."""
+    pikepdf = pytest.importorskip("pikepdf")
+    pdfium = pytest.importorskip("pypdfium2")
+    source = pdfium.PdfDocument((FIXTURES / "born-digital-40p.pdf").read_bytes())
+    try:
+        image = source[0].render(scale=200 / 72, grayscale=True).to_pil()
+    finally:
+        source.close()
+    buffer = io.BytesIO()
+    image.save(buffer, format="PDF", resolution=200.0)
+    with (
+        pikepdf.open(io.BytesIO(buffer.getvalue())) as out,
+        pikepdf.open(FIXTURES / "scanned-3p.pdf") as picture,
+    ):
+        out.pages.append(picture.pages[0])
+        result = io.BytesIO()
+        out.save(result)
+        return result.getvalue()
+
+
+def test_scanned_pages_get_ocr_and_figures_get_alt_text_for_review() -> None:
+    """OCR runs on pages without a text layer; figures get alt text marked for review."""
+    status, job = submit(unique(scanned_document()))
+    assert status == 202, job
+    job = wait_for(job["id"])
+    assert job["status"] == "completed", job
+    # Page events reach the timeline through the job-events Queue, a moment after the job ends.
+    deadline = time.monotonic() + 30
+    while True:
+        _, inspection = _json("GET", f"{API}/v1/jobs/{job['id']}/inspect")
+        text_page, picture_page = inspection["pages"]
+        if (
+            text_page["ocr"] and picture_page["alt_text"]
+        ) or time.monotonic() > deadline:
+            break
+        time.sleep(1)
+
+    ocr = text_page["ocr"]
+    assert ocr is not None
+    if ocr["status"] == "skipped":
+        pytest.skip(f"OCR is not installed where the pipeline runs: {ocr['reason']}")
+    assert ocr["status"] == "done", ocr
+    assert ocr["confidence"] > 0.8
+    assert ocr["words"] > 20
+    assert text_page["links"]["ocr"]
+    # The engine got the OCR text, so the page is paragraphs, not one figure.
+    (run,) = text_page["runs"]
+    assert run["ocr_required"] is False
+
+    alt = picture_page["alt_text"]
+    assert alt is not None and alt["status"] == "done", alt
+    (figure,) = alt["figures"]
+    assert figure["status"] == "described"
+    assert figure["needs_review"] is True
+    assert figure["source"] in {"stub", "bedrock"}
+
+    review = inspection["review"]
+    assert review["by_kind"].get("alt_text") == 1
+    assert review["by_kind"].get("ocr_page") == 1  # the picture page has no words
+    assert review["notice"]
+
+    _, output = _request("GET", job["links"]["output"])
+    pikepdf = pytest.importorskip("pikepdf")
+    with pikepdf.open(io.BytesIO(output)) as merged:
+        alts = [
+            str(el.Alt)
+            for el in merged.Root.StructTreeRoot.K.K
+            if el.get("/S") == pikepdf.Name.Figure
+        ]
+    assert alts == [figure["alt"]]

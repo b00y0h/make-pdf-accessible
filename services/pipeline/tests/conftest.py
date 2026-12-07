@@ -46,3 +46,23 @@ def born_digital_pages() -> list[bytes]:
 @pytest.fixture(scope="session")
 def scanned_pages() -> list[bytes]:
     return split_pages((FIXTURES / "scanned-3p.pdf").read_bytes())
+
+
+def scan_page(data: bytes, page_index: int = 0, dpi: int = 200) -> bytes:
+    """A one-page PDF that is only an image of the given page, like a scan."""
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(data)
+    try:
+        image = document[page_index].render(scale=dpi / 72, grayscale=True).to_pil()
+    finally:
+        document.close()
+    buffer = io.BytesIO()
+    image.save(buffer, format="PDF", resolution=float(dpi))
+    return buffer.getvalue()
+
+
+@pytest.fixture(scope="session")
+def scanned_text_page() -> bytes:
+    """Page 1 of the born-digital fixture as an image with real words on it."""
+    return scan_page((FIXTURES / "born-digital-40p.pdf").read_bytes())

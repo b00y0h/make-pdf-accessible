@@ -1,6 +1,6 @@
 // The local test console, served at / when ENVIRONMENT is local: upload a PDF, list jobs and
-// inspect one (step timings, pages with retries, veraPDF rule failures, the evidence check
-// and downloads). A developer tool, not the product: no sign-in, no styling beyond legible.
+// inspect one (step timings, pages with retries and OCR, machine alt text waiting for review,
+// veraPDF rule failures, the evidence check and downloads). A developer tool, not the product: no sign-in, no styling beyond legible.
 // It reads only the public API: GET /v1/jobs and GET /v1/jobs/:id/inspect, whose shape is
 // JobInspection in inspection.ts, so the dashboard can render the same data.
 //
@@ -168,7 +168,7 @@ function pagesSection(x) {
   const ps = x.page_summary;
   const head = ["Page", "Status", "Attempts"];
   for (const e of engines) head.push(e + ": result", e + ": took", e + ": elements");
-  head.push("Error", "Files");
+  head.push("OCR", "Figures", "Error", "Files");
   const rows = x.pages.map((p) => {
     const row = [p.page, statusTag(p.status), p.retried ? h("span", { class: "warn" }, p.attempts + " (retried)") : p.attempts];
     for (const e of engines) {
@@ -180,14 +180,51 @@ function pagesSection(x) {
         : statusTag(r.status);
       row.push(tries, fmtMs(r.duration_ms), r.struct_elements ?? "");
     }
+    row.push(ocrCell(p.ocr), figuresCell(p.alt_text));
     row.push(p.error_code ? [h("span", { class: "bad" }, p.error_code), " ", p.error_message || ""] : "",
-      [link(p.links.source, "source"), p.links.tagged ? " " : "", link(p.links.tagged, "tagged")]);
+      [link(p.links.source, "source"), p.links.ocr ? " " : "", link(p.links.ocr, "ocr"), p.links.tagged ? " " : "", link(p.links.tagged, "tagged"), p.links.described ? " " : "", link(p.links.described, "described")]);
     return row;
   });
   return h("section", { "aria-labelledby": "h-pages" }, h("h3", { id: "h-pages" }, "Pages"),
     h("p", {}, ps.total + " pages: " + ps.succeeded + " tagged, ", ps.failed ? h("span", { class: "bad" }, ps.failed + " failed") : "0 failed",
       ", " + ps.retried + " retried. At most " + ps.max_in_flight + " in flight at once."),
     x.pages.length ? table("One column group per engine, so engines can be compared page by page.", head, rows) : h("p", { class: "hint" }, "No pages yet."));
+}
+
+const pct = (v) => v === null || v === undefined ? "?" : Math.round(v * 100) + "%";
+function ocrCell(o) {
+  if (!o) return "";
+  if (o.status === "done") return [o.needs_review ? h("span", { class: "warn" }, pct(o.confidence) + " (review)") : h("span", { class: "good" }, pct(o.confidence)), " " + (o.words ?? 0) + " words"];
+  return [statusTag(o.status === "skipped" ? "not_run" : "failed"), o.reason ? " " + o.reason : ""];
+}
+function figuresCell(a) {
+  if (!a) return "";
+  if (a.status === "failed") return [h("span", { class: "bad" }, a.error_code || "failed"), a.error_message ? " " + a.error_message : ""];
+  const review = a.figures.filter((f) => f.needs_review).length;
+  if (!a.figures.length) return "none";
+  return [a.figures.length + " (" + a.mode + ")", review ? h("span", { class: "warn" }, ", " + review + " to review") : ""];
+}
+
+function altTextSection(x) {
+  const figures = x.pages.flatMap((p) => (p.alt_text ? p.alt_text.figures : []));
+  const r = x.review;
+  const body = [];
+  if (r.notice) body.push(h("p", { class: "warn", role: "note" }, r.notice));
+  body.push(h("p", {}, r.open ? r.open + " items waiting for review: " + Object.entries(r.by_kind).map(([k, n]) => n + " " + k.replace("_", " ")).join(", ") + "." : "Nothing waiting for review."));
+  if (figures.length) {
+    body.push(table("Alt text per figure. Confidence is the describer's own estimate; the stub always reports 0%.",
+      ["Figure", "Status", "Alt text", "Long description", "Confidence", "Written by", "Crop", "Review"],
+      figures.map((f) => [f.element_ref, statusTag(f.status === "described" ? "done" : f.status === "kept" ? "succeeded" : f.status === "refused" ? "failed" : f.status),
+        f.decorative ? h("em", {}, "decorative") : (f.alt || ""), f.long_description || "", pct(f.confidence),
+        f.source + (f.model && f.model !== f.source ? " " + f.model : ""), f.crop || "",
+        f.needs_review ? h("span", { class: "warn" }, "needs review") : "no"])));
+  }
+  const ocr = r.items.filter((i) => i.kind === "ocr_page");
+  if (ocr.length) {
+    body.push(table("Scanned pages whose OCR needs a check.", ["Page", "Confidence", "Words", "Reason", "Status"],
+      ocr.map((i) => [i.element_ref, pct(i.confidence), i.proposed.words ?? "", i.proposed.reason || "", i.status])));
+  }
+  return h("section", { "aria-labelledby": "h-alt" }, h("h3", { id: "h-alt" }, "Alt text and review"), body);
 }
 
 function validationSection(x) {
@@ -252,7 +289,7 @@ async function showJob(id) {
       h("dt", {}, "SHA-256"), h("dd", { class: "mono" }, j.source_sha256),
       h("dt", {}, "Recipe"), h("dd", { class: "mono" }, j.recipe),
       h("dt", {}, "Downloads"), h("dd", {}, [link(x.links.original, "Original PDF"), " ", link(x.links.output, "Output PDF"), " ", link(x.links.validation, "veraPDF report"), " ", link(x.links.self, "This view as JSON")])),
-    stepsSection(x), pagesSection(x), validationSection(x), evidenceSection(x), eventsSection(x));
+    stepsSection(x), pagesSection(x), altTextSection(x), validationSection(x), evidenceSection(x), eventsSection(x));
   for (const s of main.querySelectorAll("details > summary")) if (open.has(s.textContent)) s.parentElement.open = true;
   schedule(route, !TERMINAL.has(j.status));
 }

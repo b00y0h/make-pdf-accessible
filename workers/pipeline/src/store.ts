@@ -25,7 +25,11 @@ export const TERMINAL: readonly JobStatus[] = [
 ];
 
 export type PageStatus =
-  'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
+  | 'pending'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'skipped';
 
 export interface JobRow extends Record<string, unknown> {
   id: string;
@@ -412,4 +416,85 @@ export async function getDocument(
     [documentId]
   );
   return rows[0];
+}
+
+/** OCR outcome of a page: its mean word confidence, or null when OCR found no words. */
+export async function setPageOcr(
+  tx: Tx,
+  jobId: string,
+  page: number,
+  confidence: number | null
+): Promise<void> {
+  await tx.query(
+    `UPDATE page_tasks SET ocr_confidence = $3, updated_at = now()
+     WHERE job_id = $1 AND page_number = $2`,
+    [jobId, page, confidence]
+  );
+}
+
+export async function setPageAltTextCount(
+  tx: Tx,
+  jobId: string,
+  page: number,
+  count: number
+): Promise<void> {
+  await tx.query(
+    `UPDATE page_tasks SET alt_text_count = $3, updated_at = now()
+     WHERE job_id = $1 AND page_number = $2`,
+    [jobId, page, count]
+  );
+}
+
+export type ReviewKind = 'alt_text' | 'ocr_page';
+
+export interface NewReviewItem {
+  elementRef: string;
+  proposed: Record<string, unknown>;
+  confidence: number | null;
+}
+
+/**
+ * Replace a page's open review items of one kind (a retried step writes them again).
+ * Items a person already resolved are left alone.
+ */
+export async function replaceReviewItems(
+  tx: Tx,
+  ids: { tenantId: string; documentId: string; jobId: string },
+  kind: ReviewKind,
+  page: number,
+  items: readonly NewReviewItem[]
+): Promise<void> {
+  await tx.query(
+    `DELETE FROM review_items
+     WHERE job_id = $1 AND kind = $2 AND status = 'open'
+       AND (element_ref = $3 OR element_ref LIKE $3 || '/%')`,
+    [ids.jobId, kind, `page:${page}`]
+  );
+  for (const item of items) {
+    await tx.query(
+      `INSERT INTO review_items (tenant_id, document_id, job_id, element_ref, kind, proposed, confidence)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        ids.tenantId,
+        ids.documentId,
+        ids.jobId,
+        item.elementRef,
+        kind,
+        JSON.stringify(item.proposed),
+        item.confidence,
+      ]
+    );
+  }
+}
+
+export async function listReviewItems(
+  tx: Tx,
+  jobId: string
+): Promise<Record<string, unknown>[]> {
+  return tx.query(
+    `SELECT id, element_ref, kind, proposed, confidence, status, created_at
+     FROM review_items WHERE job_id = $1
+     ORDER BY kind, confidence NULLS FIRST, element_ref`,
+    [jobId]
+  );
 }

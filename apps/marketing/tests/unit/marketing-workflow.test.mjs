@@ -579,10 +579,32 @@ describe('Lighthouse gate (U11)', () => {
     const lighthouse = job('lighthouse').join('\n');
     assert.match(
       lighthouse,
-      /^ {8}run: npx --yes @lhci\/cli@0\.14\.x autorun --config=lighthouserc\.json$/m
+      /^ {8}run: npx --yes @lhci\/cli@0\.14\.x autorun --config=lighthouserc\.shard\.json$/m
+    );
+    assert.match(
+      lighthouse,
+      /^ {8}run: node scripts\/lighthouse-shard\.mjs "\$SHARD_INDEX" "\$SHARD_TOTAL"$/m
+    );
+    assert.match(
+      lighthouse,
+      /^ {10}SHARD_INDEX: \$\{\{ strategy\.job-index \}\}$/m
+    );
+    assert.match(
+      lighthouse,
+      /^ {10}SHARD_TOTAL: \$\{\{ strategy\.job-total \}\}$/m
+    );
+    assert.match(lighthouse, /^ {6}fail-fast: false$/m);
+    assert.ok(
+      lighthouse.indexOf('- name: Select this shard') <
+        lighthouse.indexOf('- name: Run Lighthouse CI'),
+      'the shard config is written before LHCI runs'
     );
     assert.match(lighthouse, /^ {4}needs: build$/m);
     assert.match(lighthouse, /^ {12}apps\/marketing\/lighthouserc\.json$/m);
+    assert.match(
+      lighthouse,
+      /^ {12}apps\/marketing\/scripts\/lighthouse-shard\.mjs$/m
+    );
     assert.match(lighthouse, /uses: actions\/download-artifact@v8/);
   });
 

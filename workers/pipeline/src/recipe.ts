@@ -1,10 +1,13 @@
 // The recipe fingerprint (ADR-0001), mirroring services/pipeline/src/mpa_pipeline/recipe.py:
 // lowercase hex SHA-256 of the canonical JSON (sorted keys, no whitespace, UTF-8) of every
 // input that changes a job's output. test/recipe.test.ts checks the Python golden values.
-import type { Env } from './env.ts';
+import { type Env, altTextModel } from './env.ts';
 
 export type Profile =
-  'pdf_ua1_standard' | 'pdf_ua2_math' | 'html_first' | 'forms';
+  | 'pdf_ua1_standard'
+  | 'pdf_ua2_math'
+  | 'html_first'
+  | 'forms';
 export const PROFILES: readonly Profile[] = [
   'pdf_ua1_standard',
   'pdf_ua2_math',
@@ -24,6 +27,8 @@ export interface RecipeInputs {
   prompt_versions: Record<string, string>;
   guardrail_version: string | null;
   html_builder_version: string | null;
+  /** Left out of the canonical JSON when null, so recipes from before OCR keep their values. */
+  ocr_engine?: string | null;
 }
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
@@ -76,7 +81,9 @@ export async function sha256Hex(
 
 export async function computeRecipe(inputs: RecipeInputs): Promise<string> {
   validateRecipeInputs(inputs);
-  return sha256Hex(canonicalJson(inputs as unknown as Json));
+  const { ocr_engine, ...rest } = inputs;
+  const fields = ocr_engine ? { ...rest, ocr_engine } : rest;
+  return sha256Hex(canonicalJson(fields as unknown as Json));
 }
 
 /**
@@ -97,11 +104,12 @@ export function recipeInputsFor(env: Env, profile: Profile): RecipeInputs {
     engine_version: env.ENGINE_VERSION,
     validator_name: validated ? env.VALIDATOR_NAME : 'none',
     validator_version: validated ? env.VALIDATOR_VERSION : '0',
-    model_alt_text: env.BEDROCK_MODEL_ALT_TEXT,
+    model_alt_text: altTextModel(env),
     model_semantic_qa: env.BEDROCK_MODEL_SEMANTIC_QA,
     model_classify: env.BEDROCK_MODEL_CLASSIFY,
     prompt_versions: JSON.parse(env.PROMPT_VERSIONS) as Record<string, string>,
     guardrail_version: env.GUARDRAIL_VERSION || null,
     html_builder_version: null,
+    ocr_engine: env.OCR_ENGINE || null,
   };
 }
