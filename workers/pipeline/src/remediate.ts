@@ -513,6 +513,8 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
           });
           await emit(status === 'completed' ? 'job.completed' : 'job.partial', {
             failed_pages: failed,
+            // What the plan's page allowance counts (billing.ts): the pages we delivered.
+            billable_pages: split.pages - failed.length,
             evidence: evidence.status,
           });
         })

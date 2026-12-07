@@ -7,12 +7,7 @@
 // (COMPARE_ENGINES), side by side. `engines` sums each engine up for the whole document.
 
 export type StepName =
-  | 'split'
-  | 'pages'
-  | 'merge'
-  | 'validate'
-  | 'evidence'
-  | 'finish';
+  'split' | 'pages' | 'merge' | 'validate' | 'evidence' | 'finish';
 
 export const STEP_ORDER: readonly StepName[] = [
   'split',
@@ -551,20 +546,18 @@ export function pageAltText(
 export function reviewInspection(
   rows: readonly Record<string, unknown>[]
 ): ReviewInspection {
-  const items = rows.map(
-    (r): ReviewItem => ({
-      id: String(r['id']),
-      kind: String(r['kind']),
-      element_ref: String(r['element_ref']),
-      status: String(r['status']),
-      // numeric columns come back from pg as strings.
-      confidence:
-        r['confidence'] === null || r['confidence'] === undefined
-          ? null
-          : Number(r['confidence']),
-      proposed: (r['proposed'] as Record<string, unknown> | null) ?? {},
-    })
-  );
+  const items = rows.map((r): ReviewItem => ({
+    id: String(r['id']),
+    kind: String(r['kind']),
+    element_ref: String(r['element_ref']),
+    status: String(r['status']),
+    // numeric columns come back from pg as strings.
+    confidence:
+      r['confidence'] === null || r['confidence'] === undefined
+        ? null
+        : Number(r['confidence']),
+    proposed: (r['proposed'] as Record<string, unknown> | null) ?? {},
+  }));
   const open = items.filter((i) => i.status === 'open');
   const byKind: Record<string, number> = {};
   for (const item of open) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
@@ -618,8 +611,7 @@ export function validationInspection(
     ? (report['failures'] as RuleFailure[])
     : [];
   const validator = (report?.['validator'] ?? summary?.['validator']) as
-    | { name: string; version: string }
-    | undefined;
+    { name: string; version: string } | undefined;
   return {
     status: str(summary?.['status']) ?? 'not_run',
     reason: str(summary?.['reason']),

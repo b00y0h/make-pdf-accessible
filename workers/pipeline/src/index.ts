@@ -15,6 +15,7 @@ import { isSmokeSitePath, serveSmokeSite } from './smokesite.ts';
 import { handleJobEvents } from './events.ts';
 import { handleWebhooks, isWebhookPath } from './webhooks.ts';
 import { handleConnectors, isConnectorPath } from './connectors.ts';
+import { handleBilling, isBillingPath } from './billing.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
@@ -51,6 +52,7 @@ export default {
       if (isCrawlPath(pathname)) return await handleCrawls(request, env);
       if (isInventoryPath(pathname)) return await handleInventory(request, env);
       if (isWebhookPath(pathname)) return await handleWebhooks(request, env);
+      if (isBillingPath(pathname)) return await handleBilling(request, env);
       if (isConnectorPath(pathname))
         return await handleConnectors(request, env, ctx);
       if (pathname.startsWith('/v1/')) return await handleApi(request, env);

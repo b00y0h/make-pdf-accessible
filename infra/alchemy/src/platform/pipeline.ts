@@ -219,6 +219,7 @@ export const PipelineWorker = (
         // The crawler Container connects to Postgres itself (pooled endpoint, app_rw).
         CRAWLER_DATABASE_URL: Redacted.make(database.pooled),
         WEBHOOK_KEK: webhookKek.text,
+        ...stripeSecretsFromEnv(),
         ...(auth ? { AUTH: auth.worker, AUTH_URL: auth.url } : {}),
         PUBLIC_URL: pipelinePublicUrl(env),
         ...pipelineAwsBindings(env),
@@ -240,3 +241,19 @@ export const PipelineWorker = (
 
     return { worker, hyperdrive, jobEvents };
   });
+
+/**
+ * Stripe for self-serve checkout (workers/pipeline billing.ts): STRIPE_SECRET_KEY is a GitHub
+ * secret on <env>-infrastructure, STRIPE_WEBHOOK_SECRET comes from scripts/stripe-sync.mjs in
+ * the same deploy. Both are bound as secrets; unset, the billing routes answer 503.
+ */
+export const stripeSecretsFromEnv = (
+  environment: Record<string, string | undefined> = process.env
+): Record<string, Redacted.Redacted<string>> => {
+  const out: Record<string, Redacted.Redacted<string>> = {};
+  const key = environment.STRIPE_SECRET_KEY?.trim();
+  const webhook = environment.STRIPE_WEBHOOK_SECRET?.trim();
+  if (key) out.STRIPE_SECRET_KEY = Redacted.make(key);
+  if (key && webhook) out.STRIPE_WEBHOOK_SECRET = Redacted.make(webhook);
+  return out;
+};
