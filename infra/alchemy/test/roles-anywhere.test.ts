@@ -16,7 +16,10 @@ describe("IAM Roles Anywhere (ADR-0013)", () => {
     const [statement] = policy.Statement;
     expect(statement?.Principal).toEqual({ Service: "rolesanywhere.amazonaws.com" });
     expect(statement?.Condition.StringEquals).toEqual({
-      "aws:PrincipalTag/x509Issuer/CN": "pdf-accessibility-nonprod roles-anywhere-ca",
+      "aws:PrincipalTag/x509Issuer/CN": [
+        "pdf-accessibility-nonprod roles-anywhere-ca",
+        "pdf-accessibility-nonprod roles-anywhere-issuing-ca",
+      ],
       "aws:PrincipalTag/x509Subject/CN": "pdf-accessibility-dev-pipeline",
     });
     expect(statement?.Condition.ArnLike["aws:SourceArn"]).toBe(

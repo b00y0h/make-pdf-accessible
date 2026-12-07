@@ -206,7 +206,8 @@ not do) and `jq`.
    staging share the nonprod store; the names keep them apart. `ISSUE_OUT_DIR=<dir>` writes the
    files to a directory instead, for a dry run.
 
-5. **Reissue every 90 days**: fetch the key back, run step 4 again, and delete it. Secrets
+5. **Reissue every 90 days**, unless automatic renewal (below) is set up: fetch the key back,
+   run step 4 again, and delete it. Secrets
    Store keeps the names, so nothing else changes.
 
    ```bash
@@ -217,6 +218,33 @@ not do) and `jq`.
    # step 4 for dev, staging (nonprod key) and prod (prod key), then:
    rm -rf ~/ra-ca-tmp
    ```
+
+### Automatic renewal
+
+The `roles-anywhere-renew` workflow reissues every workload certificate on the 1st of each month
+(and on demand), so they never come within 60 days of expiring and nobody has to remember. It
+signs them with the account's **issuing CA**, a second CA whose key is a GitHub secret. The
+issuing CA is its own trust anchor (`rolesAnywhereIssuingTrustAnchorArn`, the one workloads
+use), and the workload roles accept certificates from either CA. The offline CA stays the
+break-glass way to issue by hand with step 4. A failed run emails the workflow's owner.
+
+One-time setup, per account (needs `gh auth login` with access to the repository):
+
+```bash
+scripts/roles-anywhere-ca.sh issuing-ca nonprod   # sets the key on dev- and staging-infrastructure
+scripts/roles-anywhere-ca.sh issuing-ca prod      # sets the key on prod-infrastructure
+```
+
+Each run writes `certs/roles-anywhere-issuing-ca-<account>.pem` (P-256, two years) and puts the
+key straight into the GitHub secret `ROLES_ANYWHERE_ISSUING_CA_KEY`; the key is never left on
+disk. Commit both `.pem` files, deploy the `account` stack (dev, then prod) to create the
+issuing trust anchors, then run the workflow once by hand. The workflow uses each
+`<env>-infrastructure` environment's `CLOUDFLARE_API_TOKEN`, which needs Secrets Store Edit.
+
+Every two years (the trust anchor warns 45 days ahead), rotate the issuing CA:
+`ROTATE=1 scripts/roles-anywhere-ca.sh issuing-ca <account>`, commit, deploy the `account`
+stack, and run the workflow straight away. Certificates from the old issuing CA stop working
+when the deploy replaces its certificate, so do the three steps together.
 
 To rotate the CA, add the new certificate next to the old one in the same `.pem` (a bundle),
 deploy the account stack, reissue the workload certificates, then remove the old one.

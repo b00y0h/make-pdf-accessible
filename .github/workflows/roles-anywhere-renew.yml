@@ -1,0 +1,81 @@
+name: Roles Anywhere renewal
+
+# Reissues every workload's IAM Roles Anywhere certificate (90 days) with the account's issuing
+# CA and stores it in that account's Cloudflare Secrets Store (ADR-0013). Running monthly keeps
+# each certificate at least 60 days from expiry. A failed run emails the workflow's owner.
+# Setup and rotation: infra/alchemy/README.md, "Automatic renewal".
+
+on:
+  schedule:
+    - cron: '23 14 1 * *' # 14:23 UTC on the 1st of each month
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment to renew (all renews dev, staging and prod)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - dev
+          - staging
+          - prod
+
+permissions:
+  contents: read
+
+concurrency:
+  group: roles-anywhere-renew
+  cancel-in-progress: false
+
+jobs:
+  renew:
+    name: Renew ${{ matrix.environment }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [dev, staging, prod]
+    environment: ${{ matrix.environment }}-infrastructure
+    steps:
+      - name: Skip environments not selected
+        id: selected
+        env:
+          WANTED: ${{ inputs.environment || 'all' }}
+          ENVIRONMENT: ${{ matrix.environment }}
+        run: |
+          if [ "$WANTED" = all ] || [ "$WANTED" = "$ENVIRONMENT" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v7
+        if: steps.selected.outputs.run == 'true'
+        with:
+          persist-credentials: false
+
+      - name: Issue and store certificates
+        if: steps.selected.outputs.run == 'true'
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+          CA_KIND: issuing
+          ISSUING_KEY: ${{ secrets.ROLES_ANYWHERE_ISSUING_CA_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        working-directory: infra/alchemy
+        run: |
+          account=$([ "$ENVIRONMENT" = prod ] && echo prod || echo nonprod)
+          if [ ! -f "certs/roles-anywhere-issuing-ca-$account.pem" ]; then
+            echo "::error::No issuing CA for $account yet. Run scripts/roles-anywhere-ca.sh issuing-ca $account (README, \"Automatic renewal\")."
+            exit 1
+          fi
+          if [ -z "$ISSUING_KEY" ] || [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::ROLES_ANYWHERE_ISSUING_CA_KEY and CLOUDFLARE_API_TOKEN must be set on $ENVIRONMENT-infrastructure."
+            exit 1
+          fi
+          key=$(umask 077 && mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$ISSUING_KEY" > "$key"
+          scripts/roles-anywhere-ca.sh issue "$ENVIRONMENT" "$key" </dev/null

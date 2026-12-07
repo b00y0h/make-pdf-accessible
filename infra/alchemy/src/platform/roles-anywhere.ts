@@ -17,6 +17,7 @@ import {
   type EnvironmentConfig,
   namePrefix,
   rolesAnywhereCaCommonName,
+  rolesAnywhereIssuingCaCommonName,
 } from "../config.ts";
 
 export const WORKLOADS = ["pipeline", "api", "edge"] as const;
@@ -26,7 +27,10 @@ export type Workload = (typeof WORKLOADS)[number];
 export const workloadCommonName = (env: EnvironmentConfig, workload: Workload) =>
   `${namePrefix(env)}-${workload}`;
 
-/** Trust policy: Roles Anywhere, our CA, this workload's certificate only. */
+/**
+ * Trust policy: Roles Anywhere, our CAs (the offline one and the issuing one the renewal workflow
+ * uses), this workload's certificate only.
+ */
 export const rolesAnywhereTrustPolicy = (env: EnvironmentConfig, workload: Workload) => {
   const account = accountOf(env);
   return {
@@ -41,7 +45,10 @@ export const rolesAnywhereTrustPolicy = (env: EnvironmentConfig, workload: Workl
             "aws:SourceArn": `arn:aws:rolesanywhere:${account.region}:${account.accountId}:trust-anchor/*`,
           },
           StringEquals: {
-            "aws:PrincipalTag/x509Issuer/CN": rolesAnywhereCaCommonName(account),
+            "aws:PrincipalTag/x509Issuer/CN": [
+              rolesAnywhereCaCommonName(account),
+              rolesAnywhereIssuingCaCommonName(account),
+            ],
             "aws:PrincipalTag/x509Subject/CN": workloadCommonName(env, workload),
           },
         },

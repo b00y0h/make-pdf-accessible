@@ -19,12 +19,15 @@ SCRATCH="$(mktemp -d)"
 EMULATOR=$!
 trap 'kill "$EMULATOR" 2>/dev/null || true; rm -rf .alchemy "$LOG" "$SCRATCH"' EXIT
 
-# A throwaway CA certificate per account, so the plan includes the Roles Anywhere trust anchor.
+# Throwaway CA certificates per account (offline and issuing), so the plan includes both Roles
+# Anywhere trust anchors.
 for account in nonprod prod; do
-  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
-    -subj "/CN=pdf-accessibility-$account roles-anywhere-ca" \
-    -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
-    -keyout "$SCRATCH/$account.key" -out "$SCRATCH/roles-anywhere-ca-$account.pem" 2>/dev/null
+  for ca in roles-anywhere-ca roles-anywhere-issuing-ca; do
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1 \
+      -subj "/CN=pdf-accessibility-$account $ca" \
+      -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
+      -keyout "$SCRATCH/$ca-$account.key" -out "$SCRATCH/$ca-$account.pem" 2>/dev/null
+  done
 done
 export MPA_ROLES_ANYWHERE_CA_DIR="$SCRATCH"
 # The marketing stack uploads the site's static export; plan against a small fixture.
