@@ -13,6 +13,7 @@ export const metadata: Metadata = {
     'Make agendas, minutes, ordinances, permits and forms accessible before your ADA Title II compliance date, then handle every new upload as it is posted, with a record of each decision.',
 };
 
+const starter = PLANS.find((plan) => plan.id === 'starter');
 const team = PLANS.find((plan) => plan.id === 'team');
 
 export default function GovernmentPage() {
@@ -60,10 +61,11 @@ export default function GovernmentPage() {
         title: 'Where public agencies start',
         text: (
           <>
-            With the free website report. The Team plan ({team?.price}{' '}
-            {team?.cadence}) fits a department, a small district or a small
-            town. Larger jurisdictions use Campus, and states and large
-            districts use System, which includes cooperative-contract pricing.{' '}
+            With the free website report. The Starter plan ({starter?.price}{' '}
+            {starter?.cadence}) fits a small town or district, and Team (
+            {team?.price} {team?.cadence}) a department or a mid-size city.
+            Larger jurisdictions use Campus, and states and large districts use
+            Enterprise, which includes cooperative-contract pricing.{' '}
             <Link href="/pricing/" className="text-link">
               See all prices
             </Link>
@@ -84,7 +86,7 @@ export default function GovernmentPage() {
       <Section
         id="procurement"
         title="Buying without a separate procurement"
-        lede="We are pursuing cooperative-contract listings that let public entities buy without running their own procurement; ask us which apply to your state. Every price is published, so there is nothing to negotiate below the System tier."
+        lede="We are pursuing cooperative-contract listings that let public entities buy without running their own procurement; ask us which apply to your state. Every price is published, so there is nothing to negotiate below the Enterprise tier."
         tone="surface"
         layout="split"
       >

@@ -39,8 +39,8 @@ logger = logging.getLogger(__name__)
 # section 5, decided 2026-12-07); it is shown only for documents that could be
 # HTML candidates (a text layer, no form fields, 30 pages or fewer: rule
 # R-HTML-01 in services/triage, which also needs the document type).
-REMEDIATE_PER_PAGE = 0.60
-VERIFIED_PER_PAGE = 2.50
+REMEDIATE_PER_PAGE = 0.55
+VERIFIED_PER_PAGE = 3.50
 HTML_MAX_PAGES = 30
 
 PRESIGN_EXPIRES_SECONDS = 15 * 60

@@ -61,7 +61,7 @@ export default function HigherEdPage() {
           <>
             With the free website report, then a 30-day pilot on one domain. The
             Campus plan ({campus?.price} {campus?.cadence}) covers every domain
-            at one institution; the System plan serves multi-campus systems.{' '}
+            at one institution; the Enterprise plan serves multi-campus systems.{' '}
             <Link href="/pricing/" className="text-link">
               See all prices
             </Link>

@@ -17,7 +17,7 @@ const CONFIDENTIALITY = [
   },
   {
     title: 'Encryption',
-    text: 'Designed for TLS 1.2 or later in transit and AWS KMS keys at rest, with a dedicated key or a dedicated deployment on the System plan.',
+    text: 'Designed for TLS 1.2 or later in transit and AWS KMS keys at rest, with a dedicated key or a dedicated deployment on the Enterprise plan.',
   },
   {
     title: 'Models',

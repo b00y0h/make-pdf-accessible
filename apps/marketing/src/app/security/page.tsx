@@ -16,7 +16,7 @@ const SECTIONS = [
   },
   {
     title: 'Encryption',
-    body: 'Designed to encrypt all data in transit with TLS 1.2 or later and at rest under AWS KMS keys. Each customer tier is planned to have its own key; System-tier customers can be offered a dedicated key or a dedicated deployment.',
+    body: 'Designed to encrypt all data in transit with TLS 1.2 or later and at rest under AWS KMS keys. Each customer tier is planned to have its own key; Enterprise customers can be offered a dedicated key or a dedicated deployment.',
   },
   {
     title: 'Tenant isolation',
@@ -24,7 +24,7 @@ const SECTIONS = [
   },
   {
     title: 'Identity and access',
-    body: 'Single sign-on through your SAML or OpenID Connect identity provider is planned for Campus and System plans. Designed with multi-factor authentication for local privileged accounts, role-based permissions, scoped API keys, and an audit log of every change.',
+    body: 'Single sign-on through your SAML or OpenID Connect identity provider is planned for Campus and Enterprise plans. Designed with multi-factor authentication for local privileged accounts, role-based permissions, scoped API keys, and an audit log of every change.',
   },
   {
     title: 'AI models',

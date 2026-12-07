@@ -121,7 +121,7 @@ export const PROCUREMENT = [
   {
     item: 'Single sign-on (SAML, Entra ID, Google)',
     status:
-      'Planned for Campus and System plans; design to be confirmed in security review',
+      'Planned for Campus and Enterprise plans; design to be confirmed in security review',
     state: 'planned',
   },
   {
@@ -149,10 +149,11 @@ export const PLANS: Plan[] = [
     name: 'Free',
     price: '$0',
     cadence: '',
-    pagesIncluded: 0,
+    pagesIncluded: 50,
     overage: null,
     summary: 'Find out what you have.',
     features: [
+      '50 pages to try, with an evidence pack',
       'WordPress inventory plugin',
       'One free website inventory report (up to 5,000 PDFs)',
       '5 single-PDF checks per day',
@@ -161,15 +162,32 @@ export const PLANS: Plan[] = [
     cta: { label: 'Get the free report', href: '/free-report/' },
   },
   {
+    id: 'starter',
+    name: 'Starter',
+    price: '$149',
+    cadence: 'per month, or $1,490 per year',
+    pagesIncluded: 1500,
+    overage: '$0.95 per page',
+    summary: 'Small towns, districts and offices.',
+    features: [
+      '1,500 automated pages per year',
+      '1 domain, 3 users',
+      'WordPress connector (publish-back at launch)',
+      'Evidence pack for every document',
+      'Email support',
+    ],
+    cta: { label: 'Get started', href: '/pilot/' },
+  },
+  {
     id: 'team',
     name: 'Team',
     price: '$6,000',
-    cadence: 'per year',
-    pagesIncluded: 6000,
-    overage: '$0.95 per page',
-    summary: 'A department, a small district, a small town.',
+    cadence: 'per year, or $550 per month',
+    pagesIncluded: 7500,
+    overage: '$0.90 per page',
+    summary: 'A department or a mid-size city.',
     features: [
-      '6,000 automated pages per year',
+      '7,500 automated pages per year',
       '1 domain, 5 users',
       'WordPress connector (publish-back at launch)',
       'Evidence pack for every document',
@@ -183,11 +201,12 @@ export const PLANS: Plan[] = [
     price: '$30,000',
     cadence: 'per year',
     pagesIncluded: 50000,
-    overage: '$0.60 per page',
+    overage: '$0.55 per page',
     summary: 'One institution, every site.',
     features: [
       '50,000 automated pages per year',
       'Unlimited domains',
+      'A remediated PDF free with every document converted to HTML',
       'Planned: single sign-on (SAML, Entra ID, Google)',
       'Planned: Drupal and LMS (LTI 1.3) connectors',
       'API and webhooks; the Accessible Link at launch',
@@ -196,47 +215,54 @@ export const PLANS: Plan[] = [
     cta: { label: 'Start with a pilot', href: '/pilot/' },
   },
   {
+    // The tier key stays `system` (renamed Enterprise 2026-12-07).
     id: 'system',
-    name: 'System',
-    price: 'from $100,000',
-    cadence: 'per year',
-    pagesIncluded: 250000,
-    overage: 'negotiated',
+    name: 'Enterprise',
+    price: 'Custom pricing',
+    cadence: 'Contact us for a quote',
+    pagesIncluded: 300000,
+    overage: null,
     summary: 'Systems, states and large districts.',
     features: [
-      '250,000+ automated pages per year',
-      'Multi-institution tenancy',
-      'Planned: dedicated encryption keys or a dedicated deployment',
+      '300,000+ automated pages per year',
+      'Multi-institution tenancy and a named success manager',
+      'A remediated PDF free with every document converted to HTML',
       '99.9% SLA, custom data processing terms',
       'Cooperative-contract pricing',
+      'Optional dedicated deployment or encryption keys',
     ],
-    cta: { label: 'Talk to us', href: '/pilot/' },
+    cta: { label: 'Contact us for pricing', href: '/contact/' },
   },
 ];
 
+export const PAGE_PACKS = [
+  { pages: 1000, price: 900 },
+  { pages: 5000, price: 4000 },
+  { pages: 25000, price: 17500 },
+] as const;
+
 export const VERIFIED_TIER = {
-  flagged: { label: 'Human review of flagged elements', price: 2.5 },
-  full: { label: 'Full human review, every page', price: 4.0 },
-  stemForms: {
-    label: 'STEM (MathML) and fillable forms',
-    priceLow: 6.0,
-    priceHigh: 8.0,
+  flagged: { label: 'Human review of flagged elements', price: 3.5 },
+  full: { label: 'Full human review, every page', price: 7.0 },
+  complex: {
+    label: 'Complex pages: math (MathML), fillable forms, dense tables',
+    price: 15.0,
   },
-  turnaround: '5 business days standard; rush available',
+  turnaround: '5 business days',
 } as const;
 
 export const INVENTORY_ENGAGEMENT = {
   price: 2500,
   unit: 'per domain',
   includes:
-    'Crawl, triage plan, cost estimate, quarterly re-crawl. Credited to a Campus plan.',
+    'Crawl, triage plan, cost estimate, quarterly re-crawl. $750 for a site with fewer than 1,000 PDFs. Credited to any plan.',
 } as const;
 
 // Per-page rates used by the calculator, in dollars.
 export const CALCULATOR_RATES = {
-  automatedLow: 0.6,
+  automatedLow: 0.55,
   automatedHigh: 0.95,
-  verifiedFlagged: 2.5,
+  verifiedFlagged: 3.5,
   manualLow: 2.5,
   manualHigh: 12.0,
 } as const;
