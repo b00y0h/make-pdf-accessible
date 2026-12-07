@@ -36,6 +36,7 @@ const triagePage = (items: number, next: string | null): TriageAnswer => ({
   next_after: next,
 });
 const noTriage = async () => triagePage(0, null);
+const noDrift = async () => 0;
 
 const answer = (status: BatchAnswer['status']): BatchAnswer => ({
   crawl_id: CRAWL,
@@ -58,6 +59,7 @@ describe('runCrawl', () => {
         budgets.push(budget);
         return answer(statuses.shift()!);
       },
+      announce: noDrift,
       fail: async (reason) => void failed.push(reason),
       triage: noTriage,
     });
@@ -65,8 +67,15 @@ describe('runCrawl', () => {
       status: 'completed',
       batches: 3,
       triaged: { items: 0, decided: 0 },
+      drift: 0,
     });
-    expect(names).toEqual(['batch 1', 'batch 2', 'batch 3', 'triage 1']);
+    expect(names).toEqual([
+      'batch 1',
+      'batch 2',
+      'batch 3',
+      'triage 1',
+      'announce drift',
+    ]);
     expect(budgets).toEqual([BATCH_BUDGET, BATCH_BUDGET, BATCH_BUDGET]);
     expect(failed).toEqual([]);
   });
@@ -75,6 +84,7 @@ describe('runCrawl', () => {
     const { step } = fakeStep();
     const result = await runCrawl(step, {
       batch: async () => answer('cancelled'),
+      announce: noDrift,
       fail: async () => undefined,
       triage: async () => {
         throw new Error('a cancelled crawl is not triaged');
@@ -92,6 +102,7 @@ describe('runCrawl', () => {
         batch: async () => {
           throw new Error('CRAWL_NOT_FOUND: no such crawl');
         },
+        announce: noDrift,
         fail: async (reason) => void failed.push(reason),
         triage: noTriage,
       })
@@ -107,6 +118,7 @@ describe('runCrawl', () => {
       step,
       {
         batch: async () => answer('running'),
+        announce: noDrift,
         fail: async (reason) => void failed.push(reason),
         triage: noTriage,
       },
@@ -124,6 +136,7 @@ describe('triage after a crawl', () => {
     const pages = [triagePage(1000, 'id-1000'), triagePage(7, null)];
     const result = await runCrawl(step, {
       batch: async () => answer('completed'),
+      announce: noDrift,
       fail: async () => undefined,
       triage: async (after, limit) => {
         calls.push([after, limit]);
@@ -134,7 +147,12 @@ describe('triage after a crawl', () => {
       [null, TRIAGE_PAGE],
       ['id-1000', TRIAGE_PAGE],
     ]);
-    expect(names).toEqual(['batch 1', 'triage 1', 'triage 2']);
+    expect(names).toEqual([
+      'batch 1',
+      'triage 1',
+      'triage 2',
+      'announce drift',
+    ]);
     expect(result.triaged).toEqual({ items: 1007, decided: 1007 });
   });
 
@@ -143,13 +161,48 @@ describe('triage after a crawl', () => {
     const failed: string[] = [];
     const result = await runCrawl(step, {
       batch: async () => answer('completed'),
+      announce: noDrift,
       fail: async (reason) => void failed.push(reason),
       triage: async () => {
         throw new Error('INTERNAL: /triage-batch failed');
       },
     });
-    expect(result).toEqual({ status: 'completed', batches: 1, triaged: null });
+    expect(result).toEqual({
+      status: 'completed',
+      batches: 1,
+      triaged: null,
+      drift: 0,
+    });
     expect(failed).toEqual([]);
+  });
+});
+
+describe('inventory.drift after a crawl', () => {
+  it('leaves the crawl completed when sending fails', async () => {
+    const { step } = fakeStep();
+    const result = await runCrawl(step, {
+      batch: async () => answer('completed'),
+      triage: noTriage,
+      announce: async () => {
+        throw new Error('queue down');
+      },
+      fail: async () => undefined,
+    });
+    expect(result.status).toBe('completed');
+    expect(result.drift).toBeNull();
+  });
+
+  it('is not sent for a cancelled crawl', async () => {
+    const { step, names } = fakeStep();
+    await runCrawl(step, {
+      batch: async () => answer('cancelled'),
+      triage: noTriage,
+      announce: async () => {
+        throw new Error('not for a cancelled crawl');
+      },
+      fail: async () => undefined,
+    });
+    expect(names).not.toContain('announce drift');
   });
 });
 

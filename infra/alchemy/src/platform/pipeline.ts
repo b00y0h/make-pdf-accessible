@@ -106,6 +106,15 @@ export const pipelineVars = (env: EnvironmentConfig) => ({
  */
 export const SCHEDULE_CRONS = ['17 * * * *'];
 
+/**
+ * Workers Rate Limiting on the public Accessible Links, per client IP (wrangler.jsonc has the
+ * same values for local runs). Namespace ids are per account; 1101 is this one's.
+ */
+export const LINK_RATE_LIMIT = {
+  namespaceId: 1101,
+  simple: { limit: 120, period: 60 as const },
+};
+
 /** The pipeline Worker's public origin, for links in webhook payloads (none yet on prod). */
 export const pipelinePublicUrl = (env: EnvironmentConfig): string => {
   const host = accountOf(env).cloudflare.workersDevSubdomain;
@@ -149,6 +158,7 @@ export const PipelineWorker = (
         PAGES: Cloudflare.R2.Bucket.lookup({ name: buckets.pages }),
         JOB_EVENTS: jobEvents,
         HYPERDRIVE: hyperdrive,
+        LINK_LIMITER: Cloudflare.RateLimit('LINK_LIMITER', LINK_RATE_LIMIT),
         REMEDIATE: Cloudflare.Workflow('Remediate', {
           workflowName: `${prefix}-remediate`,
           className: 'RemediateWorkflow',

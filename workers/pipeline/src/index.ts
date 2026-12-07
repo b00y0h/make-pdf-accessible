@@ -8,6 +8,7 @@ import { handleCrawls, isCrawlPath } from './crawls.ts';
 import { type Env, type QueueBody, isLocal } from './env.ts';
 import { handleInventory, isInventoryPath } from './inventory.ts';
 import { handleLink, isLinkPath } from './links.ts';
+import { handleProfiles, isProfilesPath } from './profiles.ts';
 import { purgeFrontier, runSchedules } from './schedules.ts';
 import { isSmokeSitePath, serveSmokeSite } from './smokesite.ts';
 import { handleJobEvents } from './events.ts';
@@ -44,6 +45,7 @@ export default {
       }
       // Public: the Accessible Link (links.ts) needs no key or session.
       if (isLinkPath(pathname)) return await handleLink(request, env);
+      if (isProfilesPath(pathname)) return handleProfiles(request, env);
       if (isCrawlPath(pathname)) return await handleCrawls(request, env);
       if (isInventoryPath(pathname)) return await handleInventory(request, env);
       if (isWebhookPath(pathname)) return await handleWebhooks(request, env);

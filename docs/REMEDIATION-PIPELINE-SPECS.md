@@ -316,6 +316,8 @@ Nothing validates the produced file; nothing durable records the result. Target:
 
 ## Spec 7 — Accessible Link resolver and content-hash cache path
 
+**Status:** Built (2026-12-07) in the pipeline Worker rather than the edge Worker: `GET /v1/links/{tenant}/{sha256}` (`workers/pipeline/src/links.ts`) serves the cached output, or starts a job and answers with the preparing page. It is rate limited per client IP with the Workers Rate Limiting binding `LINK_LIMITER` (120 requests a minute; Alchemy `LINK_RATE_LIMIT`), answering 429 past it. Not built: the `a11y.` custom domain through Cloudflare for SaaS, which needs the production zone (step 16); links use the Worker's own hostname until then.
+
 ### Problem
 
 No on-demand entry point. Target: `GET /v1/links/{tenant}/{hash}`, served by the edge Worker on the `a11y.` custom domain and backed by the API.

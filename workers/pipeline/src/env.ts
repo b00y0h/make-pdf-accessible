@@ -18,6 +18,8 @@ export interface Env {
   /** Job events, and the webhook attempts they lead to (webhooks.ts). */
   JOB_EVENTS: Queue<QueueBody>;
   HYPERDRIVE: Hyperdrive;
+  /** Requests per client IP to the public Accessible Links (absent: no limit). */
+  LINK_LIMITER?: RateLimit;
   /** The `pipeline` Container (Durable Object namespace). Unused when PIPELINE_URL is set. */
   PIPELINE: DurableObjectNamespace;
 

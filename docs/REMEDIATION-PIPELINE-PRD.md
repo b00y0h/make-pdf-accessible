@@ -279,7 +279,7 @@ Dashboard route `/review` (replaces the alt-text-only screen at `dashboard/src/a
 | GET    | `/v1/review/items`                    | `review:read`                           | Open review items                  |
 | POST   | `/v1/review/items/{id}`               | `review:write`                          | Approve / edit / reject            |
 | GET    | `/v1/links/{tenant}/{hash}`           | public (rate limited)                   | Accessible Link                    |
-| GET    | `/v1/profiles`                        | any                                     | Available profiles and thresholds  |
+| GET    | `/v1/profiles`                        | public (no tenant data)                 | Available profiles and thresholds  |
 
 ## ENVIRONMENT VARIABLES
 

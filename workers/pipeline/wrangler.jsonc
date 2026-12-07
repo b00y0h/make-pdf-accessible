@@ -65,6 +65,15 @@
   // The auth Worker, reached through the local dev registry when both run under wrangler dev.
   // Without it, only API keys work.
   "services": [{ "binding": "AUTH", "service": "mpa-auth" }],
+  // Workers Rate Limiting (Redis was dropped, Pipeline Spec 9): requests per client IP to the
+  // public Accessible Links. infra/alchemy/src/platform/pipeline.ts LINK_RATE_LIMIT matches.
+  "ratelimits": [
+    {
+      "name": "LINK_LIMITER",
+      "namespace_id": "1101",
+      "simple": { "limit": 120, "period": 60 },
+    },
+  ],
 
   "r2_buckets": [
     { "binding": "INCOMING", "bucket_name": "mpa-local-incoming" },

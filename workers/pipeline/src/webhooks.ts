@@ -33,6 +33,7 @@ export const WEBHOOK_EVENTS = [
   'job.failed',
   'job.partial',
   'publication.verified',
+  'inventory.drift',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 const DEFAULT_EVENTS: WebhookEvent[] = ['job.completed', 'job.failed'];
