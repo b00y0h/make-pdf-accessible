@@ -17,6 +17,7 @@ import {
   FolderSearch,
   ListChecks,
   ClipboardList,
+  Plug,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -65,6 +66,11 @@ const sidebarItems = [
     title: 'Reports',
     href: '/reports',
     icon: BarChart3,
+  },
+  {
+    title: 'Integrations',
+    href: '/settings/integrations',
+    icon: Plug,
   },
   {
     title: 'Settings',

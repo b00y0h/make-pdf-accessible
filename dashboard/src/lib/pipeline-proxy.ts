@@ -18,7 +18,7 @@ const UUID =
   '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 
 /** The Worker paths the dashboard may reach, by method. */
-const ALLOWED: Record<'GET' | 'POST' | 'PATCH', RegExp[]> = {
+const ALLOWED: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', RegExp[]> = {
   GET: [
     /^v1\/sites$/,
     new RegExp(`^v1/sites/${UUID}$`),
@@ -27,14 +27,25 @@ const ALLOWED: Record<'GET' | 'POST' | 'PATCH', RegExp[]> = {
     ),
     new RegExp(`^v1/crawls/${UUID}$`),
     new RegExp(`^v1/inventory/items/${UUID}(/decisions)?$`),
+    /^v1\/webhooks\/(endpoints|deliveries)$/,
+    /^v1\/connectors$/,
   ],
   POST: [
     /^v1\/sites$/,
     new RegExp(`^v1/sites/${UUID}/(crawls|imports)$`),
     new RegExp(`^v1/crawls/${UUID}/cancel$`),
     new RegExp(`^v1/inventory/items/${UUID}/decisions$`),
+    /^v1\/webhooks\/endpoints$/,
+    new RegExp(`^v1/webhooks/endpoints/${UUID}/(rotate|test)$`),
+    new RegExp(`^v1/webhooks/deliveries/${UUID}/replay$`),
+    /^v1\/connectors$/,
+    new RegExp(`^v1/connectors/${UUID}/revoke$`),
   ],
-  PATCH: [new RegExp(`^v1/sites/${UUID}$`)],
+  PATCH: [
+    new RegExp(`^v1/sites/${UUID}$`),
+    new RegExp(`^v1/webhooks/endpoints/${UUID}$`),
+  ],
+  DELETE: [new RegExp(`^v1/webhooks/endpoints/${UUID}$`)],
 };
 
 export function isAllowedPipelinePath(method: string, path: string): boolean {
