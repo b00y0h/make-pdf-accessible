@@ -91,8 +91,17 @@ export function recipeInputsFor(env: Env, profile: Profile): RecipeInputs {
     profile,
     engine_name: env.ENGINE_NAME,
     engine_version: env.ENGINE_VERSION,
-    validator_name: validated ? env.VALIDATOR_NAME : 'none',
-    validator_version: validated ? env.VALIDATOR_VERSION : '0',
+    // html_first is judged by the HTML validator (axe-core and Nu) behind the same URL.
+    validator_name: !validated
+      ? 'none'
+      : profile === 'html_first'
+        ? env.HTML_VALIDATOR_NAME
+        : env.VALIDATOR_NAME,
+    validator_version: !validated
+      ? '0'
+      : profile === 'html_first'
+        ? env.HTML_VALIDATOR_VERSION
+        : env.VALIDATOR_VERSION,
     model_alt_text: altTextModel(env),
     model_semantic_qa: env.BEDROCK_MODEL_SEMANTIC_QA,
     model_classify: env.BEDROCK_MODEL_CLASSIFY,

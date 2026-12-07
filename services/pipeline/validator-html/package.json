@@ -1,0 +1,15 @@
+{
+  "name": "mpa-validator-html",
+  "private": true,
+  "description": "axe-core (in jsdom) and the Nu HTML Checker over one HTML file, for the html_first validator (ADR-0005).",
+  "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "axe-core": "4.14.1",
+    "jsdom": "31.0.1",
+    "vnu-jar": "26.11.28"
+  }
+}

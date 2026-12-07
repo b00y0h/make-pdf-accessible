@@ -388,20 +388,14 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             )
           : null;
 
-      const validation = html
-        ? {
-            status: 'not_run' as const,
-            reason:
-              'HTML validation (axe-core and Nu) is not built yet (Pipeline Spec 8)',
-            at: now(),
-          }
-        : await step.do(
-            'validate',
-            STEP_RETRIES,
-            this.timed(p, 'validate', () =>
-              this.validate(p, prefix, output.path, status)
-            )
-          );
+      // html_first: the page is judged (axe-core and Nu), not the PDF it came from.
+      const validation = await step.do(
+        'validate',
+        STEP_RETRIES,
+        this.timed(p, 'validate', () =>
+          this.validate(p, prefix, (html ?? output).path, status)
+        )
+      );
       // Comparison engines: merged and validated beside the job, for the job view only.
       for (const engine of compareEngines(env)) {
         const done = outcomes
@@ -1390,11 +1384,14 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     const output = await env.ARTIFACTS.get(`${prefix}${outputPath}`);
     if (!output)
       throw new StepError('OUTPUT_MISSING', 'the merged output is not in R2');
+    const isHtml = outputPath.endsWith('.html');
     const url = new URL('/validate', env.VALIDATOR_URL);
     url.searchParams.set('profile', p.profile);
     const response = await fetch(url, {
       method: 'POST',
-      headers: { 'content-type': 'application/pdf' },
+      headers: {
+        'content-type': isHtml ? 'text/html; charset=utf-8' : 'application/pdf',
+      },
       body: await output.arrayBuffer(),
     });
     if (response.status === 422) {
@@ -1416,10 +1413,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       failed_rules: number;
     };
     // A partial job's report sits beside its own output, so it never overwrites the cache's.
+    const report = isHtml ? 'validator/html.json' : 'validator/verapdf.json';
     const path =
-      status === 'completed'
-        ? 'validator/verapdf.json'
-        : `partial/${p.jobId}/validator/verapdf.json`;
+      status === 'completed' ? report : `partial/${p.jobId}/${report}`;
     const bytes = new TextEncoder().encode(text);
     await env.ARTIFACTS.put(`${prefix}${path}`, bytes, {
       httpMetadata: { contentType: 'application/json' },

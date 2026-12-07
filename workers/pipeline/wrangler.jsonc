@@ -38,6 +38,9 @@
     "VALIDATOR_VERSION": "1.28.1",
     // Must equal HTML_BUILDER_VERSION in services/pipeline mpa_pipeline/exports/html.py.
     "HTML_BUILDER_VERSION": "1.0.0",
+    // axe-core and vnu-jar versions pinned in services/pipeline/validator-html/package.json.
+    "HTML_VALIDATOR_NAME": "axe-core+nu",
+    "HTML_VALIDATOR_VERSION": "4.14.1+26.11.28",
     "BEDROCK_MODEL_ALT_TEXT": "us.anthropic.claude-opus-5-5",
     "BEDROCK_MODEL_SEMANTIC_QA": "us.anthropic.claude-opus-5-5",
     "BEDROCK_MODEL_CLASSIFY": "us.anthropic.claude-haiku-5-5",
