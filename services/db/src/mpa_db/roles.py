@@ -41,17 +41,23 @@ def scram_sha256_verifier(password: str, *, salt: bytes | None = None) -> str:
 LOGIN_ROLES = ("app_rw", "auth_rw")
 
 
-def enable_app_login(conn: Connection, password: str, role: str = "app_rw") -> None:
+def enable_app_login(
+    conn: Connection, password: str, role: str = "app_rw", *, plaintext: bool = False
+) -> None:
     """``ALTER ROLE <role> LOGIN PASSWORD <verifier>``; run as the migrator.
 
     ``role`` is ``app_rw`` (API, pipeline) or ``auth_rw`` (the auth Worker).
+    The password is sent as a SCRAM verifier, so it never reaches the server's
+    statement log, except with ``plaintext``: Neon's control plane refuses
+    verifiers ("Neon only supports being given plaintext passwords").
     """
     if role not in LOGIN_ROLES:
         raise ValueError(f"role must be one of {', '.join(LOGIN_ROLES)}")
     if len(password) < 8:
         raise ValueError(f"the {role} password must be at least 8 characters")
     statement = sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(
-        sql.Identifier(role), sql.Literal(scram_sha256_verifier(password))
+        sql.Identifier(role),
+        sql.Literal(password if plaintext else scram_sha256_verifier(password)),
     )
     dbapi = conn.connection.dbapi_connection
     if dbapi is None:  # pragma: no cover

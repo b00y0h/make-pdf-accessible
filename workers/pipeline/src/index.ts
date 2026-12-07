@@ -7,6 +7,7 @@ import { consolePage } from './console.ts';
 import { handleCrawls, isCrawlPath } from './crawls.ts';
 import { type Env, type JobEvent, isLocal } from './env.ts';
 import { handleInventory, isInventoryPath } from './inventory.ts';
+import { handleLink, isLinkPath } from './links.ts';
 import { handleJobEvents } from './events.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
@@ -29,6 +30,8 @@ export default {
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
       }
+      // Public: the Accessible Link (links.ts) needs no key or session.
+      if (isLinkPath(pathname)) return await handleLink(request, env);
       if (isCrawlPath(pathname)) return await handleCrawls(request, env);
       if (isInventoryPath(pathname)) return await handleInventory(request, env);
       if (pathname.startsWith('/v1/')) return await handleApi(request, env);

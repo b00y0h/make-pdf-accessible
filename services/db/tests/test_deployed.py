@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
-from sqlalchemy import Engine, text
+from sqlalchemy import Engine, create_engine, pool, text
 
 from mpa_db import deployed
 from mpa_db.tenant import hash_api_key, tenant_transaction
@@ -112,3 +112,27 @@ def test_smoke_key_is_derived_and_exported(tmp_path: Path) -> None:
     site = uuid.uuid4()
     deployed.export_smoke_env(key, site, str(env))
     assert env.read_text() == f"SMOKE_API_KEY={key}\nSMOKE_SITE_ID={site}\n"
+
+
+def test_neon_gets_a_plaintext_password() -> None:
+    from mpa_db.cli import needs_plaintext_password
+
+    assert needs_plaintext_password(
+        "postgresql://migrator:x@ep-cool-1.us-east-1.aws.neon.tech/mpa?sslmode=require"
+    )
+    assert not needs_plaintext_password("postgresql://migrator:x@localhost:5432/mpa")
+
+
+def test_a_plaintext_password_still_logs_in(owner: Engine, app: Engine) -> None:
+    from mpa_db.roles import enable_app_login
+    from mpa_db.urls import LOCAL_APP_PASSWORD as APP_PASSWORD
+
+    with owner.begin() as conn:
+        enable_app_login(conn, APP_PASSWORD, plaintext=True)
+    url = app.url.set(username="app_rw", password=APP_PASSWORD)
+    fresh = create_engine(url, poolclass=pool.NullPool)
+    try:
+        with fresh.connect() as conn:
+            assert conn.execute(text("SELECT current_user")).scalar() == "app_rw"
+    finally:
+        fresh.dispose()
