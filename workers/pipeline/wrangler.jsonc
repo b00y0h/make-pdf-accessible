@@ -30,6 +30,13 @@
     "BEDROCK_MODEL_CLASSIFY": "us.anthropic.claude-haiku-5-5",
     "PROMPT_VERSIONS": "{\"alt_text\":\"alt_text.v1\",\"qa\":\"qa.v1\"}",
     "GUARDRAIL_VERSION": "",
+    // OCR for scanned pages (OCRmyPDF + Tesseract in the pipeline service); "" turns it off.
+    // start.sh clears it when tesseract is not installed.
+    "OCR_ENGINE": "ocrmypdf-17",
+    "OCR_REVIEW_CONFIDENCE": "0.85",
+    // Figure alt text: "stub" (canned, free), "bedrock" (Claude on Bedrock) or "off". The
+    // pipeline service must run with the same ALT_TEXT_MODE.
+    "ALT_TEXT_MODE": "stub",
     // infra/alchemy/src/config.ts pageConcurrencyByTier; deployed stages get it from there.
     "PAGE_CONCURRENCY_BY_TIER": "{\"free\":10,\"team\":50,\"campus\":200,\"system\":500}",
     "MAX_UPLOAD_BYTES": "104857600"

@@ -1,5 +1,6 @@
-# The `pipeline` Container (ADR-0013, Pipeline Spec 5): split, tag-page (engine adapter),
-# merge and, once Spec 4 lands, the evidence step, behind one small HTTP server on 8080.
+# The `pipeline` Container (ADR-0013, Pipeline Spec 5): split, OCR (OCRmyPDF + Tesseract),
+# tag-page (engine adapter), describe (alt text), merge and the evidence step, behind one
+# small HTTP server on 8080. No Ghostscript: OCR writes plain PDF and rasterises with pdfium.
 # Build context: services/pipeline. Cloudflare Containers run linux/amd64.
 FROM python:3.11-slim
 
@@ -8,12 +9,19 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# Tesseract and its language data (Apache-2.0). Add a tesseract-ocr-<lang> package to OCR
+# another language; mpa_pipeline.tasks.ocr falls back to English when one is missing.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa tesseract-ocr-fra \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN useradd --create-home --uid 10001 pipeline
 WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install ".[aws]"
+RUN pip install ".[aws,ocr,llm]"
 
 USER pipeline
 EXPOSE 8080

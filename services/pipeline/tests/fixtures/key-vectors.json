@@ -12,6 +12,8 @@
     "artifact_prefix": "0b6f4f7e-9a7e-4f6c-8a3d-5b8c2f9e7d10/artifacts/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/",
     "evidence_prefix": "0b6f4f7e-9a7e-4f6c-8a3d-5b8c2f9e7d10/evidence/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/6f1c2b8e-0d4a-4c55-9a51-3f0f3c7f1a01/",
     "page_key": "0b6f4f7e-9a7e-4f6c-8a3d-5b8c2f9e7d10/pages/6f1c2b8e-0d4a-4c55-9a51-3f0f3c7f1a01/00007.pdf",
-    "tagged_page_key": "0b6f4f7e-9a7e-4f6c-8a3d-5b8c2f9e7d10/pages/6f1c2b8e-0d4a-4c55-9a51-3f0f3c7f1a01/tagged/00007.pdf"
+    "tagged_page_key": "0b6f4f7e-9a7e-4f6c-8a3d-5b8c2f9e7d10/pages/6f1c2b8e-0d4a-4c55-9a51-3f0f3c7f1a01/tagged/00007.pdf",
+    "ocr_page_key": "0b6f4f7e-9a7e-4f6c-8a3d-5b8c2f9e7d10/pages/6f1c2b8e-0d4a-4c55-9a51-3f0f3c7f1a01/ocr/00007.pdf",
+    "described_page_key": "0b6f4f7e-9a7e-4f6c-8a3d-5b8c2f9e7d10/pages/6f1c2b8e-0d4a-4c55-9a51-3f0f3c7f1a01/described/00007.pdf"
   }
 }

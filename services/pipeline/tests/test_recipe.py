@@ -49,6 +49,8 @@ GOLDEN = {
     ),
 }
 
+OCR_GOLDEN = "6e19ea68b963c97d1c2ea6a16cf5aa43a78018459ef931aabf2d585ec03991b9"
+
 
 @pytest.mark.parametrize("name", sorted(GOLDEN))
 def test_golden_values(name: str) -> None:
@@ -84,6 +86,7 @@ def test_key_order_does_not_matter() -> None:
         ("model_classify", "us.anthropic.claude-sonnet-5-5"),
         ("prompt_versions", {"alt_text": "alt_text.v2", "qa": "qa.v1"}),
         ("guardrail_version", "2"),
+        ("ocr_engine", "ocrmypdf-17.15.1+tesseract-5.3.4"),
     ],
 )
 def test_every_field_changes_the_recipe(field: str, value: Any) -> None:
@@ -133,3 +136,16 @@ def test_canonical_json_literal() -> None:
         '"validator_name":"veraPDF","validator_version":"1.28.1"}'
     )
     assert canonical_json(RecipeInputs.model_validate(BASE)) == expected
+
+
+def test_ocr_engine_none_keeps_the_old_recipe() -> None:
+    # Recipes computed before OCR existed must not change.
+    text = canonical_json(RecipeInputs.model_validate({**BASE, "ocr_engine": None}))
+    assert "ocr_engine" not in text
+    assert compute_recipe(RecipeInputs.model_validate(BASE)) == GOLDEN["pdf_ua1"][1]
+
+
+def test_ocr_engine_golden() -> None:
+    # Also asserted by workers/pipeline/test/recipe.test.ts.
+    fields = {**BASE, "ocr_engine": "ocrmypdf-17.15.1+tesseract-5.3.4"}
+    assert compute_recipe(RecipeInputs.model_validate(fields)) == OCR_GOLDEN

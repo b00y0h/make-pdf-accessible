@@ -125,6 +125,9 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
+      - name: Install Tesseract (the OCR step's tests run it)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng
+
       - name: Install the package
         run: |
           python -m pip install --upgrade pip
@@ -287,6 +290,9 @@ jobs:
       - name: Unit-test the Worker
         working-directory: workers/pipeline
         run: pnpm test
+
+      - name: Install Tesseract (OCR for the scanned page in the end-to-end test)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng
 
       - name: Install the Python packages
         run: |
