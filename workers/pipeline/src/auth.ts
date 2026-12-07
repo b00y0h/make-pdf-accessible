@@ -25,7 +25,12 @@ export interface Principal {
 }
 
 /** Keys made before scopes were enforced carry none; they keep working as they did. */
-const LEGACY_KEY_SCOPES = ['jobs:read', 'jobs:write', 'documents:read', 'evidence:read'];
+const LEGACY_KEY_SCOPES = [
+  'jobs:read',
+  'jobs:write',
+  'documents:read',
+  'evidence:read',
+];
 
 const KEY_PREFIXES = ['mpa_', 'accesspdf_'];
 
@@ -40,18 +45,28 @@ export function presentedApiKey(request: Request): string | null {
 }
 
 export async function sha256Hex(value: string): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(value)
+  );
+  return Array.from(new Uint8Array(digest), (b) =>
+    b.toString(16).padStart(2, '0')
+  ).join('');
 }
 
 function requestedTenant(request: Request): string | null {
   const value = request.headers.get('x-tenant-id');
   if (!value) return null;
-  if (!isUuid(value)) throw new HttpError(400, 'INVALID_TENANT', 'X-Tenant-Id must be a UUID');
+  if (!isUuid(value))
+    throw new HttpError(400, 'INVALID_TENANT', 'X-Tenant-Id must be a UUID');
   return value.toLowerCase();
 }
 
-async function fromApiKey(env: Env, key: string, request: Request): Promise<Principal> {
+async function fromApiKey(
+  env: Env,
+  key: string,
+  request: Request
+): Promise<Principal> {
   const hash = await sha256Hex(key);
   const rows = await withLookup(env, { 'app.api_key_hash': hash }, (tx) =>
     tx.query<{ id: string; tenant_id: string; scopes: string[] }>(
@@ -62,10 +77,15 @@ async function fromApiKey(env: Env, key: string, request: Request): Promise<Prin
     )
   );
   const row = rows[0];
-  if (!row) throw new HttpError(401, 'INVALID_API_KEY', 'the API key is not valid');
+  if (!row)
+    throw new HttpError(401, 'INVALID_API_KEY', 'the API key is not valid');
   const requested = requestedTenant(request);
   if (requested && requested !== row.tenant_id) {
-    throw new HttpError(403, 'WRONG_TENANT', 'this API key belongs to another tenant');
+    throw new HttpError(
+      403,
+      'WRONG_TENANT',
+      'this API key belongs to another tenant'
+    );
   }
   await withTenant(env, row.tenant_id, (tx) =>
     tx.query('UPDATE api_keys SET last_used_at = now() WHERE id = $1', [row.id])
@@ -94,7 +114,11 @@ async function fromSession(env: Env, request: Request): Promise<Principal> {
     );
   }
   if (!env.AUTH) {
-    throw new HttpError(503, 'AUTH_UNAVAILABLE', 'sign-in is not available here; use an API key');
+    throw new HttpError(
+      503,
+      'AUTH_UNAVAILABLE',
+      'sign-in is not available here; use an API key'
+    );
   }
   const headers = new Headers();
   if (cookie) headers.set('cookie', cookie);
@@ -103,21 +127,40 @@ async function fromSession(env: Env, request: Request): Promise<Principal> {
   if (requested) headers.set('x-tenant-id', requested);
   let response: Response;
   try {
-    response = await env.AUTH.fetch('https://auth.internal/v1/session', { headers });
+    response = await env.AUTH.fetch('https://auth.internal/v1/session', {
+      headers,
+    });
   } catch (error) {
     console.error('auth Worker unreachable', error);
-    throw new HttpError(503, 'AUTH_UNAVAILABLE', 'sign-in is not available right now');
+    throw new HttpError(
+      503,
+      'AUTH_UNAVAILABLE',
+      'sign-in is not available right now'
+    );
   }
-  if (response.status === 401) throw new HttpError(401, 'SIGN_IN_REQUIRED', 'sign in first');
+  if (response.status === 401)
+    throw new HttpError(401, 'SIGN_IN_REQUIRED', 'sign in first');
   if (response.status === 403) {
-    throw new HttpError(403, 'NOT_A_MEMBER', 'you are not a member of that tenant');
+    throw new HttpError(
+      403,
+      'NOT_A_MEMBER',
+      'you are not a member of that tenant'
+    );
   }
   if (!response.ok) {
-    throw new HttpError(503, 'AUTH_UNAVAILABLE', `sign-in check failed (${response.status})`);
+    throw new HttpError(
+      503,
+      'AUTH_UNAVAILABLE',
+      `sign-in check failed (${response.status})`
+    );
   }
   const session = (await response.json()) as SessionAnswer;
   if (!session.active) {
-    throw new HttpError(403, 'NO_TENANT', 'you do not belong to any organization yet');
+    throw new HttpError(
+      403,
+      'NO_TENANT',
+      'you do not belong to any organization yet'
+    );
   }
   return {
     kind: 'session',
@@ -127,12 +170,18 @@ async function fromSession(env: Env, request: Request): Promise<Principal> {
   };
 }
 
-export async function authenticate(request: Request, env: Env): Promise<Principal> {
+export async function authenticate(
+  request: Request,
+  env: Env
+): Promise<Principal> {
   const key = presentedApiKey(request);
   return key ? fromApiKey(env, key, request) : fromSession(env, request);
 }
 
-export function requirePermission(principal: Principal, permission: Permission): void {
+export function requirePermission(
+  principal: Principal,
+  permission: Permission
+): void {
   if (!principal.permissions.includes(permission)) {
     throw new HttpError(
       403,

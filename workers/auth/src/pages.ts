@@ -16,7 +16,10 @@ const STYLE = `
   td, th { border: 1px solid GrayText; padding: .3rem .6rem; text-align: left; }
 `;
 
-export function signInPage(opts: { local: boolean; trustedOrigins: string[] }): string {
+export function signInPage(opts: {
+  local: boolean;
+  trustedOrigins: string[];
+}): string {
   const hint = opts.local
     ? `<p class="hint">Local accounts: demo@example.com / demo-password-1 (password),
        ada@stateu.test / campus-password-1 (State University, SAML),

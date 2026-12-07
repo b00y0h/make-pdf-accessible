@@ -453,7 +453,10 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   }
 
   const principal = await authenticate(request, env);
-  requirePermission(principal, request.method === 'POST' ? 'jobs:write' : 'jobs:read');
+  requirePermission(
+    principal,
+    request.method === 'POST' ? 'jobs:write' : 'jobs:read'
+  );
   const { tenantId } = principal;
 
   if (!jobId) {

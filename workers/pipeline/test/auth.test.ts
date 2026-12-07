@@ -1,18 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { presentedApiKey, requirePermission, sha256Hex } from '../src/auth.ts';
 
-const req = (headers: Record<string, string>) => new Request('https://x/v1/jobs', { headers });
+const req = (headers: Record<string, string>) =>
+  new Request('https://x/v1/jobs', { headers });
 
 describe('presentedApiKey', () => {
   it('reads a key from Authorization or X-API-Key', () => {
-    expect(presentedApiKey(req({ authorization: 'Bearer mpa_abc' }))).toBe('mpa_abc');
-    expect(presentedApiKey(req({ authorization: 'bearer accesspdf_xyz' }))).toBe('accesspdf_xyz');
+    expect(presentedApiKey(req({ authorization: 'Bearer mpa_abc' }))).toBe(
+      'mpa_abc'
+    );
+    expect(
+      presentedApiKey(req({ authorization: 'bearer accesspdf_xyz' }))
+    ).toBe('accesspdf_xyz');
     expect(presentedApiKey(req({ 'x-api-key': ' mpa_k ' }))).toBe('mpa_k');
   });
 
   it('leaves session tokens to the auth Worker', () => {
-    expect(presentedApiKey(req({ authorization: 'Bearer C6H3HCbno6soLtK4' }))).toBeNull();
-    expect(presentedApiKey(req({ cookie: 'better-auth.session_token=x' }))).toBeNull();
+    expect(
+      presentedApiKey(req({ authorization: 'Bearer C6H3HCbno6soLtK4' }))
+    ).toBeNull();
+    expect(
+      presentedApiKey(req({ cookie: 'better-auth.session_token=x' }))
+    ).toBeNull();
   });
 });
 
@@ -25,7 +34,12 @@ describe('sha256Hex', () => {
 });
 
 describe('requirePermission', () => {
-  const viewer = { kind: 'session' as const, tenantId: 't', userId: 'u', permissions: ['jobs:read'] };
+  const viewer = {
+    kind: 'session' as const,
+    tenantId: 't',
+    userId: 'u',
+    permissions: ['jobs:read'],
+  };
 
   it('allows what the permissions list allows', () => {
     expect(() => requirePermission(viewer, 'jobs:read')).not.toThrow();

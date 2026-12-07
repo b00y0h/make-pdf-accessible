@@ -21,7 +21,10 @@ const UNIQUE_VIOLATION = '23505';
 const isUniqueViolation = (error: unknown): boolean =>
   (error as { code?: string })?.code === UNIQUE_VIOLATION;
 
-export async function appUserId(pool: pg.Pool, baUserId: string): Promise<string | null> {
+export async function appUserId(
+  pool: pg.Pool,
+  baUserId: string
+): Promise<string | null> {
   const rows = await withContext(
     pool,
     { identityProvider: PROVIDER, identitySubject: baUserId },
@@ -35,7 +38,10 @@ export async function appUserId(pool: pg.Pool, baUserId: string): Promise<string
 }
 
 /** Our user id for a BetterAuth user, creating the `users` row and link on first sight. */
-export async function ensureAppUser(pool: pg.Pool, user: BaUser): Promise<string> {
+export async function ensureAppUser(
+  pool: pg.Pool,
+  user: BaUser
+): Promise<string> {
   const existing = await appUserId(pool, user.id);
   if (existing) return existing;
   const userId = crypto.randomUUID();
@@ -43,21 +49,19 @@ export async function ensureAppUser(pool: pg.Pool, user: BaUser): Promise<string
     await withContext(pool, { userId }, async (tx) => {
       await tx.query('SAVEPOINT email');
       try {
-        await tx.query('INSERT INTO users (id, email, name) VALUES ($1, $2, $3)', [
-          userId,
-          user.email,
-          user.name || null,
-        ]);
+        await tx.query(
+          'INSERT INTO users (id, email, name) VALUES ($1, $2, $3)',
+          [userId, user.email, user.name || null]
+        );
       } catch (error) {
         if (!isUniqueViolation(error)) throw error;
         // The address belongs to a user this caller cannot see (created by another path).
         // Keep the accounts apart rather than merge on an unverified match.
         await tx.query('ROLLBACK TO SAVEPOINT email');
-        await tx.query('INSERT INTO users (id, email, name) VALUES ($1, $2, $3)', [
-          userId,
-          `${user.id}@${PROVIDER}.invalid`,
-          user.name || null,
-        ]);
+        await tx.query(
+          'INSERT INTO users (id, email, name) VALUES ($1, $2, $3)',
+          [userId, `${user.id}@${PROVIDER}.invalid`, user.name || null]
+        );
       }
       await tx.query(
         'INSERT INTO user_identities (user_id, provider, subject) VALUES ($1, $2, $3)',
@@ -126,7 +130,10 @@ export async function createTenant(
   return tenantId;
 }
 
-export async function hasMemberships(pool: pg.Pool, userId: string): Promise<boolean> {
+export async function hasMemberships(
+  pool: pg.Pool,
+  userId: string
+): Promise<boolean> {
   const rows = await withContext(pool, { userId }, (tx) =>
     tx.query('SELECT 1 FROM memberships WHERE user_id = $1 LIMIT 1', [userId])
   );
@@ -259,7 +266,10 @@ export interface Membership {
   role: Role;
 }
 
-export async function membershipsOf(pool: pg.Pool, userId: string): Promise<Membership[]> {
+export async function membershipsOf(
+  pool: pg.Pool,
+  userId: string
+): Promise<Membership[]> {
   const rows = await withContext(pool, { userId }, (tx) =>
     tx.query<{ tenant_id: string; slug: string; name: string; role: string }>(
       `SELECT m.tenant_id, t.slug, t.name, m.role
@@ -271,7 +281,12 @@ export async function membershipsOf(pool: pg.Pool, userId: string): Promise<Memb
   );
   return rows
     .filter((r) => isRole(r.role))
-    .map((r) => ({ tenantId: r.tenant_id, slug: r.slug, name: r.name, role: r.role as Role }));
+    .map((r) => ({
+      tenantId: r.tenant_id,
+      slug: r.slug,
+      name: r.name,
+      role: r.role as Role,
+    }));
 }
 
 export interface SessionContext {
@@ -289,7 +304,11 @@ export function pickActive(
     ? memberships.find((m) => m.tenantId === requested.toLowerCase())
     : memberships[0];
   if (!chosen) return requested ? 'forbidden' : null;
-  return { tenantId: chosen.tenantId, role: chosen.role, permissions: permissionsOf(chosen.role) };
+  return {
+    tenantId: chosen.tenantId,
+    role: chosen.role,
+    permissions: permissionsOf(chosen.role),
+  };
 }
 
 export async function withTenant<T>(

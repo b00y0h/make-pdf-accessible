@@ -32,7 +32,13 @@ import {
 import { type Env, isLocal, list } from './env.ts';
 import { HttpError, isUuid, json, readJson, str } from './http.ts';
 import { createTenant, ensureAppUser, membershipsOf } from './identity.ts';
-import { type Permission, type Role, can, canChangeRole, isRole } from './roles.ts';
+import {
+  type Permission,
+  type Role,
+  can,
+  canChangeRole,
+  isRole,
+} from './roles.ts';
 import {
   MAPPING_PRESETS,
   NAMEID_PERSISTENT,
@@ -72,7 +78,11 @@ async function roleIn(deps: Deps, tenantId: string): Promise<Role | null> {
   return memberships.find((m) => m.tenantId === tenantId)?.role ?? null;
 }
 
-async function requirePermission(deps: Deps, tenantId: string, permission: Permission) {
+async function requirePermission(
+  deps: Deps,
+  tenantId: string,
+  permission: Permission
+) {
   const role = await roleIn(deps, tenantId);
   // Not a member: answer as if the tenant did not exist.
   if (!role) throw new HttpError(404, 'TENANT_NOT_FOUND', 'no such tenant');
@@ -93,12 +103,15 @@ export async function handleTenantRoutes(
   if (segments.length === 0) {
     if (method === 'POST') return createTenantRoute(deps);
     if (method === 'GET') {
-      return json({ tenants: await membershipsOf(deps.pool, deps.caller.userId) });
+      return json({
+        tenants: await membershipsOf(deps.pool, deps.caller.userId),
+      });
     }
     throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use GET or POST');
   }
   const [tenantId, area, item, action] = segments;
-  if (!tenantId || !isUuid(tenantId)) throw new HttpError(404, 'TENANT_NOT_FOUND', 'no such tenant');
+  if (!tenantId || !isUuid(tenantId))
+    throw new HttpError(404, 'TENANT_NOT_FOUND', 'no such tenant');
   const t = tenantId.toLowerCase();
 
   if (!area) {
@@ -113,16 +126,22 @@ export async function handleTenantRoutes(
   if (area === 'domains') {
     if (!item && method === 'GET') return listDomains(deps, t);
     if (!item && method === 'POST') return claimDomain(deps, t);
-    if (item && action === 'verify' && method === 'POST') return verifyDomain(deps, t, item);
-    if (item && !action && method === 'PATCH') return routeDomain(deps, t, item);
-    if (item && !action && method === 'DELETE') return deleteDomain(deps, t, item);
+    if (item && action === 'verify' && method === 'POST')
+      return verifyDomain(deps, t, item);
+    if (item && !action && method === 'PATCH')
+      return routeDomain(deps, t, item);
+    if (item && !action && method === 'DELETE')
+      return deleteDomain(deps, t, item);
   }
   if (area === 'sso') {
     if (!item && method === 'GET') return listConnections(deps, t);
     if (!item && method === 'POST') return addConnection(deps, t);
-    if (item && action === 'sp' && method === 'GET') return serviceProvider(deps, t, item);
-    if (item && !action && method === 'PATCH') return patchConnection(deps, t, item);
-    if (item && !action && method === 'DELETE') return deleteConnection(deps, t, item);
+    if (item && action === 'sp' && method === 'GET')
+      return serviceProvider(deps, t, item);
+    if (item && !action && method === 'PATCH')
+      return patchConnection(deps, t, item);
+    if (item && !action && method === 'DELETE')
+      return deleteConnection(deps, t, item);
   }
   throw new HttpError(404, 'NOT_FOUND', 'no such route');
 }
@@ -135,11 +154,20 @@ async function createTenantRoute(deps: Deps): Promise<Response> {
   const slug = str(body, 'slug', true).toLowerCase();
   const kind = str(body, 'kind') ?? 'other';
   if (!/^[a-z0-9][a-z0-9-]{1,62}$/.test(slug)) {
-    throw new HttpError(400, 'INVALID_SLUG', 'slug: 2-63 lower-case letters, digits or hyphens');
+    throw new HttpError(
+      400,
+      'INVALID_SLUG',
+      'slug: 2-63 lower-case letters, digits or hyphens'
+    );
   }
-  if (!KINDS.includes(kind)) throw new HttpError(400, 'INVALID_KIND', `kind: ${KINDS.join(', ')}`);
+  if (!KINDS.includes(kind))
+    throw new HttpError(400, 'INVALID_KIND', `kind: ${KINDS.join(', ')}`);
   try {
-    const tenantId = await createTenant(deps.pool, deps.caller.userId, { slug, name, kind });
+    const tenantId = await createTenant(deps.pool, deps.caller.userId, {
+      slug,
+      name,
+      kind,
+    });
     return json({ tenantId, slug, name, kind, role: 'owner' }, 201);
   } catch (error) {
     if ((error as { code?: string }).code === '23505') {
@@ -165,7 +193,11 @@ async function patchTenant(deps: Deps, tenantId: string): Promise<Response> {
   await requirePermission(deps, tenantId, 'sso:manage');
   const body = await readJson(deps.request);
   if (typeof body.ssoRequired !== 'boolean') {
-    throw new HttpError(400, 'FIELD_REQUIRED', 'send {"ssoRequired": true|false}');
+    throw new HttpError(
+      400,
+      'FIELD_REQUIRED',
+      'send {"ssoRequired": true|false}'
+    );
   }
   if (body.ssoRequired) {
     // Requiring SSO with nowhere to sign in would lock everyone out.
@@ -185,7 +217,10 @@ async function patchTenant(deps: Deps, tenantId: string): Promise<Response> {
     }
   }
   await tx(deps, tenantId, (q) =>
-    q.query('UPDATE tenants SET sso_required = $2 WHERE id = $1', [tenantId, body.ssoRequired])
+    q.query('UPDATE tenants SET sso_required = $2 WHERE id = $1', [
+      tenantId,
+      body.ssoRequired,
+    ])
   );
   return json({ tenantId, ssoRequired: body.ssoRequired });
 }
@@ -224,9 +259,10 @@ async function putMember(deps: Deps, tenantId: string): Promise<Response> {
 
   // Find the person by the address they signed in with (BetterAuth's user table holds every
   // signed-in account), then their `users` row through the link.
-  const people = await deps.pool.query<{ id: string }>('SELECT id FROM "user" WHERE email = $1', [
-    email,
-  ]);
+  const people = await deps.pool.query<{ id: string }>(
+    'SELECT id FROM "user" WHERE email = $1',
+    [email]
+  );
   const authUserId = people.rows[0]?.id;
   if (!authUserId) {
     throw new HttpError(
@@ -237,10 +273,10 @@ async function putMember(deps: Deps, tenantId: string): Promise<Response> {
   }
   const userId = await ensureAppUser(deps.pool, { id: authUserId, email });
   const [current] = await tx(deps, tenantId, (q) =>
-    q.query<{ role: string }>('SELECT role FROM memberships WHERE tenant_id = $1 AND user_id = $2', [
-      tenantId,
-      userId,
-    ])
+    q.query<{ role: string }>(
+      'SELECT role FROM memberships WHERE tenant_id = $1 AND user_id = $2',
+      [tenantId, userId]
+    )
   );
   const currentRole = current && isRole(current.role) ? current.role : null;
   if (currentRole) {
@@ -264,14 +300,19 @@ async function putMember(deps: Deps, tenantId: string): Promise<Response> {
   return json({ userId, email, role }, currentRole ? 200 : 201);
 }
 
-async function removeMember(deps: Deps, tenantId: string, userId: string): Promise<Response> {
+async function removeMember(
+  deps: Deps,
+  tenantId: string,
+  userId: string
+): Promise<Response> {
   const actor = await requirePermission(deps, tenantId, 'members:manage');
-  if (!isUuid(userId)) throw new HttpError(404, 'MEMBER_NOT_FOUND', 'no such member');
+  if (!isUuid(userId))
+    throw new HttpError(404, 'MEMBER_NOT_FOUND', 'no such member');
   const [current] = await tx(deps, tenantId, (q) =>
-    q.query<{ role: string }>('SELECT role FROM memberships WHERE tenant_id = $1 AND user_id = $2', [
-      tenantId,
-      userId,
-    ])
+    q.query<{ role: string }>(
+      'SELECT role FROM memberships WHERE tenant_id = $1 AND user_id = $2',
+      [tenantId, userId]
+    )
   );
   if (!current || !isRole(current.role)) {
     throw new HttpError(404, 'MEMBER_NOT_FOUND', 'no such member');
@@ -284,10 +325,10 @@ async function removeMember(deps: Deps, tenantId: string, userId: string): Promi
   });
   if (!check.ok) throw new HttpError(403, 'FORBIDDEN', check.reason);
   const subjects = await tx(deps, tenantId, async (q) => {
-    await q.query('DELETE FROM memberships WHERE tenant_id = $1 AND user_id = $2', [
-      tenantId,
-      userId,
-    ]);
+    await q.query(
+      'DELETE FROM memberships WHERE tenant_id = $1 AND user_id = $2',
+      [tenantId, userId]
+    );
     return q.query<{ subject: string }>(
       "SELECT subject FROM user_identities WHERE user_id = $1 AND provider = 'betterauth'",
       [userId]
@@ -330,7 +371,10 @@ async function listDomains(deps: Deps, tenantId: string): Promise<Response> {
       verified: Boolean(r.verified_at),
       verifiedAt: r.verified_at,
       providerId: r.provider_id,
-      txtRecord: { name: `${VERIFY_LABEL}.${r.domain}`, value: r.verification_token },
+      txtRecord: {
+        name: `${VERIFY_LABEL}.${r.domain}`,
+        value: r.verification_token,
+      },
     })),
   });
 }
@@ -341,7 +385,11 @@ async function claimDomain(deps: Deps, tenantId: string): Promise<Response> {
   const domain = normalizeDomain(str(body, 'domain', true));
   if (!domain) throw new HttpError(400, 'INVALID_DOMAIN', 'not a domain name');
   if (isConsumerDomain(domain)) {
-    throw new HttpError(400, 'CONSUMER_DOMAIN', 'public mail domains cannot be claimed');
+    throw new HttpError(
+      400,
+      'CONSUMER_DOMAIN',
+      'public mail domains cannot be claimed'
+    );
   }
   const token = newVerificationToken();
   await tx(deps, tenantId, (q) =>
@@ -361,7 +409,10 @@ async function claimDomain(deps: Deps, tenantId: string): Promise<Response> {
     {
       domain,
       verified: Boolean(row?.verified_at),
-      txtRecord: { name: `${VERIFY_LABEL}.${domain}`, value: row?.verification_token ?? token },
+      txtRecord: {
+        name: `${VERIFY_LABEL}.${domain}`,
+        value: row?.verification_token ?? token,
+      },
     },
     201
   );
@@ -369,10 +420,18 @@ async function claimDomain(deps: Deps, tenantId: string): Promise<Response> {
 
 /** Local only: reserved test domains listed in LOCAL_VERIFIED_DOMAINS need no DNS. */
 export function locallyVerified(env: Env, domain: string): boolean {
-  return isLocal(env) && isTestDomain(domain) && list(env.LOCAL_VERIFIED_DOMAINS).includes(domain);
+  return (
+    isLocal(env) &&
+    isTestDomain(domain) &&
+    list(env.LOCAL_VERIFIED_DOMAINS).includes(domain)
+  );
 }
 
-async function verifyDomain(deps: Deps, tenantId: string, raw: string): Promise<Response> {
+async function verifyDomain(
+  deps: Deps,
+  tenantId: string,
+  raw: string
+): Promise<Response> {
   await requirePermission(deps, tenantId, 'sso:manage');
   const domain = domainParam(raw);
   const [row] = await tx(deps, tenantId, (q) =>
@@ -381,11 +440,15 @@ async function verifyDomain(deps: Deps, tenantId: string, raw: string): Promise<
       [tenantId, domain]
     )
   );
-  if (!row) throw new HttpError(404, 'DOMAIN_NOT_FOUND', 'claim the domain first');
-  if (row.verified_at) return json({ domain, verified: true, verifiedAt: row.verified_at });
+  if (!row)
+    throw new HttpError(404, 'DOMAIN_NOT_FOUND', 'claim the domain first');
+  if (row.verified_at)
+    return json({ domain, verified: true, verifiedAt: row.verified_at });
   const ok =
     locallyVerified(deps.env, domain) ||
-    (await hasVerificationRecord(domain, row.verification_token).catch(() => false));
+    (await hasVerificationRecord(domain, row.verification_token).catch(
+      () => false
+    ));
   if (!ok) {
     throw new HttpError(
       409,
@@ -403,17 +466,26 @@ async function verifyDomain(deps: Deps, tenantId: string, raw: string): Promise<
     return json({ domain, verified: true, verifiedAt: done?.verified_at });
   } catch (error) {
     if ((error as { code?: string }).code === '23505') {
-      throw new HttpError(409, 'DOMAIN_TAKEN', 'another organization has verified this domain');
+      throw new HttpError(
+        409,
+        'DOMAIN_TAKEN',
+        'another organization has verified this domain'
+      );
     }
     throw error;
   }
 }
 
-async function routeDomain(deps: Deps, tenantId: string, raw: string): Promise<Response> {
+async function routeDomain(
+  deps: Deps,
+  tenantId: string,
+  raw: string
+): Promise<Response> {
   await requirePermission(deps, tenantId, 'sso:manage');
   const domain = domainParam(raw);
   const body = await readJson(deps.request);
-  const providerId = body.providerId === null ? null : str(body, 'providerId', true);
+  const providerId =
+    body.providerId === null ? null : str(body, 'providerId', true);
   const updated = await tx(deps, tenantId, async (q) => {
     let connectionId: string | null = null;
     if (providerId) {
@@ -421,7 +493,12 @@ async function routeDomain(deps: Deps, tenantId: string, raw: string): Promise<R
         'SELECT id FROM sso_connections WHERE tenant_id = $1 AND provider_id = $2',
         [tenantId, providerId]
       );
-      if (!c) throw new HttpError(404, 'CONNECTION_NOT_FOUND', 'no such SSO connection');
+      if (!c)
+        throw new HttpError(
+          404,
+          'CONNECTION_NOT_FOUND',
+          'no such SSO connection'
+        );
       connectionId = c.id;
     }
     return q.query(
@@ -429,15 +506,23 @@ async function routeDomain(deps: Deps, tenantId: string, raw: string): Promise<R
       [tenantId, domain, connectionId]
     );
   });
-  if (!updated.length) throw new HttpError(404, 'DOMAIN_NOT_FOUND', 'claim the domain first');
+  if (!updated.length)
+    throw new HttpError(404, 'DOMAIN_NOT_FOUND', 'claim the domain first');
   return json({ domain, providerId });
 }
 
-async function deleteDomain(deps: Deps, tenantId: string, raw: string): Promise<Response> {
+async function deleteDomain(
+  deps: Deps,
+  tenantId: string,
+  raw: string
+): Promise<Response> {
   await requirePermission(deps, tenantId, 'sso:manage');
   const domain = domainParam(raw);
   await tx(deps, tenantId, (q) =>
-    q.query('DELETE FROM tenant_domains WHERE tenant_id = $1 AND domain = $2', [tenantId, domain])
+    q.query('DELETE FROM tenant_domains WHERE tenant_id = $1 AND domain = $2', [
+      tenantId,
+      domain,
+    ])
   );
   return new Response(null, { status: 204 });
 }
@@ -475,7 +560,10 @@ const describe = (env: Env, r: ConnectionRow) => ({
       }),
 });
 
-async function listConnections(deps: Deps, tenantId: string): Promise<Response> {
+async function listConnections(
+  deps: Deps,
+  tenantId: string
+): Promise<Response> {
   await requirePermission(deps, tenantId, 'sso:manage');
   const rows = await tx(deps, tenantId, (q) =>
     q.query<ConnectionRow>(
@@ -493,13 +581,20 @@ async function connectionRow(deps: Deps, tenantId: string, providerId: string) {
       [tenantId, providerId]
     )
   );
-  if (!row) throw new HttpError(404, 'CONNECTION_NOT_FOUND', 'no such SSO connection');
+  if (!row)
+    throw new HttpError(404, 'CONNECTION_NOT_FOUND', 'no such SSO connection');
   return row;
 }
 
-async function serviceProvider(deps: Deps, tenantId: string, providerId: string) {
+async function serviceProvider(
+  deps: Deps,
+  tenantId: string,
+  providerId: string
+) {
   await requirePermission(deps, tenantId, 'sso:manage');
-  return json(describe(deps.env, await connectionRow(deps, tenantId, providerId)));
+  return json(
+    describe(deps.env, await connectionRow(deps, tenantId, providerId))
+  );
 }
 
 /** Whether a private-address URL may be fetched (local Keycloak); never in deployed stages. */
@@ -511,13 +606,16 @@ const allowPrivate = (env: Env) => (url: URL) =>
  * run, so make the acting admin that user before delegating the change to the plugin.
  */
 async function adoptProvider(deps: Deps, providerId: string) {
-  await deps.pool.query('UPDATE "ssoProvider" SET "userId" = $2 WHERE "providerId" = $1', [
-    providerId,
-    deps.caller.authUserId,
-  ]);
+  await deps.pool.query(
+    'UPDATE "ssoProvider" SET "userId" = $2 WHERE "providerId" = $1',
+    [providerId, deps.caller.authUserId]
+  );
 }
 
-async function verifiedDomains(deps: Deps, tenantId: string): Promise<string[]> {
+async function verifiedDomains(
+  deps: Deps,
+  tenantId: string
+): Promise<string[]> {
   const rows = await tx(deps, tenantId, (q) =>
     q.query<{ domain: string }>(
       'SELECT domain FROM tenant_domains WHERE tenant_id = $1 AND verified_at IS NOT NULL ORDER BY domain',
@@ -528,8 +626,15 @@ async function verifiedDomains(deps: Deps, tenantId: string): Promise<string[]> 
 }
 
 function apiErrorMessage(error: unknown): string {
-  const e = error as { body?: { message?: string; code?: string }; message?: string };
-  return e.body?.message ?? e.message ?? 'the identity provider configuration was rejected';
+  const e = error as {
+    body?: { message?: string; code?: string };
+    message?: string;
+  };
+  return (
+    e.body?.message ??
+    e.message ??
+    'the identity provider configuration was rejected'
+  );
 }
 
 async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
@@ -541,22 +646,40 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
   }
   const providerId = str(body, 'providerId', true).toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(providerId)) {
-    throw new HttpError(400, 'INVALID_PROVIDER_ID', 'providerId: 2-40 lower-case letters, digits or hyphens');
+    throw new HttpError(
+      400,
+      'INVALID_PROVIDER_ID',
+      'providerId: 2-40 lower-case letters, digits or hyphens'
+    );
   }
   const name = str(body, 'name') ?? providerId;
   const jitRole = str(body, 'jitRole') ?? 'viewer';
   if (!['admin', 'editor', 'reviewer', 'viewer'].includes(jitRole)) {
-    throw new HttpError(400, 'INVALID_ROLE', 'jitRole is admin, editor, reviewer or viewer');
+    throw new HttpError(
+      400,
+      'INVALID_ROLE',
+      'jitRole is admin, editor, reviewer or viewer'
+    );
   }
-  const routeDomains = Array.isArray(body.domains) ? body.domains.map(String) : [];
+  const routeDomains = Array.isArray(body.domains)
+    ? body.domains.map(String)
+    : [];
 
   const domains = await verifiedDomains(deps, tenantId);
   if (!domains.length) {
-    throw new HttpError(409, 'NO_VERIFIED_DOMAIN', 'verify a domain before adding SSO');
+    throw new HttpError(
+      409,
+      'NO_VERIFIED_DOMAIN',
+      'verify a domain before adding SSO'
+    );
   }
   for (const d of routeDomains) {
     if (!domains.includes(d)) {
-      throw new HttpError(409, 'DOMAIN_NOT_VERIFIED', `${d} is not a verified domain of this tenant`);
+      throw new HttpError(
+        409,
+        'DOMAIN_NOT_VERIFIED',
+        `${d} is not a verified domain of this tenant`
+      );
     }
   }
 
@@ -565,12 +688,19 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
     const saml = (body.saml ?? {}) as Record<string, unknown>;
     const preset = saml.mapping ?? 'incommon';
     if (!isMappingPreset(preset)) {
-      throw new HttpError(400, 'INVALID_MAPPING', `saml.mapping: ${Object.keys(MAPPING_PRESETS).join(', ')}`);
+      throw new HttpError(
+        400,
+        'INVALID_MAPPING',
+        `saml.mapping: ${Object.keys(MAPPING_PRESETS).join(', ')}`
+      );
     }
     let metadata: string;
     try {
       metadata = await idpMetadata(
-        { metadataXml: str(saml, 'metadataXml'), metadataUrl: str(saml, 'metadataUrl') },
+        {
+          metadataXml: str(saml, 'metadataXml'),
+          metadataUrl: str(saml, 'metadataUrl'),
+        },
         allowPrivate(deps.env)
       );
     } catch (error) {
@@ -579,7 +709,11 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
     const privateKey = deps.env.SAML_SP_PRIVATE_KEY;
     const certificatePem = deps.env.SAML_SP_CERTIFICATE;
     if (!privateKey || !certificatePem) {
-      throw new HttpError(503, 'SAML_NOT_CONFIGURED', 'the SAML service provider key is not set');
+      throw new HttpError(
+        503,
+        'SAML_NOT_CONFIGURED',
+        'the SAML service provider key is not set'
+      );
     }
     const entityId = spEntityId(deps.env.AUTH_BASE_URL, providerId);
     registration = {
@@ -619,15 +753,23 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
         clientSecret: str(oidc, 'clientSecret', true),
         pkce: true,
         scopes: ['openid', 'email', 'profile'],
-        ...(str(oidc, 'discoveryEndpoint') ? { discoveryEndpoint: str(oidc, 'discoveryEndpoint') } : {}),
+        ...(str(oidc, 'discoveryEndpoint')
+          ? { discoveryEndpoint: str(oidc, 'discoveryEndpoint') }
+          : {}),
       },
     };
   }
 
-  const [taken] = await withContext(deps.pool, { ssoProviderId: providerId }, (q) =>
-    q.query('SELECT 1 FROM sso_connections WHERE provider_id = $1', [providerId])
+  const [taken] = await withContext(
+    deps.pool,
+    { ssoProviderId: providerId },
+    (q) =>
+      q.query('SELECT 1 FROM sso_connections WHERE provider_id = $1', [
+        providerId,
+      ])
   );
-  if (taken) throw new HttpError(409, 'PROVIDER_ID_TAKEN', 'that providerId is taken');
+  if (taken)
+    throw new HttpError(409, 'PROVIDER_ID_TAKEN', 'that providerId is taken');
 
   try {
     await deps.auth.api.registerSSOProvider({
@@ -656,14 +798,22 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
   return json(describe(deps.env, row), 201);
 }
 
-async function patchConnection(deps: Deps, tenantId: string, providerId: string) {
+async function patchConnection(
+  deps: Deps,
+  tenantId: string,
+  providerId: string
+) {
   await requirePermission(deps, tenantId, 'sso:manage');
   const current = await connectionRow(deps, tenantId, providerId);
   const body = await readJson(deps.request);
   const name = str(body, 'name');
   const jitRole = str(body, 'jitRole');
   if (jitRole && !['admin', 'editor', 'reviewer', 'viewer'].includes(jitRole)) {
-    throw new HttpError(400, 'INVALID_ROLE', 'jitRole is admin, editor, reviewer or viewer');
+    throw new HttpError(
+      400,
+      'INVALID_ROLE',
+      'jitRole is admin, editor, reviewer or viewer'
+    );
   }
   if (body.enabled !== undefined && typeof body.enabled !== 'boolean') {
     throw new HttpError(400, 'INVALID_FIELD', 'enabled must be true or false');
@@ -677,7 +827,10 @@ async function patchConnection(deps: Deps, tenantId: string, providerId: string)
     let metadata: string;
     try {
       metadata = await idpMetadata(
-        { metadataXml: str(saml, 'metadataXml'), metadataUrl: str(saml, 'metadataUrl') },
+        {
+          metadataXml: str(saml, 'metadataXml'),
+          metadataUrl: str(saml, 'metadataUrl'),
+        },
         allowPrivate(deps.env)
       );
     } catch (error) {
@@ -686,7 +839,10 @@ async function patchConnection(deps: Deps, tenantId: string, providerId: string)
     await adoptProvider(deps, providerId);
     try {
       await deps.auth.api.updateSSOProvider({
-        body: { providerId, samlConfig: { idpMetadata: { metadata } } } as never,
+        body: {
+          providerId,
+          samlConfig: { idpMetadata: { metadata } },
+        } as never,
         headers: deps.request.headers,
       });
     } catch (error) {
@@ -700,21 +856,39 @@ async function patchConnection(deps: Deps, tenantId: string, providerId: string)
               enabled = COALESCE($5, enabled)
         WHERE tenant_id = $1 AND provider_id = $2
         RETURNING id, provider_id, protocol, name, jit_role, enabled, created_at`,
-      [tenantId, providerId, name ?? null, jitRole ?? null, body.enabled ?? null]
+      [
+        tenantId,
+        providerId,
+        name ?? null,
+        jitRole ?? null,
+        body.enabled ?? null,
+      ]
     )
   );
-  if (!row) throw new HttpError(404, 'CONNECTION_NOT_FOUND', 'no such SSO connection');
+  if (!row)
+    throw new HttpError(404, 'CONNECTION_NOT_FOUND', 'no such SSO connection');
   return json(describe(deps.env, row));
 }
 
-async function deleteConnection(deps: Deps, tenantId: string, providerId: string) {
+async function deleteConnection(
+  deps: Deps,
+  tenantId: string,
+  providerId: string
+) {
   await requirePermission(deps, tenantId, 'sso:manage');
   await connectionRow(deps, tenantId, providerId);
   const [required] = await tx(deps, tenantId, (q) =>
-    q.query<{ sso_required: boolean }>('SELECT sso_required FROM tenants WHERE id = $1', [tenantId])
+    q.query<{ sso_required: boolean }>(
+      'SELECT sso_required FROM tenants WHERE id = $1',
+      [tenantId]
+    )
   );
   if (required?.sso_required) {
-    throw new HttpError(409, 'SSO_REQUIRED', 'turn off the SSO requirement before removing a connection');
+    throw new HttpError(
+      409,
+      'SSO_REQUIRED',
+      'turn off the SSO requirement before removing a connection'
+    );
   }
   await adoptProvider(deps, providerId);
   try {
@@ -727,10 +901,10 @@ async function deleteConnection(deps: Deps, tenantId: string, providerId: string
     throw new HttpError(400, 'SSO_DELETE_FAILED', apiErrorMessage(error));
   }
   await tx(deps, tenantId, (q) =>
-    q.query('DELETE FROM sso_connections WHERE tenant_id = $1 AND provider_id = $2', [
-      tenantId,
-      providerId,
-    ])
+    q.query(
+      'DELETE FROM sso_connections WHERE tenant_id = $1 AND provider_id = $2',
+      [tenantId, providerId]
+    )
   );
   return new Response(null, { status: 204 });
 }

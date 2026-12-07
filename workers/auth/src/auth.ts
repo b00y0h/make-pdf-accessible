@@ -55,7 +55,8 @@ async function ssoRequiredFor(pool: pg.Pool, email: string): Promise<boolean> {
 const ssoRequired = () =>
   new APIError('FORBIDDEN', {
     code: 'SSO_REQUIRED',
-    message: 'Your organization requires single sign-on. Sign in with your organization.',
+    message:
+      'Your organization requires single sign-on. Sign in with your organization.',
   });
 
 export function createAuth(env: Env, pool: pg.Pool) {
@@ -67,7 +68,10 @@ export function createAuth(env: Env, pool: pg.Pool) {
     secret: secretOf(env),
     database: pool,
     telemetry: { enabled: false },
-    trustedOrigins: [...list(env.TRUSTED_ORIGINS), ...(local ? list(env.TRUSTED_IDP_ORIGINS) : [])],
+    trustedOrigins: [
+      ...list(env.TRUSTED_ORIGINS),
+      ...(local ? list(env.TRUSTED_IDP_ORIGINS) : []),
+    ],
     disabledPaths: DISABLED_PATHS,
     emailAndPassword: {
       enabled: true,
@@ -85,7 +89,9 @@ export function createAuth(env: Env, pool: pg.Pool) {
       database: { generateId: () => crypto.randomUUID() },
       useSecureCookies: !local,
       ...(env.COOKIE_DOMAIN
-        ? { crossSubDomainCookies: { enabled: true, domain: env.COOKIE_DOMAIN } }
+        ? {
+            crossSubDomainCookies: { enabled: true, domain: env.COOKIE_DOMAIN },
+          }
         : {}),
     },
     user: {
@@ -95,16 +101,23 @@ export function createAuth(env: Env, pool: pg.Pool) {
         const email = typeof user.email === 'string' ? user.email : '';
         if (source.method === 'sso-saml' || source.method === 'sso-oidc') {
           const providerId = source.sso?.providerId;
-          if (!providerId || !(await providerMayAssert(pool, providerId, email))) {
+          if (
+            !providerId ||
+            !(await providerMayAssert(pool, providerId, email))
+          ) {
             return {
               error: 'email_domain_not_verified',
-              message: "This address is not at one of your organization's verified domains.",
+              message:
+                "This address is not at one of your organization's verified domains.",
             };
           }
           return;
         }
         if (email && (await ssoRequiredFor(pool, email))) {
-          return { error: 'sso_required', message: 'Your organization requires single sign-on.' };
+          return {
+            error: 'sso_required',
+            message: 'Your organization requires single sign-on.',
+          };
         }
       },
     },
@@ -128,8 +141,11 @@ export function createAuth(env: Env, pool: pg.Pool) {
           // Returning password sign-ins are not re-validated by validateUserInfo.
           async before(session, context) {
             if (!context?.path || !PASSWORD_PATHS.has(context.path)) return;
-            const user = await context.context.internalAdapter.findUserById(session.userId);
-            if (user && (await ssoRequiredFor(pool, user.email))) throw ssoRequired();
+            const user = await context.context.internalAdapter.findUserById(
+              session.userId
+            );
+            if (user && (await ssoRequiredFor(pool, user.email)))
+              throw ssoRequired();
           },
         },
       },
@@ -161,7 +177,8 @@ export function createAuth(env: Env, pool: pg.Pool) {
             return {
               action: 'reject',
               code: 'EMAIL_DOMAIN_NOT_VERIFIED',
-              message: "This address is not at one of your organization's verified domains.",
+              message:
+                "This address is not at one of your organization's verified domains.",
             };
           }
           const account = await database.findOne<{ userId: string }>({
@@ -176,7 +193,8 @@ export function createAuth(env: Env, pool: pg.Pool) {
             model: 'user',
             where: [{ field: 'email', value: email }],
           });
-          if (existing) return { action: 'link', userId: existing.id, profile: 'preserve' };
+          if (existing)
+            return { action: 'link', userId: existing.id, profile: 'preserve' };
           return { action: 'continue' };
         },
         provisionUserOnEveryLogin: true,

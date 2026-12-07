@@ -35,9 +35,15 @@ const CONSUMER = new Set([
 
 // Reserved for testing (RFC 2606, RFC 6761): never resolvable, so safe to trust locally.
 const TEST_SUFFIXES = ['.test', '.example', '.localhost', '.invalid'];
-const TEST_EXACT = new Set(['example.com', 'example.org', 'example.net', 'example.edu']);
+const TEST_EXACT = new Set([
+  'example.com',
+  'example.org',
+  'example.net',
+  'example.edu',
+]);
 
-const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
+const DOMAIN =
+  /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
 export function normalizeDomain(value: string): string | null {
   const domain = value.trim().toLowerCase().replace(/\.$/, '');
@@ -52,7 +58,8 @@ export function emailDomain(email: string): string | null {
   return normalizeDomain(email.slice(at + 1));
 }
 
-export const isConsumerDomain = (domain: string): boolean => CONSUMER.has(domain);
+export const isConsumerDomain = (domain: string): boolean =>
+  CONSUMER.has(domain);
 
 export const isTestDomain = (domain: string): boolean =>
   TEST_EXACT.has(domain) || TEST_SUFFIXES.some((s) => domain.endsWith(s));
@@ -73,9 +80,15 @@ export async function resolveTxt(
   fetcher: typeof fetch = fetch
 ): Promise<string[]> {
   const url = `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=TXT`;
-  const response = await fetcher(url, { headers: { accept: 'application/dns-json' } });
-  if (!response.ok) throw new Error(`DNS lookup failed with HTTP ${response.status}`);
-  const body = (await response.json()) as { Status: number; Answer?: DohAnswer[] };
+  const response = await fetcher(url, {
+    headers: { accept: 'application/dns-json' },
+  });
+  if (!response.ok)
+    throw new Error(`DNS lookup failed with HTTP ${response.status}`);
+  const body = (await response.json()) as {
+    Status: number;
+    Answer?: DohAnswer[];
+  };
   if (body.Status !== 0) return [];
   return (body.Answer ?? [])
     .filter((a) => a.type === 16)

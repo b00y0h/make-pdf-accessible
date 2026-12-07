@@ -113,7 +113,7 @@ local-sso:
 	./scripts/local/start.sh --sso
 
 local-sso-e2e:
-	node workers/auth/scripts/e2e-sso.mjs
+	cd workers/auth && pnpm exec playwright install chromium && pnpm e2e:sso
 
 local-e2e:
 	MPA_LOCAL_API=http://127.0.0.1:8787 services/pipeline/.venv/bin/pytest -c /dev/null -p no:cacheprovider -q tests/test_remediate_local.py

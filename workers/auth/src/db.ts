@@ -47,14 +47,20 @@ export async function withContext<T>(
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    for (const [key, name] of Object.entries(SETTINGS) as [keyof Context, string][]) {
+    for (const [key, name] of Object.entries(SETTINGS) as [
+      keyof Context,
+      string,
+    ][]) {
       const value = context[key];
       if (value !== undefined) {
         await client.query('SELECT set_config($1, $2, true)', [name, value]);
       }
     }
     const tx: Tx = {
-      async query<R extends Record<string, unknown>>(text: string, values?: unknown[]) {
+      async query<R extends Record<string, unknown>>(
+        text: string,
+        values?: unknown[]
+      ) {
         const result = await client.query(text, values);
         return result.rows as R[];
       },

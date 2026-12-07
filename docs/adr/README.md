@@ -12,7 +12,7 @@ Amendments: while nothing is deployed to production, an Accepted ADR may be amen
 | [0004](0004-evidence-pack-as-unit-of-delivery.md)             | The signed, immutable evidence pack is the unit of delivery                                                          | Accepted           |
 | [0005](0005-html-first-output.md)                             | HTML first for text-heavy web documents; PDF/UA when it must remain a PDF                                            | Accepted           |
 | [0006](0006-aurora-postgresql-system-of-record.md)            | Managed PostgreSQL as system of record, pipeline state included                                                      | Accepted           |
-| [0007](0007-cognito-identity-with-federation.md)              | Cognito is the identity layer with per-tenant SAML/OIDC federation                                                   | Proposed (on hold) |
+| [0007](0007-cognito-identity-with-federation.md)              | Sign-in on BetterAuth in a Cloudflare Worker, per-tenant SAML/OIDC; tenants and roles in our database                | Accepted           |
 | [0008](0008-pooled-multitenancy-with-tenant-keys.md)          | Pooled multi-tenancy with RLS, tenant-prefixed storage and tenant-scoped KMS keys                                    | Accepted           |
 | [0009](0009-marketing-site-static-export-on-s3-cloudfront.md) | Marketing site as a static Next.js export on Cloudflare Workers static assets                                        | Accepted           |
 | [0010](0010-multi-account-environments.md)                    | Dev and prod accounts; staging in the dev account                                                                    | Accepted           |

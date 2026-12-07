@@ -13,7 +13,12 @@ import { makePool } from './db.ts';
 import { emailDomain } from './domains.ts';
 import { type Env, isLocal, list } from './env.ts';
 import { HttpError, errorResponse, json, readJson, str } from './http.ts';
-import { ensureAppUser, membershipsOf, pickActive, routeForDomain } from './identity.ts';
+import {
+  ensureAppUser,
+  membershipsOf,
+  pickActive,
+  routeForDomain,
+} from './identity.ts';
 import { accountPage, signInPage } from './pages.ts';
 import { type Caller, handleTenantRoutes } from './tenants.ts';
 
@@ -30,7 +35,10 @@ function corsHeaders(env: Env, request: Request): Record<string, string> {
   };
 }
 
-function withHeaders(response: Response, headers: Record<string, string>): Response {
+function withHeaders(
+  response: Response,
+  headers: Record<string, string>
+): Response {
   if (!Object.keys(headers).length) return response;
   const copy = new Response(response.body, response);
   for (const [k, v] of Object.entries(headers)) copy.headers.set(k, v);
@@ -48,11 +56,19 @@ function checkOrigin(env: Env, request: Request) {
   if (!origin) return;
   const self = new URL(env.AUTH_BASE_URL).origin;
   if (origin !== self && !list(env.TRUSTED_ORIGINS).includes(origin)) {
-    throw new HttpError(403, 'ORIGIN_NOT_ALLOWED', 'request from an untrusted origin');
+    throw new HttpError(
+      403,
+      'ORIGIN_NOT_ALLOWED',
+      'request from an untrusted origin'
+    );
   }
 }
 
-async function caller(auth: Auth, request: Request, pool: ReturnType<typeof makePool>) {
+async function caller(
+  auth: Auth,
+  request: Request,
+  pool: ReturnType<typeof makePool>
+) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) throw new HttpError(401, 'SIGN_IN_REQUIRED', 'sign in first');
   const userId = await ensureAppUser(pool, session.user);
@@ -77,13 +93,24 @@ async function route(
   if (url.pathname === BASE_PATH || url.pathname.startsWith(`${BASE_PATH}/`)) {
     return auth.handler(request);
   }
-  if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/sign-in')) {
-    return new Response(signInPage({ local: isLocal(env), trustedOrigins: list(env.TRUSTED_ORIGINS) }), {
-      headers: { 'content-type': 'text/html; charset=utf-8' },
-    });
+  if (
+    request.method === 'GET' &&
+    (url.pathname === '/' || url.pathname === '/sign-in')
+  ) {
+    return new Response(
+      signInPage({
+        local: isLocal(env),
+        trustedOrigins: list(env.TRUSTED_ORIGINS),
+      }),
+      {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      }
+    );
   }
   if (request.method === 'GET' && url.pathname === '/account') {
-    return new Response(accountPage(), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    return new Response(accountPage(), {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
   }
   if (url.pathname === '/health') return json({ ok: true });
 
@@ -92,10 +119,15 @@ async function route(
   if (url.pathname === '/v1/session' && request.method === 'GET') {
     const { session, caller: who } = await caller(auth, request, pool);
     const memberships = await membershipsOf(pool, who.userId);
-    const requested = url.searchParams.get('tenant') ?? request.headers.get('x-tenant-id');
+    const requested =
+      url.searchParams.get('tenant') ?? request.headers.get('x-tenant-id');
     const active = pickActive(memberships, requested);
     if (active === 'forbidden') {
-      throw new HttpError(403, 'NOT_A_MEMBER', 'you are not a member of that tenant');
+      throw new HttpError(
+        403,
+        'NOT_A_MEMBER',
+        'you are not a member of that tenant'
+      );
     }
     return json({
       user: {
@@ -113,7 +145,8 @@ async function route(
   if (url.pathname === '/v1/sign-in/discover' && request.method === 'POST') {
     const body = await readJson(request);
     const domain = emailDomain(str(body, 'email', true));
-    if (!domain) throw new HttpError(400, 'INVALID_EMAIL', 'not an e-mail address');
+    if (!domain)
+      throw new HttpError(400, 'INVALID_EMAIL', 'not an e-mail address');
     const route = await routeForDomain(pool, domain);
     if (route?.providerId) {
       return json({
@@ -123,27 +156,42 @@ async function route(
         ssoRequired: route.ssoRequired,
       });
     }
-    return json({ method: 'password', ssoRequired: Boolean(route?.ssoRequired) });
+    return json({
+      method: 'password',
+      ssoRequired: Boolean(route?.ssoRequired),
+    });
   }
 
-  if (url.pathname === '/v1/tenants' || url.pathname.startsWith('/v1/tenants/')) {
+  if (
+    url.pathname === '/v1/tenants' ||
+    url.pathname.startsWith('/v1/tenants/')
+  ) {
     const { caller: who } = await caller(auth, request, pool);
     const segments = url.pathname.split('/').slice(3).filter(Boolean);
-    return handleTenantRoutes({ env, pool, auth, caller: who, request }, segments);
+    return handleTenantRoutes(
+      { env, pool, auth, caller: who, request },
+      segments
+    );
   }
 
   throw new HttpError(404, 'NOT_FOUND', 'no such route');
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext
+  ): Promise<Response> {
     const cors = corsHeaders(env, request);
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (request.method === 'OPTIONS')
+      return new Response(null, { status: 204, headers: cors });
     const pool = makePool(env.HYPERDRIVE.connectionString);
     try {
       return withHeaders(await route(request, env, pool), cors);
     } catch (error) {
-      if (error instanceof HttpError) return withHeaders(errorResponse(error), cors);
+      if (error instanceof HttpError)
+        return withHeaders(errorResponse(error), cors);
       console.error('auth worker error', error);
       return withHeaders(
         errorResponse(new HttpError(500, 'INTERNAL', 'something went wrong')),

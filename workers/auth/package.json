@@ -12,7 +12,9 @@
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "tsc --noEmit && vitest run"
+    "check": "tsc --noEmit && vitest run",
+    "seed:sso": "node scripts/seed-local-sso.mjs",
+    "e2e:sso": "node scripts/e2e-sso.mjs"
   },
   "dependencies": {
     "@better-auth/sso": "1.7.29",
@@ -23,6 +25,7 @@
     "@cloudflare/workers-types": "5.20261203.1",
     "@types/node": "24.19.4",
     "@types/pg": "8.23.1",
+    "playwright": "1.65.2",
     "typescript": "5.9.3",
     "vitest": "5.1.2",
     "wrangler": "4.171.0"

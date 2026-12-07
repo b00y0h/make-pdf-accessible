@@ -7,7 +7,8 @@
 //
 // The demo owner (demo@example.com) creates both and stays their owner. Idempotent: run it
 // again and it changes nothing. Usage: node scripts/seed-local-sso.mjs [auth base URL]
-const BASE = process.argv[2] ?? process.env.MPA_AUTH_URL ?? 'http://localhost:8788';
+const BASE =
+  process.argv[2] ?? process.env.MPA_AUTH_URL ?? 'http://localhost:8788';
 const KEYCLOAK = process.env.MPA_KEYCLOAK_URL ?? 'http://localhost:8180';
 
 let cookie = '';
@@ -34,7 +35,9 @@ async function call(method, path, body) {
 
 function must(result, what, ok = [200, 201, 204]) {
   if (!ok.includes(result.status)) {
-    throw new Error(`${what}: HTTP ${result.status} ${JSON.stringify(result.data)}`);
+    throw new Error(
+      `${what}: HTTP ${result.status} ${JSON.stringify(result.data)}`
+    );
   }
   return result.data;
 }
@@ -86,7 +89,9 @@ const CAMPUSES = [
  */
 async function trustOurSigningCert(providerId) {
   const metadata = await (
-    await fetch(`${BASE}/api/auth/sso/saml2/sp/metadata?providerId=${providerId}`)
+    await fetch(
+      `${BASE}/api/auth/sso/saml2/sp/metadata?providerId=${providerId}`
+    )
   ).text();
   const cert = metadata.match(/<ds:X509Certificate>([^<]+)</)?.[1];
   if (!cert) throw new Error('our SP metadata has no signing certificate');
@@ -109,18 +114,23 @@ async function trustOurSigningCert(providerId) {
       { headers: auth }
     )
   ).json();
-  if (!client) throw new Error(`Keycloak realm ${providerId} has no client ${entityId}`);
+  if (!client)
+    throw new Error(`Keycloak realm ${providerId} has no client ${entityId}`);
   client.attributes = {
     ...client.attributes,
     'saml.client.signature': 'true',
     'saml.signing.certificate': cert,
   };
-  const res = await fetch(`${KEYCLOAK}/admin/realms/${providerId}/clients/${client.id}`, {
-    method: 'PUT',
-    headers: { ...auth, 'content-type': 'application/json' },
-    body: JSON.stringify(client),
-  });
-  if (!res.ok) throw new Error(`updating the Keycloak client failed: HTTP ${res.status}`);
+  const res = await fetch(
+    `${KEYCLOAK}/admin/realms/${providerId}/clients/${client.id}`,
+    {
+      method: 'PUT',
+      headers: { ...auth, 'content-type': 'application/json' },
+      body: JSON.stringify(client),
+    }
+  );
+  if (!res.ok)
+    throw new Error(`updating the Keycloak client failed: HTTP ${res.status}`);
 }
 
 async function main() {
@@ -147,12 +157,26 @@ async function main() {
       tenant = { tenantId: created.tenantId };
     }
     const t = `/v1/tenants/${tenant.tenantId}`;
-    must(await call('POST', `${t}/domains`, { domain: campus.domain }), 'claim domain');
-    must(await call('POST', `${t}/domains/${campus.domain}/verify`), 'verify domain');
+    must(
+      await call('POST', `${t}/domains`, { domain: campus.domain }),
+      'claim domain'
+    );
+    must(
+      await call('POST', `${t}/domains/${campus.domain}/verify`),
+      'verify domain'
+    );
 
-    const { connections } = must(await call('GET', `${t}/sso`), 'list connections');
-    if (!connections.some((c) => c.providerId === campus.connection.providerId)) {
-      must(await call('POST', `${t}/sso`, campus.connection), `add ${campus.slug} SSO`);
+    const { connections } = must(
+      await call('GET', `${t}/sso`),
+      'list connections'
+    );
+    if (
+      !connections.some((c) => c.providerId === campus.connection.providerId)
+    ) {
+      must(
+        await call('POST', `${t}/sso`, campus.connection),
+        `add ${campus.slug} SSO`
+      );
     }
     if (campus.connection.protocol === 'saml') {
       await trustOurSigningCert(campus.connection.providerId);

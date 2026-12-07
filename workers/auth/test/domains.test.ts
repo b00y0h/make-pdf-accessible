@@ -45,11 +45,18 @@ describe('domains', () => {
     const fetcher = (async (url: string) => {
       asked.push(url);
       return new Response(
-        JSON.stringify({ Status: 0, Answer: [{ type: 16, data: '"mpa-verify=tok"' }] })
+        JSON.stringify({
+          Status: 0,
+          Answer: [{ type: 16, data: '"mpa-verify=tok"' }],
+        })
       );
     }) as unknown as typeof fetch;
-    expect(await hasVerificationRecord('campus.edu', 'mpa-verify=tok', fetcher)).toBe(true);
-    expect(await hasVerificationRecord('campus.edu', 'mpa-verify=other', fetcher)).toBe(false);
+    expect(
+      await hasVerificationRecord('campus.edu', 'mpa-verify=tok', fetcher)
+    ).toBe(true);
+    expect(
+      await hasVerificationRecord('campus.edu', 'mpa-verify=other', fetcher)
+    ).toBe(false);
     expect(asked[0]).toContain('name=_mpa-verify.campus.edu');
   });
 });

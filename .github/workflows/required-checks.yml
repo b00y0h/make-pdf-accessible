@@ -57,6 +57,7 @@ jobs:
       db: ${{ steps.diff.outputs.db }}
       pipeline_containers: ${{ steps.diff.outputs.pipeline_containers }}
       pipeline_worker: ${{ steps.diff.outputs.pipeline_worker }}
+      auth_worker: ${{ steps.diff.outputs.auth_worker }}
       javascript: ${{ steps.diff.outputs.javascript }}
       dashboard: ${{ steps.diff.outputs.dashboard }}
       build: ${{ steps.diff.outputs.build }}
@@ -89,6 +90,9 @@ jobs:
             [pipeline_containers]='^services/pipeline/|^docker-compose\.yml$'
             # pipeline-worker: the Worker plus the db and pipeline packages it runs end to end.
             [pipeline_worker]='^workers/pipeline/|^services/(db|pipeline)/|^docker-compose\.yml$|^tests/'
+            # auth-worker: sign-in and SSO (workers/auth) against Keycloak, and the jobs API's
+            # session check, which it runs too.
+            [auth_worker]='^workers/(auth|pipeline)/|^services/db/|^docker-compose\.yml$|^scripts/local/keycloak/'
             # javascript-tests: type-check, lint and unit tests across the pnpm workspace.
             [javascript]="^(apps|web|dashboard|integrations|packages)/|$ROOT_JS"
             [dashboard]="^dashboard/|^packages/|$ROOT_JS"
@@ -442,6 +446,100 @@ jobs:
           cat "$RUNNER_TEMP/wrangler.log" || true
           docker compose --profile pipeline logs moto validator-verapdf || true
 
+  # Sign-in and campus SSO (ADR-0007, workers/auth). Type-checks and unit-tests the Worker, then
+  # signs in for real in a browser against Keycloak's SAML and OIDC test campuses, with the jobs
+  # API running beside it to check sessions through the service binding.
+  auth-worker:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.auth_worker == 'true' }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      DATABASE_MIGRATOR_URL: postgresql://migrator:migrator_dev@localhost:5432/mpa
+      DATABASE_URL: postgresql://app_rw:app_rw_dev@localhost:5432/mpa
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: |
+            workers/auth/pnpm-lock.yaml
+            workers/pipeline/pnpm-lock.yaml
+
+      - name: Install the Workers' dependencies
+        run: |
+          (cd workers/auth && pnpm install --ignore-workspace --frozen-lockfile)
+          (cd workers/pipeline && pnpm install --ignore-workspace --frozen-lockfile)
+
+      - name: Type-check and unit-test the auth Worker
+        working-directory: workers/auth
+        run: pnpm check
+
+      - name: Start Keycloak (SAML and OIDC test campuses)
+        run: docker compose --profile sso up -d --wait keycloak
+
+      - name: Migrate and seed Postgres (as make db-up does)
+        run: |
+          python -m pip install --upgrade pip
+          pip install ./services/db
+          psql -v ON_ERROR_STOP=1 -f services/db/docker/init-migrator.sql
+          mpa-db setup
+
+      - name: Start the auth Worker and the jobs API
+        run: |
+          workers/auth/scripts/dev-sp-key.sh
+          (cd workers/auth && nohup pnpm exec wrangler dev --port 8788 > "$RUNNER_TEMP/auth.log" 2>&1 &)
+          (cd workers/pipeline && nohup pnpm exec wrangler dev --enable-containers=false --port 8787 > "$RUNNER_TEMP/pipeline.log" 2>&1 &)
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8788/health >/dev/null && curl -sf http://127.0.0.1:8787/healthz >/dev/null && exit 0
+            sleep 1
+          done
+          echo "the Workers did not start"
+          exit 1
+
+      - name: Set up the campus tenants through the admin API
+        working-directory: workers/auth
+        run: pnpm seed:sso
+
+      - name: Sign in through SAML and OIDC in a browser
+        working-directory: workers/auth
+        run: |
+          pnpm exec playwright install --with-deps chromium
+          pnpm e2e:sso
+
+      - name: Logs
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/auth.log" || true
+          cat "$RUNNER_TEMP/pipeline.log" || true
+          docker compose --profile sso logs keycloak || true
+
   # JavaScript/TypeScript tests
   javascript-tests:
     needs: changes
@@ -661,6 +759,7 @@ jobs:
       - pipeline-tests
       - pipeline-containers
       - pipeline-worker
+      - auth-worker
       - db-tests
       - javascript-tests
       - dashboard-auth-tests
@@ -681,6 +780,7 @@ jobs:
             db-tests ${{ needs.db-tests.result }} ${{ needs.changes.outputs.db }}
             pipeline-containers ${{ needs.pipeline-containers.result }} ${{ needs.changes.outputs.pipeline_containers }}
             pipeline-worker ${{ needs.pipeline-worker.result }} ${{ needs.changes.outputs.pipeline_worker }}
+            auth-worker ${{ needs.auth-worker.result }} ${{ needs.changes.outputs.auth_worker }}
             javascript-tests ${{ needs.javascript-tests.result }} ${{ needs.changes.outputs.javascript }}
             dashboard-auth-tests ${{ needs.dashboard-auth-tests.result }} ${{ needs.changes.outputs.dashboard }}
             build-verification ${{ needs.build-verification.result }} ${{ needs.changes.outputs.build }}

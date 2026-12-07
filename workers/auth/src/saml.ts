@@ -2,7 +2,8 @@
 // prototypes/shibboleth-cognito/RESULTS.md).
 
 /** Ask for a stable, opaque per-service identifier; transient IDs change every sign-in. */
-export const NAMEID_PERSISTENT = 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
+export const NAMEID_PERSISTENT =
+  'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent';
 
 /**
  * Attribute names to read, by preset. InCommon and most Shibboleth campuses release
@@ -23,7 +24,8 @@ export const MAPPING_PRESETS = {
   entra: {
     email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
     name: 'http://schemas.microsoft.com/identity/claims/displayname',
-    firstName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
+    firstName:
+      'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname',
     lastName: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname',
   },
   basic: {
@@ -53,8 +55,11 @@ const xmlAttr = (value: string): string =>
 
 /** The base64 body of a PEM certificate, as X509Certificate elements want it. */
 export function pemBody(pem: string): string {
-  const match = pem.match(/-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/);
-  if (!match?.[1]) throw new Error('SAML_SP_CERTIFICATE is not a PEM certificate');
+  const match = pem.match(
+    /-----BEGIN CERTIFICATE-----([\s\S]+?)-----END CERTIFICATE-----/
+  );
+  if (!match?.[1])
+    throw new Error('SAML_SP_CERTIFICATE is not a PEM certificate');
   return match[1].replace(/\s+/g, '');
 }
 
@@ -90,22 +95,33 @@ export async function idpMetadata(
   fetcher: typeof fetch = fetch
 ): Promise<string> {
   if (input.metadataXml) return input.metadataXml;
-  if (!input.metadataUrl) throw new Error('send saml.metadataXml or saml.metadataUrl');
+  if (!input.metadataUrl)
+    throw new Error('send saml.metadataXml or saml.metadataUrl');
   let url: URL;
   try {
     url = new URL(input.metadataUrl);
   } catch {
     throw new Error('saml.metadataUrl is not a URL');
   }
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && allowHttp(url))) {
+  if (
+    url.protocol !== 'https:' &&
+    !(url.protocol === 'http:' && allowHttp(url))
+  ) {
     throw new Error('saml.metadataUrl must use https');
   }
   const response = await fetcher(url.toString(), {
-    headers: { accept: 'application/samlmetadata+xml, application/xml, text/xml' },
+    headers: {
+      accept: 'application/samlmetadata+xml, application/xml, text/xml',
+    },
   });
-  if (!response.ok) throw new Error(`fetching the IdP metadata failed with HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(
+      `fetching the IdP metadata failed with HTTP ${response.status}`
+    );
   const text = await response.text();
-  if (text.length > MAX_METADATA) throw new Error('the IdP metadata is larger than 100 KB');
-  if (!text.includes('EntityDescriptor')) throw new Error('the URL did not return SAML metadata');
+  if (text.length > MAX_METADATA)
+    throw new Error('the IdP metadata is larger than 100 KB');
+  if (!text.includes('EntityDescriptor'))
+    throw new Error('the URL did not return SAML metadata');
   return text;
 }

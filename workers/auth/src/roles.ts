@@ -2,7 +2,14 @@
 // a token or an assertion never carries one. Permissions use the same words as API key
 // scopes, so the pipeline API checks one list whether the caller is a person or a key.
 
-export const ROLES = ['owner', 'admin', 'editor', 'reviewer', 'viewer', 'billing'] as const;
+export const ROLES = [
+  'owner',
+  'admin',
+  'editor',
+  'reviewer',
+  'viewer',
+  'billing',
+] as const;
 export type Role = (typeof ROLES)[number];
 
 export const PERMISSIONS = [
@@ -21,7 +28,13 @@ const READ: Permission[] = ['jobs:read', 'documents:read', 'evidence:read'];
 
 const GRANTS: Record<Role, readonly Permission[]> = {
   owner: PERMISSIONS,
-  admin: [...READ, 'jobs:write', 'review:write', 'members:manage', 'sso:manage'],
+  admin: [
+    ...READ,
+    'jobs:write',
+    'review:write',
+    'members:manage',
+    'sso:manage',
+  ],
   editor: [...READ, 'jobs:write', 'review:write'],
   reviewer: [...READ, 'review:write'],
   viewer: READ,
