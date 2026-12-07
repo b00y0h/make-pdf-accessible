@@ -663,21 +663,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # Until the AWS setup is done there is no deploy role to assume. A push to main then
-      # skips the deploy with a notice instead of failing. A manual run still fails, because
-      # someone asked for a deploy. The check runs inside the job so it also sees
-      # environment-scoped secrets.
+      - name: Download build artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: web-build-${{ needs.test-and-build.outputs.build_version }}
+          path: ./artifacts
+
+      # The deploy needs a role to assume and a static export to upload. S3 and CloudFront
+      # can only serve a static export, and web/ builds as a server-rendered Next.js app (it
+      # uses rewrites(), headers() and the dynamic documents/[id] route), with no hosting
+      # target under ADR-0013 until it is retired (docs/ADR-COMPLETION-PLAN.md, Spec 6).
+      # The <env>-web role also exists for the marketing site, so a role alone does not mean
+      # this app is deployable. A push to main then skips the deploy with a notice instead of
+      # failing. A manual run still fails, because someone asked for a deploy. The check runs
+      # inside the job so it also sees environment-scoped secrets, and before anything in AWS
+      # changes.
       - name: Check deploy configuration
         id: preflight
         env:
           DEPLOY_ROLE_ARN: ${{ secrets.AWS_WEB_DEPLOY_ROLE_ARN }}
         run: |
-          if [ -n "$DEPLOY_ROLE_ARN" ]; then
+          if [ -z "$DEPLOY_ROLE_ARN" ]; then
+            MESSAGE="The web app was not deployed: AWS_WEB_DEPLOY_ROLE_ARN is not set for the $TARGET_ENVIRONMENT-web environment."
+          elif [ ! -f artifacts/web/out/index.html ]; then
+            MESSAGE="The web app was not deployed: the build has no static export (web/out/index.html), so S3 and CloudFront cannot serve it. Make web/ a static export (output: 'export') or deploy it to a host that runs Next.js."
+          else
+            echo "Static export found: $(find artifacts/web/out -type f | wc -l) files"
             echo "enabled=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "enabled=false" >> "$GITHUB_OUTPUT"
-          MESSAGE="The web app was not deployed: AWS_WEB_DEPLOY_ROLE_ARN is not set for the $TARGET_ENVIRONMENT-web environment."
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             echo "::error::$MESSAGE"
             exit 1
@@ -688,25 +703,6 @@ jobs:
             echo ""
             echo "$MESSAGE"
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Download build artifacts
-        if: steps.preflight.outputs.enabled == 'true'
-        uses: actions/download-artifact@v8
-        with:
-          name: web-build-${{ needs.test-and-build.outputs.build_version }}
-          path: ./artifacts
-
-      # S3 and CloudFront can only serve a static export. A server-rendered build has no
-      # index.html, so stop here, before anything in AWS changes, instead of publishing a
-      # site without the app in it.
-      - name: Check for a static export
-        if: steps.preflight.outputs.enabled == 'true'
-        run: |
-          if [ ! -f artifacts/web/out/index.html ]; then
-            echo "::error::The web build has no static export (web/out/index.html), so S3 and CloudFront cannot serve it. web/ builds as a server-rendered Next.js app (it uses rewrites(), headers() and the dynamic documents/[id] route). Make it a static export (output: 'export') or deploy it to a host that runs Next.js."
-            exit 1
-          fi
-          echo "Static export found: $(find artifacts/web/out -type f | wc -l) files"
 
       - name: Configure AWS credentials
         if: steps.preflight.outputs.enabled == 'true'

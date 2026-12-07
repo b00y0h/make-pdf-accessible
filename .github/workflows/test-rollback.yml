@@ -1,9 +1,11 @@
 name: Test Rollback Procedures
 
 on:
-  schedule:
-    # Run rollback tests weekly on Sundays at 2 AM UTC
-    - cron: '0 2 * * 0'
+  # Manual only. These tests target the old AWS Lambda, API Gateway and CloudFront
+  # deployment, which ADR-0013 replaced with Cloudflare, so a weekly schedule failed every
+  # Sunday (no AWS credentials, nothing to roll back) and its auto-rollback test also
+  # dispatched real Emergency Rollback runs. Bring the schedule back once rollback is
+  # rewritten for the Cloudflare stacks.
   workflow_dispatch:
     inputs:
       test_environment:
