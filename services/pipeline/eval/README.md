@@ -29,10 +29,12 @@ passing veraPDF. After an improvement, copy `latest.json` over `baseline.json`.
 ## Honest reading of the scores
 
 - Eleven documents were used while the in-house engine's heuristics were written, so their
-  scores are optimistic. Two are **held out** (`held_out: true`): their expectations were
-  written before the engine ever ran on them. They are the better guide, and there should be
-  many more of them.
-- The scanned pages pass veraPDF only because the whole page becomes one Figure with
+  scores are optimistic. Fifteen are **held out** (`held_out: true`): their expectations were
+  written before the engine ever ran on them, and nothing was tuned on them afterwards. The
+  summary in `results/latest.md` scores the two sets separately; the held-out row is the one
+  to trust. Add documents to it before tuning, and once a held-out document has been used to
+  fix the engine, set `held_out` to false.
+- The scanned pages (four of them held out) pass veraPDF only because the whole page becomes one Figure with
   placeholder alt text. Their text comes from the OCR step (`tasks/ocr.py`), which needs
   `tesseract` and is not part of the engine eval.
 - Remaining veraPDF failures on the in-house engine are mostly the source file's own font
@@ -44,24 +46,42 @@ passing veraPDF. After an improvement, copy `latest.json` over `baseline.json`.
 Every file may be committed and redistributed under the licence given. `corpus.json` holds
 each file's source URL, SHA-256 and licence.
 
-| File                               | Licence                                           | Source and attribution                                                                                                         |
-| ---------------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| federal-register-2020-17221.pdf    | Public domain (US Government work, 17 U.S.C. 105) | 85 FR 47698, Federal Register, 6 August 2020 (Government Publishing Office), via pdfplumber's test files                       |
-| nics-background-checks-2015-11.pdf | Public domain (US Government work)                | FBI NICS Firearm Checks, November 2015, via pdfplumber's test files                                                            |
-| senate-expenditures.pdf            | Public domain (US Government work)                | Report of the Secretary of the Senate, page B-1191, via pdfplumber's test files                                                |
-| multicolumn.pdf                    | CC BY-SA 4.0                                      | py-pdf/sample-files 026                                                                                                        |
-| google-doc-document.pdf            | CC BY-SA 4.0                                      | py-pdf/sample-files 011                                                                                                        |
-| pdflatex-outline.pdf               | CC BY-SA 4.0                                      | py-pdf/sample-files 006                                                                                                        |
-| libreoffice-link.pdf               | CC BY-SA 4.0                                      | py-pdf/sample-files 016                                                                                                        |
-| libre-office-writer.pdf            | CC BY-SA 4.0                                      | py-pdf/sample-files 002                                                                                                        |
-| habibi.pdf                         | CC BY-SA 4.0                                      | py-pdf/sample-files 015                                                                                                        |
-| geotopo-excerpt.pdf                | CC BY-SA 4.0                                      | py-pdf/sample-files 009, "Geometrie und Topologie" lecture notes by Martin Thoma; **modified**: pages 9 to 14 of 117 extracted |
-| c03-29.pdf                         | Public domain                                     | Adventures of Huckleberry Finn, page 29 (Project Gutenberg scan), via OCRmyPDF's test resources                                |
-| multipage.pdf                      | Public domain                                     | Book scans from OCRmyPDF's test resources; **modified**: pages 1 to 3 of 6 kept                                                |
-| linn.pdf                           | GFDL 1.2 or later, or CC BY-SA 3.0                | LinnSequencer brochure (Wikimedia Commons), via OCRmyPDF's test resources                                                      |
+| File                                 | Licence                                           | Source and attribution                                                                                                                                                     |
+| ------------------------------------ | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| federal-register-2020-17221.pdf      | Public domain (US Government work, 17 U.S.C. 105) | 85 FR 47698, Federal Register, 6 August 2020 (Government Publishing Office), via pdfplumber's test files                                                                   |
+| nics-background-checks-2015-11.pdf   | Public domain (US Government work)                | FBI NICS Firearm Checks, November 2015, via pdfplumber's test files                                                                                                        |
+| senate-expenditures.pdf              | Public domain (US Government work)                | Report of the Secretary of the Senate, page B-1191, via pdfplumber's test files                                                                                            |
+| multicolumn.pdf                      | CC BY-SA 4.0                                      | py-pdf/sample-files 026                                                                                                                                                    |
+| google-doc-document.pdf              | CC BY-SA 4.0                                      | py-pdf/sample-files 011                                                                                                                                                    |
+| pdflatex-outline.pdf                 | CC BY-SA 4.0                                      | py-pdf/sample-files 006                                                                                                                                                    |
+| libreoffice-link.pdf                 | CC BY-SA 4.0                                      | py-pdf/sample-files 016                                                                                                                                                    |
+| libre-office-writer.pdf              | CC BY-SA 4.0                                      | py-pdf/sample-files 002                                                                                                                                                    |
+| habibi.pdf                           | CC BY-SA 4.0                                      | py-pdf/sample-files 015                                                                                                                                                    |
+| geotopo-excerpt.pdf                  | CC BY-SA 4.0                                      | py-pdf/sample-files 009, "Geometrie und Topologie" lecture notes by Martin Thoma; **modified**: pages 9 to 14 of 117 extracted                                             |
+| c03-29.pdf                           | Public domain                                     | Adventures of Huckleberry Finn, page 29 (Project Gutenberg scan), via OCRmyPDF's test resources                                                                            |
+| multipage.pdf                        | Public domain                                     | Book scans from OCRmyPDF's test resources; **modified**: pages 1 to 3 of 6 kept                                                                                            |
+| linn.pdf                             | GFDL 1.2 or later, or CC BY-SA 3.0                | LinnSequencer brochure (Wikimedia Commons), via OCRmyPDF's test resources                                                                                                  |
+| irs-notice-1036.pdf                  | Public domain (US Government work)                | IRS Notice 1036 (Rev. December 2010), via tabula-java's test resources (`us-007.pdf`)                                                                                      |
+| census-statab-2012-table-324.pdf     | Public domain (US Government work)                | US Census Bureau, Statistical Abstract of the United States: 2012, page 206, via tabula-java's test resources (`12s0324.pdf`)                                              |
+| epa-pesticides-sales.pdf             | Public domain (US Government work)                | US EPA, Pesticides Industry Sales and Usage 1994/95, pages 16 and 17, via tabula-java's test resources (`us-024.pdf`)                                                      |
+| bls-monthly-labor-review.pdf         | Public domain (US Government work)                | BLS Monthly Labor Review, January 2012, page 65, via tabula-java's test resources (`labor.pdf`)                                                                            |
+| nces-pirls-2011-excerpt.pdf          | Public domain (US Government work)                | NCES, Highlights From PIRLS 2011, pages A-5 and A-6, via tabula-java's test resources (`us-020.pdf`); **modified**: 2 of 6 pages                                           |
+| scotus-transcript-p1.pdf             | Public domain (US Government work)                | Supreme Court of the United States, Knowles v. Mirzayance oral argument transcript, page 1, via pdfplumber's test files                                                    |
+| tidyverse-data-import-cheatsheet.pdf | CC BY-SA 4.0                                      | "Data import with the tidyverse" cheat sheet, Posit Software, PBC (rstudio/cheatsheets); **modified**: page 1 of 2 kept                                                    |
+| pdflatex-forms.pdf                   | CC BY-SA 4.0                                      | py-pdf/sample-files 010                                                                                                                                                    |
+| libreoffice-form.pdf                 | CC BY-SA 4.0                                      | py-pdf/sample-files 012                                                                                                                                                    |
+| wikipedia-ocr-printout-scan.pdf      | CC BY-SA 3.0                                      | Scan of a printout of the English Wikipedia article "Optical character recognition" (Wikipedia contributors), via OCRmyPDF's test resources (`epson.pdf`)                  |
+| wikipedia-de-linux-scan.pdf          | CC BY-SA 3.0                                      | Scan of a printout of the German Wikipedia article "Linux" (its contributors), via OCRmyPDF's test resources (`masks.pdf`)                                                 |
+| ecdl-paris-2001-slides.pdf           | CC0 1.0                                           | Chris Rusbridge, "JISC Digital Library initiatives" (ECDL 1999), openpreserve/format-corpus; **modified**: converted from PowerPoint with LibreOffice, slides 1 to 4 of 16 |
+| elib-oxford-1998-slides.pdf          | CC0 1.0                                           | Chris Rusbridge, "The DNER and eLib" (UNC seminar 1998), openpreserve/format-corpus; **modified**: converted from PowerPoint with LibreOffice, slides 1 to 3 of 38         |
 
 py-pdf/sample-files: <https://github.com/py-pdf/sample-files>. pdfplumber test files:
 <https://github.com/jsvine/pdfplumber>. OCRmyPDF test resources:
-<https://github.com/ocrmypdf/OCRmyPDF>. CC BY-SA 4.0:
-<https://creativecommons.org/licenses/by-sa/4.0/>. The share-alike terms apply to those files
-(and to the two excerpts above) only, not to the code in this repository.
+<https://github.com/ocrmypdf/OCRmyPDF>. tabula-java test resources:
+<https://github.com/tabulapdf/tabula-java>. rstudio/cheatsheets:
+<https://github.com/rstudio/cheatsheets>. openpreserve/format-corpus:
+<https://github.com/openpreserve/format-corpus>. CC BY-SA 4.0:
+<https://creativecommons.org/licenses/by-sa/4.0/>; CC BY-SA 3.0:
+<https://creativecommons.org/licenses/by-sa/3.0/>. The share-alike terms apply to those files
+(and to the excerpts above) only, not to the code in this repository. The slide decks'
+footer date is the day they were converted, not the talk's date.

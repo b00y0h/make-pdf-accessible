@@ -297,6 +297,352 @@
           "Definition 8"
         ]
       }
+    },
+    {
+      "file": "irs-notice-1036.pdf",
+      "category": "born-digital, two columns, layout tables, logo, bullet list (held out)",
+      "pages": 2,
+      "held_out": true,
+      "sha256": "0362973d6150f1af4cc5ebf1f15808bbf3d161090f9ab68be7523c90c26f1eb6",
+      "source": "https://raw.githubusercontent.com/tabulapdf/tabula-java/master/src/test/resources/technology/tabula/us-007.pdf",
+      "origin": "IRS Notice 1036 (Rev. December 2010), via tabula-java's test resources",
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "expect": {
+        "headings": [
+          "Early Release Copies of the 2011 Percentage Method Tables for Income Tax Withholding",
+          "Percentage Method Tables for Income Tax Withholding",
+          "Withholding Adjustment for Nonresident Aliens"
+        ],
+        "tables": 2,
+        "th": [
+          "Payroll Period",
+          "One Withholding Allowance",
+          "Add Additional"
+        ],
+        "td": [
+          "142.31",
+          "80.80"
+        ],
+        "figures": 1,
+        "lists": 1,
+        "artifacts": [
+          "Catalog No. 21974B"
+        ],
+        "order": [
+          "Early Release Copies",
+          "2011 withholding tables.",
+          "Making Work Pay credit.",
+          "a portion of the credit throughout the year",
+          "Attached are early release copies",
+          "Withholding Adjustment for Nonresident Aliens",
+          "Instructions. To figure how much income tax"
+        ]
+      }
+    },
+    {
+      "file": "census-statab-2012-table-324.pdf",
+      "category": "born-digital, two dense statistical tables with grouped headers, running foot (held out)",
+      "pages": 1,
+      "held_out": true,
+      "sha256": "092853e4af150d1c72f474a59ce902305e8675c1d04059d5e2af4a628bc6dfbd",
+      "source": "https://raw.githubusercontent.com/tabulapdf/tabula-java/master/src/test/resources/technology/tabula/12s0324.pdf",
+      "origin": "US Census Bureau, Statistical Abstract of the United States: 2012, page 206 (tables 324-325), via tabula-java's test resources",
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "expect": {
+        "headings": [
+          "Table 324. Arrests by Sex and Age: 2009",
+          "Table 325. Arrests by Race: 2009"
+        ],
+        "tables": 2,
+        "th": [
+          "Offense charged",
+          "Under 18 years",
+          "Asian Pacific Islander"
+        ],
+        "td": [
+          "11,062.6",
+          "10,690,561"
+        ],
+        "artifacts": [
+          "Statistical Abstract of the United States: 2012"
+        ]
+      }
+    },
+    {
+      "file": "epa-pesticides-sales.pdf",
+      "category": "born-digital, ruled table with spanning headers, flow-chart figure (held out)",
+      "pages": 2,
+      "held_out": true,
+      "sha256": "0621ef695e71725ae2ec262f7d90921995d565fd6008a544468ad7a0ee0bfdd5",
+      "source": "https://raw.githubusercontent.com/tabulapdf/tabula-java/master/src/test/resources/technology/tabula/us-024.pdf",
+      "origin": "US EPA, Pesticides Industry Sales and Usage: 1994 and 1995 Market Estimates, pages 16-17, via tabula-java's test resources",
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "expect": {
+        "tables": 1,
+        "th": [
+          "Category",
+          "Active Ingredient (in billions of lbs.)",
+          "Sales Value (in billions of dollars)"
+        ],
+        "td": [
+          "7.0",
+          "Net Supply/Usage"
+        ],
+        "captions": [
+          "Table 6."
+        ],
+        "figures": 1,
+        "artifacts": [
+          "Pesticides Industry Sales And Usage"
+        ]
+      }
+    },
+    {
+      "file": "bls-monthly-labor-review.pdf",
+      "category": "born-digital magazine article, two columns, side notes, drop cap (held out)",
+      "pages": 1,
+      "held_out": true,
+      "sha256": "cc4b4e4249ee98f7248fbcb3a1dbad52b62d44bc52c73e96234dbdca6ea3bab9",
+      "source": "https://raw.githubusercontent.com/tabulapdf/tabula-java/master/src/test/resources/technology/tabula/labor.pdf",
+      "origin": "US Bureau of Labor Statistics, Monthly Labor Review, January 2012, page 65, via tabula-java's test resources",
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "expect": {
+        "headings": [
+          "Industry employment and output projections to 2020"
+        ],
+        "not_headings": [
+          "Richard Henderson"
+        ],
+        "artifacts": [
+          "Monthly Labor Review"
+        ],
+        "order": [
+          "Industry employment and output projections to 2020",
+          "The health care and social assistance sector",
+          "second since the recession that began in",
+          "will add 19.7 million jobs and is expected to",
+          "reach 150.2 million in 2020"
+        ]
+      }
+    },
+    {
+      "file": "nces-pirls-2011-excerpt.pdf",
+      "category": "born-digital report: two columns, run-in headings, footnote, then a full-page data table (held out); pages 1-2 of 6",
+      "pages": 2,
+      "held_out": true,
+      "sha256": "5e5a9617329f608199a1bbac06230f425d67910bd03093d84f8ff4532bf3e4d1",
+      "source": "https://raw.githubusercontent.com/tabulapdf/tabula-java/master/src/test/resources/technology/tabula/us-020.pdf",
+      "origin": "US National Center for Education Statistics, Highlights From PIRLS 2011, appendix A (pages A-5 and A-6), via tabula-java's test resources; trimmed to the first 2 pages",
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "expect": {
+        "artifacts": [
+          "HIGHLIGHTS FROM PIRLS 2011"
+        ],
+        "tables": 1,
+        "th": [
+          "Education system",
+          "Weighted student response rate"
+        ],
+        "td": [
+          "Trinidad and Tobago"
+        ],
+        "order": [
+          "where Y denotes the set of responding",
+          "Classroom sample.",
+          "Student sample.",
+          "with disabilities who had been mainstreamed) or because",
+          "they were non-English-language speakers",
+          "Combined participation rates.",
+          "Tables A-1 and A-2 are extracts"
+        ],
+        "headings": [
+          "Table A-1. Coverage of target populations"
+        ]
+      }
+    },
+    {
+      "file": "scotus-transcript-p1.pdf",
+      "category": "born-digital court transcript, numbered lines, monospaced layout (held out)",
+      "pages": 1,
+      "held_out": true,
+      "sha256": "c63508c7b195e6b6c398311fb1f3a36de31f604e3ae94b486a6776f1f144b379",
+      "source": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/scotus-transcript-p1.pdf",
+      "origin": "Supreme Court of the United States, Knowles v. Mirzayance, No. 07-1315, oral argument transcript page 1 (13 January 2009)",
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "expect": {
+        "artifacts": [
+          "Alderson Reporting Company",
+          "Official - Subject to Final Review"
+        ],
+        "order": [
+          "IN THE SUPREME COURT OF THE UNITED STATES",
+          "MICHAEL A. KNOWLES",
+          "Washington, D.C.",
+          "The above-entitled matter came on for oral",
+          "STEVEN E. MERCER"
+        ]
+      }
+    },
+    {
+      "file": "tidyverse-data-import-cheatsheet.pdf",
+      "category": "born-digital cheat sheet: three columns, many small sections, logos, lists (held out); page 1 of 2",
+      "pages": 1,
+      "held_out": true,
+      "sha256": "0ccaa78f26590ef3a01965c828589fbb2f5f552b43cc31fee99e136e339c1147",
+      "source": "https://raw.githubusercontent.com/rstudio/cheatsheets/main/data-import.pdf",
+      "origin": "Posit Software, PBC: Data import with the tidyverse cheat sheet (readr 2.2.0, updated 2026-08), rstudio/cheatsheets; trimmed to page 1",
+      "licence": "CC-BY-SA-4.0 (as printed on the sheet; the rstudio/cheatsheets repository is CC-BY-4.0)",
+      "expect": {
+        "headings": [
+          "Read Tabular Data with readr",
+          "Save Data with readr",
+          "Column Specification with readr"
+        ],
+        "lists": 2,
+        "figures": 1,
+        "order": [
+          "Read Tabular Data with readr",
+          "Save Data with readr",
+          "One of the first steps of a project",
+          "Column Specification with readr"
+        ]
+      }
+    },
+    {
+      "file": "pdflatex-forms.pdf",
+      "category": "born-digital (pdfTeX) AcroForm: text field, check box, button (held out)",
+      "pages": 1,
+      "held_out": true,
+      "sha256": "fc6265298caafffeee9dd2d7f3ae2e53ab9f61ec0561369429d442f731d339da",
+      "source": "https://raw.githubusercontent.com/py-pdf/sample-files/main/010-pdflatex-forms/pdflatex-forms.pdf",
+      "origin": "py-pdf/sample-files 010",
+      "licence": "CC-BY-SA-4.0",
+      "expect": {
+        "forms": 3,
+        "text": [
+          "Name",
+          "Check",
+          "Submit"
+        ]
+      }
+    },
+    {
+      "file": "libreoffice-form.pdf",
+      "category": "born-digital (LibreOffice) AcroForm: text fields, radio buttons, check boxes, list box (held out)",
+      "pages": 1,
+      "held_out": true,
+      "sha256": "9105eeef8c8cafdb141b7edd768a5e08adffe320d1d4f89e1a7112a2b37d1c57",
+      "source": "https://raw.githubusercontent.com/py-pdf/sample-files/main/012-libreoffice-form/libreoffice-form.pdf",
+      "origin": "py-pdf/sample-files 012",
+      "licence": "CC-BY-SA-4.0",
+      "expect": {
+        "headings": [
+          "Example for a Form"
+        ],
+        "forms": 8,
+        "text": [
+          "Agree to privacy policy",
+          "Nationality:"
+        ]
+      }
+    },
+    {
+      "file": "wikipedia-ocr-printout-scan.pdf",
+      "category": "scanned printout of a web page: headings, boxed contents list, running head and foot (no text layer, held out)",
+      "pages": 1,
+      "held_out": true,
+      "sha256": "3fce2d6e5baffec839ffc86b7c91903b139399392ea76a09bdfcca40cb8b5a4d",
+      "source": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/epson.pdf",
+      "origin": "Scan of a printout of the English Wikipedia article \"Optical character recognition\" (14 September 2016), via OCRmyPDF's test resources",
+      "licence": "CC-BY-SA-3.0 (Wikipedia contributors)",
+      "expect": {
+        "headings": [
+          "Optical character recognition",
+          "Contents",
+          "History"
+        ],
+        "lists": 1,
+        "artifacts": [
+          "14/09/16 20:42"
+        ],
+        "text": [
+          "Early versions needed to be trained with images of each character"
+        ]
+      }
+    },
+    {
+      "file": "wikipedia-de-linux-scan.pdf",
+      "category": "scanned printout of a German web page: infobox table, picture, contents list (no text layer, held out)",
+      "pages": 1,
+      "held_out": true,
+      "sha256": "ae8197d8a10b6db0f9a05681600e373b63489134b37529a40d484d380117d909",
+      "source": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/masks.pdf",
+      "origin": "Scan of a printout of the German Wikipedia article \"Linux\" (24 August 2016), via OCRmyPDF's test resources",
+      "licence": "CC-BY-SA-3.0 (contributors to the German Wikipedia article \"Linux\")",
+      "expect": {
+        "headings": [
+          "Linux",
+          "Inhaltsverzeichnis"
+        ],
+        "figures": 1,
+        "tables": 1,
+        "lists": 1,
+        "artifacts": [
+          "24.08.2016 21:00"
+        ],
+        "text": [
+          "aus Wikipedia, der freien Enzyklopädie"
+        ]
+      }
+    },
+    {
+      "file": "ecdl-paris-2001-slides.pdf",
+      "category": "slides exported to PDF (LibreOffice Impress from PowerPoint): titles, bullet lists, footer, logo (held out); slides 1-4 of 16",
+      "pages": 4,
+      "held_out": true,
+      "sha256": "f7ca80bbb1d6dbfd09958390c5311418d0e3977214be16b157f80f6fe1d8b4f2",
+      "source": "https://raw.githubusercontent.com/openpreserve/format-corpus/master/office-examples/powerpoint4-mac/ecdl%2Bparis2001.ppt",
+      "origin": "Chris Rusbridge, JISC Digital Library initiatives (ECDL, Paris, September 1999), openpreserve/format-corpus; converted to PDF with LibreOffice and trimmed to slides 1-4",
+      "licence": "CC0-1.0",
+      "expect": {
+        "headings": [
+          "JISC Digital Library initiatives",
+          "JISC digital library initiatives: contents",
+          "JISC: background",
+          "JISC: sub-committees"
+        ],
+        "lists": 3,
+        "artifacts": [
+          "Chris Rusbridge: JISC Committee for Electronic Information"
+        ]
+      }
+    },
+    {
+      "file": "elib-oxford-1998-slides.pdf",
+      "category": "slides exported to PDF (LibreOffice Impress from PowerPoint): titles, nested bullet lists, footer, logos (held out); slides 1-3 of 38",
+      "pages": 3,
+      "held_out": true,
+      "sha256": "bd2289eb41f2a6ed429ac38ef07f9b754f7ca45853894ca6f82840f48ad2706e",
+      "source": "https://raw.githubusercontent.com/openpreserve/format-corpus/master/office-examples/powerpoint4-mac/unc-%2Boxford2001.ppt",
+      "origin": "Chris Rusbridge, The Distributed National Electronic Resource and the Electronic Libraries Programme (eLib) (UNC seminar, Oxford, May 1998), openpreserve/format-corpus; converted to PDF with LibreOffice and trimmed to slides 1-3",
+      "licence": "CC0-1.0",
+      "expect": {
+        "headings": [
+          "DNER/eLib overview: contents",
+          "JISC Strategy"
+        ],
+        "lists": 2,
+        "artifacts": [
+          "Chris Rusbridge: Electronic Libraries Program (eLib)"
+        ],
+        "order": [
+          "The Distributed National Electronic Resource",
+          "DNER/eLib overview",
+          "Background",
+          "JISC Strategy",
+          "eLib is core development"
+        ]
+      }
     }
   ]
 }

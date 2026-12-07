@@ -10,12 +10,13 @@
       "file": "federal-register-2020-17221.pdf",
       "category": "born-digital, three columns, footnotes, running heads",
       "pages": 15,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
           "engine_version": "0.1.0",
           "pages": 15,
-          "seconds": 0.06,
+          "seconds": 0.05,
           "struct_elements": 16,
           "ocr_required": 0,
           "checks": [
@@ -120,7 +121,7 @@
           "engine": "inhouse",
           "engine_version": "0.1.0+heuristic",
           "pages": 15,
-          "seconds": 0.33,
+          "seconds": 0.35,
           "struct_elements": 413,
           "ocr_required": 0,
           "checks": [
@@ -197,6 +198,7 @@
       "file": "nics-background-checks-2015-11.pdf",
       "category": "born-digital, large data table with grouped headers",
       "pages": 1,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -327,6 +329,7 @@
       "file": "multicolumn.pdf",
       "category": "born-digital (pdfTeX), two columns, table with caption",
       "pages": 3,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -457,6 +460,7 @@
       "file": "google-doc-document.pdf",
       "category": "born-digital (Google Docs), picture, ruled table with merged cells, footnotes",
       "pages": 1,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -586,6 +590,7 @@
       "file": "pdflatex-outline.pdf",
       "category": "born-digital (pdfTeX), table of contents with internal links",
       "pages": 4,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -684,6 +689,7 @@
       "file": "libreoffice-link.pdf",
       "category": "born-digital (LibreOffice), external link",
       "pages": 1,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -782,6 +788,7 @@
       "file": "libre-office-writer.pdf",
       "category": "born-digital (LibreOffice), plain paragraph",
       "pages": 1,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -856,6 +863,7 @@
       "file": "habibi.pdf",
       "category": "born-digital (WeasyPrint), Arabic right-to-left text",
       "pages": 1,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -935,6 +943,7 @@
       "file": "c03-29.pdf",
       "category": "scanned book page with illustration (no text layer)",
       "pages": 1,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -1009,6 +1018,7 @@
       "file": "multipage.pdf",
       "category": "scanned book pages (no text layer); first 3 of 6 pages",
       "pages": 3,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -1075,6 +1085,7 @@
       "file": "linn.pdf",
       "category": "scanned product sheet, two columns and bullet lists (no text layer)",
       "pages": 1,
+      "held_out": false,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -1157,6 +1168,7 @@
       "file": "senate-expenditures.pdf",
       "category": "born-digital, wide data table, rotated page number (held out)",
       "pages": 1,
+      "held_out": true,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -1219,7 +1231,7 @@
           "engine": "inhouse",
           "engine_version": "0.1.0+heuristic",
           "pages": 1,
-          "seconds": 0.09,
+          "seconds": 0.1,
           "struct_elements": 222,
           "ocr_required": 0,
           "checks": [
@@ -1271,6 +1283,7 @@
       "file": "geotopo-excerpt.pdf",
       "category": "born-digital (pdfTeX) lecture notes: maths, vector figures, run-in headings, running heads (held out); pages 9-14 of 117",
       "pages": 6,
+      "held_out": true,
       "runs": {
         "fake": {
           "engine": "fake",
@@ -1359,7 +1372,7 @@
           "engine": "inhouse",
           "engine_version": "0.1.0+heuristic",
           "pages": 6,
-          "seconds": 0.23,
+          "seconds": 0.2,
           "struct_elements": 305,
           "ocr_required": 0,
           "checks": [
@@ -1402,6 +1415,1607 @@
                 "description": "The Font dictionary of all fonts shall define the map of all used character codes to Unicode values, either via a ToUnicode entry, or other mechanisms as defined in ISO 14289-1, 7.21.7"
               }
             ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "irs-notice-1036.pdf",
+      "category": "born-digital, two columns, layout tables, logo, bullet list (held out)",
+      "pages": 2,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 2,
+          "seconds": 0.0,
+          "struct_elements": 3,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Early Release Copies of the 2011 Percentage Method Tables for Income Tax Withholding",
+              "passed": false
+            },
+            {
+              "check": "heading: Percentage Method Tables for Income Tax Withholding",
+              "passed": false
+            },
+            {
+              "check": "heading: Withholding Adjustment for Nonresident Aliens",
+              "passed": false
+            },
+            {
+              "check": "reading order: Early Release Copies < 2011 withholding tables. < Making Work Pay credit. < a portion of the credit throug < Attached are early release cop < Withholding Adjustment for Non < Instructions. To figure how mu",
+              "passed": false
+            },
+            {
+              "check": "tables: want at least 2, got 0",
+              "passed": false
+            },
+            {
+              "check": "figures: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "lists: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: Payroll Period",
+              "passed": false
+            },
+            {
+              "check": "TH: One Withholding Allowance",
+              "passed": false
+            },
+            {
+              "check": "TH: Add Additional",
+              "passed": false
+            },
+            {
+              "check": "TD: 142.31",
+              "passed": false
+            },
+            {
+              "check": "TD: 80.80",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Catalog No. 21974B",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 13,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 187,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 187,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 2,
+          "seconds": 0.03,
+          "struct_elements": 39,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Early Release Copies of the 2011 Percentage Method Tables for Income Tax Withholding",
+              "passed": false
+            },
+            {
+              "check": "heading: Percentage Method Tables for Income Tax Withholding",
+              "passed": true
+            },
+            {
+              "check": "heading: Withholding Adjustment for Nonresident Aliens",
+              "passed": true
+            },
+            {
+              "check": "reading order: Early Release Copies < 2011 withholding tables. < Making Work Pay credit. < a portion of the credit throug < Attached are early release cop < Withholding Adjustment for Non < Instructions. To figure how mu",
+              "passed": true
+            },
+            {
+              "check": "tables: want at least 2, got 0",
+              "passed": false
+            },
+            {
+              "check": "figures: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "lists: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "TH: Payroll Period",
+              "passed": false
+            },
+            {
+              "check": "TH: One Withholding Allowance",
+              "passed": false
+            },
+            {
+              "check": "TH: Add Additional",
+              "passed": false
+            },
+            {
+              "check": "TD: 142.31",
+              "passed": false
+            },
+            {
+              "check": "TD: 80.80",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Catalog No. 21974B",
+              "passed": true
+            }
+          ],
+          "checks_passed": 5,
+          "checks_total": 13,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "census-statab-2012-table-324.pdf",
+      "category": "born-digital, two dense statistical tables with grouped headers, running foot (held out)",
+      "pages": 1,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.01,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Table 324. Arrests by Sex and Age: 2009",
+              "passed": false
+            },
+            {
+              "check": "heading: Table 325. Arrests by Race: 2009",
+              "passed": false
+            },
+            {
+              "check": "tables: want at least 2, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: Offense charged",
+              "passed": false
+            },
+            {
+              "check": "TH: Under 18 years",
+              "passed": false
+            },
+            {
+              "check": "TH: Asian Pacific Islander",
+              "passed": false
+            },
+            {
+              "check": "TD: 11,062.6",
+              "passed": false
+            },
+            {
+              "check": "TD: 10,690,561",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Statistical Abstract of the United State",
+              "passed": true
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 2,
+            "failed_checks": 927,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 923,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.21.4.2",
+                "test": 1,
+                "checks": 4,
+                "description": "If the FontDescriptor dictionary of an embedded Type 1 font contains a CharSet string, then it shall list the character names of all glyphs present in the font program, regardless of whether a glyph in the font is referenced or used by the PDF or not"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.12,
+          "struct_elements": 636,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Table 324. Arrests by Sex and Age: 2009",
+              "passed": false
+            },
+            {
+              "check": "heading: Table 325. Arrests by Race: 2009",
+              "passed": true
+            },
+            {
+              "check": "tables: want at least 2, got 4",
+              "passed": true
+            },
+            {
+              "check": "TH: Offense charged",
+              "passed": true
+            },
+            {
+              "check": "TH: Under 18 years",
+              "passed": false
+            },
+            {
+              "check": "TH: Asian Pacific Islander",
+              "passed": false
+            },
+            {
+              "check": "TD: 11,062.6",
+              "passed": true
+            },
+            {
+              "check": "TD: 10,690,561",
+              "passed": true
+            },
+            {
+              "check": "artifact, not read: Statistical Abstract of the United State",
+              "passed": true
+            }
+          ],
+          "checks_passed": 6,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 4,
+            "failures": [
+              {
+                "clause": "7.21.4.2",
+                "test": 1,
+                "checks": 4,
+                "description": "If the FontDescriptor dictionary of an embedded Type 1 font contains a CharSet string, then it shall list the character names of all glyphs present in the font program, regardless of whether a glyph in the font is referenced or used by the PDF or not"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "epa-pesticides-sales.pdf",
+      "category": "born-digital, ruled table with spanning headers, flow-chart figure (held out)",
+      "pages": 2,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 2,
+          "seconds": 0.0,
+          "struct_elements": 3,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "tables: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "figures: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: Category",
+              "passed": false
+            },
+            {
+              "check": "TH: Active Ingredient (in billions of lbs.)",
+              "passed": false
+            },
+            {
+              "check": "TH: Sales Value (in billions of dollars)",
+              "passed": false
+            },
+            {
+              "check": "TD: 7.0",
+              "passed": false
+            },
+            {
+              "check": "TD: Net Supply/Usage",
+              "passed": false
+            },
+            {
+              "check": "Caption: Table 6.",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Pesticides Industry Sales And Usage",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 2,
+            "failed_checks": 106,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 101,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.21.3.2",
+                "test": 1,
+                "checks": 5,
+                "description": "ISO 32000-1:2008, 9.7.4, Table 117 requires that all embedded Type 2 CIDFonts in the CIDFont dictionary shall contain a CIDToGIDMap entry that shall be a stream mapping from CIDs to glyph indices or the name Identity, as described in ISO 32000-1:2008, 9.7.4, Table 117"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 2,
+          "seconds": 0.02,
+          "struct_elements": 56,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "tables: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "figures: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: Category",
+              "passed": true
+            },
+            {
+              "check": "TH: Active Ingredient (in billions of lbs.)",
+              "passed": false
+            },
+            {
+              "check": "TH: Sales Value (in billions of dollars)",
+              "passed": false
+            },
+            {
+              "check": "TD: 7.0",
+              "passed": true
+            },
+            {
+              "check": "TD: Net Supply/Usage",
+              "passed": false
+            },
+            {
+              "check": "Caption: Table 6.",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Pesticides Industry Sales And Usage",
+              "passed": true
+            }
+          ],
+          "checks_passed": 4,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 5,
+            "failures": [
+              {
+                "clause": "7.21.3.2",
+                "test": 1,
+                "checks": 5,
+                "description": "ISO 32000-1:2008, 9.7.4, Table 117 requires that all embedded Type 2 CIDFonts in the CIDFont dictionary shall contain a CIDToGIDMap entry that shall be a stream mapping from CIDs to glyph indices or the name Identity, as described in ISO 32000-1:2008, 9.7.4, Table 117"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "bls-monthly-labor-review.pdf",
+      "category": "born-digital magazine article, two columns, side notes, drop cap (held out)",
+      "pages": 1,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.01,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Industry employment and output projections to 2020",
+              "passed": false
+            },
+            {
+              "check": "not a heading: Richard Henderson",
+              "passed": true
+            },
+            {
+              "check": "reading order: Industry employment and output < The health care and social ass < second since the recession tha < will add 19.7 million jobs and < reach 150.2 million in 2020",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Monthly Labor Review",
+              "passed": false
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 4,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 6,
+            "failed_checks": 127,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 119,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.18.1",
+                "test": 2,
+                "checks": 2,
+                "description": "An annotation (except Widget annotations or hidden annotations, or those having rectangle outside the crop-box) shall have either Contents key or an Alt entry in the enclosing structure element"
+              },
+              {
+                "clause": "7.18.3",
+                "test": 1,
+                "checks": 1,
+                "description": "Every page on which there is an annotation shall contain in its page dictionary the key Tabs, and its value shall be S"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 1,
+                "checks": 2,
+                "description": "Links shall be tagged according to ISO 32000-1:2008, 14.8.4.4.2, Link Element"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 2,
+                "checks": 2,
+                "description": "Links shall contain an alternate description via their Contents key as described in ISO 32000-1:2008, 14.9.3"
+              },
+              {
+                "clause": "7.21.4.2",
+                "test": 2,
+                "checks": 1,
+                "description": "If the FontDescriptor dictionary of an embedded CID font contains a CIDSet stream, then it shall identify all CIDs which are present in the font program, regardless of whether a CID in the font is referenced or used by the PDF or not"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.03,
+          "struct_elements": 20,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Industry employment and output projections to 2020",
+              "passed": true
+            },
+            {
+              "check": "not a heading: Richard Henderson",
+              "passed": true
+            },
+            {
+              "check": "reading order: Industry employment and output < The health care and social ass < second since the recession tha < will add 19.7 million jobs and < reach 150.2 million in 2020",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Monthly Labor Review",
+              "passed": true
+            }
+          ],
+          "checks_passed": 3,
+          "checks_total": 4,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 1,
+            "failures": [
+              {
+                "clause": "7.21.4.2",
+                "test": 2,
+                "checks": 1,
+                "description": "If the FontDescriptor dictionary of an embedded CID font contains a CIDSet stream, then it shall identify all CIDs which are present in the font program, regardless of whether a CID in the font is referenced or used by the PDF or not"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "nces-pirls-2011-excerpt.pdf",
+      "category": "born-digital report: two columns, run-in headings, footnote, then a full-page data table (held out); pages 1-2 of 6",
+      "pages": 2,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 2,
+          "seconds": 0.01,
+          "struct_elements": 3,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Table A-1. Coverage of target populations",
+              "passed": false
+            },
+            {
+              "check": "reading order: where Y denotes the set of res < Classroom sample. < Student sample. < with disabilities who had been < they were non-English-language < Combined participation rates. < Tables A-1 and A-2 are extract",
+              "passed": false
+            },
+            {
+              "check": "tables: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: Education system",
+              "passed": false
+            },
+            {
+              "check": "TH: Weighted student response rate",
+              "passed": false
+            },
+            {
+              "check": "TD: Trinidad and Tobago",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: HIGHLIGHTS FROM PIRLS 2011",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 7,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 2,
+            "failed_checks": 508,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 506,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.21.4.2",
+                "test": 2,
+                "checks": 2,
+                "description": "If the FontDescriptor dictionary of an embedded CID font contains a CIDSet stream, then it shall identify all CIDs which are present in the font program, regardless of whether a CID in the font is referenced or used by the PDF or not"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 2,
+          "seconds": 0.1,
+          "struct_elements": 404,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Table A-1. Coverage of target populations",
+              "passed": true
+            },
+            {
+              "check": "reading order: where Y denotes the set of res < Classroom sample. < Student sample. < with disabilities who had been < they were non-English-language < Combined participation rates. < Tables A-1 and A-2 are extract",
+              "passed": true
+            },
+            {
+              "check": "tables: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "TH: Education system",
+              "passed": true
+            },
+            {
+              "check": "TH: Weighted student response rate",
+              "passed": false
+            },
+            {
+              "check": "TD: Trinidad and Tobago",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: HIGHLIGHTS FROM PIRLS 2011",
+              "passed": true
+            }
+          ],
+          "checks_passed": 5,
+          "checks_total": 7,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 2,
+            "failures": [
+              {
+                "clause": "7.21.4.2",
+                "test": 2,
+                "checks": 2,
+                "description": "If the FontDescriptor dictionary of an embedded CID font contains a CIDSet stream, then it shall identify all CIDs which are present in the font program, regardless of whether a CID in the font is referenced or used by the PDF or not"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "scotus-transcript-p1.pdf",
+      "category": "born-digital court transcript, numbered lines, monospaced layout (held out)",
+      "pages": 1,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "reading order: IN THE SUPREME COURT OF THE UN < MICHAEL A. KNOWLES < Washington, D.C. < The above-entitled matter came < STEVEN E. MERCER",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Alderson Reporting Company",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Official - Subject to Final Review",
+              "passed": true
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 3,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 2,
+            "failed_checks": 31,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 29,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.21.4.1",
+                "test": 1,
+                "checks": 2,
+                "description": "The font programs for all fonts used for rendering within a conforming file shall be embedded within that file, as defined in ISO 32000-1:2008, 9.9"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.01,
+          "struct_elements": 60,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "reading order: IN THE SUPREME COURT OF THE UN < MICHAEL A. KNOWLES < Washington, D.C. < The above-entitled matter came < STEVEN E. MERCER",
+              "passed": true
+            },
+            {
+              "check": "artifact, not read: Alderson Reporting Company",
+              "passed": true
+            },
+            {
+              "check": "artifact, not read: Official - Subject to Final Review",
+              "passed": true
+            }
+          ],
+          "checks_passed": 3,
+          "checks_total": 3,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 2,
+            "failures": [
+              {
+                "clause": "7.21.4.1",
+                "test": 1,
+                "checks": 2,
+                "description": "The font programs for all fonts used for rendering within a conforming file shall be embedded within that file, as defined in ISO 32000-1:2008, 9.9"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "tidyverse-data-import-cheatsheet.pdf",
+      "category": "born-digital cheat sheet: three columns, many small sections, logos, lists (held out); page 1 of 2",
+      "pages": 1,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.01,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Read Tabular Data with readr",
+              "passed": false
+            },
+            {
+              "check": "heading: Save Data with readr",
+              "passed": false
+            },
+            {
+              "check": "heading: Column Specification with readr",
+              "passed": false
+            },
+            {
+              "check": "reading order: Read Tabular Data with readr < Save Data with readr < One of the first steps of a pr < Column Specification with read",
+              "passed": false
+            },
+            {
+              "check": "figures: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "lists: want at least 2, got 0",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 5,
+            "failed_checks": 689,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 670,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.18.1",
+                "test": 2,
+                "checks": 6,
+                "description": "An annotation (except Widget annotations or hidden annotations, or those having rectangle outside the crop-box) shall have either Contents key or an Alt entry in the enclosing structure element"
+              },
+              {
+                "clause": "7.18.3",
+                "test": 1,
+                "checks": 1,
+                "description": "Every page on which there is an annotation shall contain in its page dictionary the key Tabs, and its value shall be S"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 1,
+                "checks": 6,
+                "description": "Links shall be tagged according to ISO 32000-1:2008, 14.8.4.4.2, Link Element"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 2,
+                "checks": 6,
+                "description": "Links shall contain an alternate description via their Contents key as described in ISO 32000-1:2008, 14.9.3"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.09,
+          "struct_elements": 285,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Read Tabular Data with readr",
+              "passed": true
+            },
+            {
+              "check": "heading: Save Data with readr",
+              "passed": true
+            },
+            {
+              "check": "heading: Column Specification with readr",
+              "passed": false
+            },
+            {
+              "check": "reading order: Read Tabular Data with readr < Save Data with readr < One of the first steps of a pr < Column Specification with read",
+              "passed": false
+            },
+            {
+              "check": "figures: want at least 1, got 4",
+              "passed": true
+            },
+            {
+              "check": "lists: want at least 2, got 1",
+              "passed": false
+            }
+          ],
+          "checks_passed": 3,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 4,
+            "failures": [
+              {
+                "clause": "7.3",
+                "test": 1,
+                "checks": 4,
+                "description": "Figure tags shall include an alternative representation or replacement text that represents the contents marked with the Figure tag as noted in ISO 32000-1:2008, 14.7.2, Table 323"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "pdflatex-forms.pdf",
+      "category": "born-digital (pdfTeX) AcroForm: text field, check box, button (held out)",
+      "pages": 1,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "forms: want at least 3, got 0",
+              "passed": false
+            },
+            {
+              "check": "text tagged: Name",
+              "passed": false
+            },
+            {
+              "check": "text tagged: Check",
+              "passed": false
+            },
+            {
+              "check": "text tagged: Submit",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 4,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 4,
+            "failed_checks": 11,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 4,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.18.1",
+                "test": 3,
+                "checks": 3,
+                "description": "A form field shall have a TU key present or all its Widget annotations shall have alternative descriptions (in the form of an Alt entry in the enclosing structure elements)"
+              },
+              {
+                "clause": "7.18.3",
+                "test": 1,
+                "checks": 1,
+                "description": "Every page on which there is an annotation shall contain in its page dictionary the key Tabs, and its value shall be S"
+              },
+              {
+                "clause": "7.18.4",
+                "test": 1,
+                "checks": 3,
+                "description": "A Widget annotation shall be nested within a Form tag per ISO 32000-1:2008, 14.8.4.5, Table 340"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 7,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "forms: want at least 3, got 3",
+              "passed": true
+            },
+            {
+              "check": "text tagged: Name",
+              "passed": true
+            },
+            {
+              "check": "text tagged: Check",
+              "passed": true
+            },
+            {
+              "check": "text tagged: Submit",
+              "passed": true
+            }
+          ],
+          "checks_passed": 4,
+          "checks_total": 4,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 3,
+            "failures": [
+              {
+                "clause": "7.18.1",
+                "test": 3,
+                "checks": 3,
+                "description": "A form field shall have a TU key present or all its Widget annotations shall have alternative descriptions (in the form of an Alt entry in the enclosing structure elements)"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "libreoffice-form.pdf",
+      "category": "born-digital (LibreOffice) AcroForm: text fields, radio buttons, check boxes, list box (held out)",
+      "pages": 1,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Example for a Form",
+              "passed": false
+            },
+            {
+              "check": "forms: want at least 8, got 0",
+              "passed": false
+            },
+            {
+              "check": "text tagged: Agree to privacy policy",
+              "passed": false
+            },
+            {
+              "check": "text tagged: Nationality:",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 4,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 4,
+            "failed_checks": 44,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 25,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.18.1",
+                "test": 3,
+                "checks": 9,
+                "description": "A form field shall have a TU key present or all its Widget annotations shall have alternative descriptions (in the form of an Alt entry in the enclosing structure elements)"
+              },
+              {
+                "clause": "7.18.3",
+                "test": 1,
+                "checks": 1,
+                "description": "Every page on which there is an annotation shall contain in its page dictionary the key Tabs, and its value shall be S"
+              },
+              {
+                "clause": "7.18.4",
+                "test": 1,
+                "checks": 9,
+                "description": "A Widget annotation shall be nested within a Form tag per ISO 32000-1:2008, 14.8.4.5, Table 340"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.01,
+          "struct_elements": 19,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Example for a Form",
+              "passed": true
+            },
+            {
+              "check": "forms: want at least 8, got 9",
+              "passed": true
+            },
+            {
+              "check": "text tagged: Agree to privacy policy",
+              "passed": true
+            },
+            {
+              "check": "text tagged: Nationality:",
+              "passed": true
+            }
+          ],
+          "checks_passed": 4,
+          "checks_total": 4,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 9,
+            "failures": [
+              {
+                "clause": "7.18.1",
+                "test": 3,
+                "checks": 9,
+                "description": "A form field shall have a TU key present or all its Widget annotations shall have alternative descriptions (in the form of an Alt entry in the enclosing structure elements)"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "wikipedia-ocr-printout-scan.pdf",
+      "category": "scanned printout of a web page: headings, boxed contents list, running head and foot (no text layer, held out)",
+      "pages": 1,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 1,
+          "checks": [
+            {
+              "check": "heading: Optical character recognition",
+              "passed": false
+            },
+            {
+              "check": "heading: Contents",
+              "passed": false
+            },
+            {
+              "check": "heading: History",
+              "passed": false
+            },
+            {
+              "check": "lists: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: 14/09/16 20:42",
+              "passed": false
+            },
+            {
+              "check": "text tagged: Early versions needed to be trained with",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 1,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 1,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 1,
+          "checks": [
+            {
+              "check": "heading: Optical character recognition",
+              "passed": false
+            },
+            {
+              "check": "heading: Contents",
+              "passed": false
+            },
+            {
+              "check": "heading: History",
+              "passed": false
+            },
+            {
+              "check": "lists: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: 14/09/16 20:42",
+              "passed": false
+            },
+            {
+              "check": "text tagged: Early versions needed to be trained with",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "wikipedia-de-linux-scan.pdf",
+      "category": "scanned printout of a German web page: infobox table, picture, contents list (no text layer, held out)",
+      "pages": 1,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 1,
+          "checks": [
+            {
+              "check": "heading: Linux",
+              "passed": false
+            },
+            {
+              "check": "heading: Inhaltsverzeichnis",
+              "passed": false
+            },
+            {
+              "check": "tables: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "figures: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "lists: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: 24.08.2016 21:00",
+              "passed": false
+            },
+            {
+              "check": "text tagged: aus Wikipedia, der freien Enzyklopädie",
+              "passed": false
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 7,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 3,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 3,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 1,
+          "checks": [
+            {
+              "check": "heading: Linux",
+              "passed": false
+            },
+            {
+              "check": "heading: Inhaltsverzeichnis",
+              "passed": false
+            },
+            {
+              "check": "tables: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "figures: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "lists: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: 24.08.2016 21:00",
+              "passed": false
+            },
+            {
+              "check": "text tagged: aus Wikipedia, der freien Enzyklopädie",
+              "passed": false
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 7,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "ecdl-paris-2001-slides.pdf",
+      "category": "slides exported to PDF (LibreOffice Impress from PowerPoint): titles, bullet lists, footer, logo (held out); slides 1-4 of 16",
+      "pages": 4,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 4,
+          "seconds": 0.02,
+          "struct_elements": 5,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: JISC Digital Library initiatives",
+              "passed": false
+            },
+            {
+              "check": "heading: JISC digital library initiatives: contents",
+              "passed": false
+            },
+            {
+              "check": "heading: JISC: background",
+              "passed": false
+            },
+            {
+              "check": "heading: JISC: sub-committees",
+              "passed": false
+            },
+            {
+              "check": "lists: want at least 3, got 0",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Chris Rusbridge: JISC Committee for Elec",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 411,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 411,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 4,
+          "seconds": 0.04,
+          "struct_elements": 23,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: JISC Digital Library initiatives",
+              "passed": true
+            },
+            {
+              "check": "heading: JISC digital library initiatives: contents",
+              "passed": true
+            },
+            {
+              "check": "heading: JISC: background",
+              "passed": true
+            },
+            {
+              "check": "heading: JISC: sub-committees",
+              "passed": true
+            },
+            {
+              "check": "lists: want at least 3, got 1",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Chris Rusbridge: JISC Committee for Elec",
+              "passed": true
+            }
+          ],
+          "checks_passed": 5,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "elib-oxford-1998-slides.pdf",
+      "category": "slides exported to PDF (LibreOffice Impress from PowerPoint): titles, nested bullet lists, footer, logos (held out); slides 1-3 of 38",
+      "pages": 3,
+      "held_out": true,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 3,
+          "seconds": 0.01,
+          "struct_elements": 4,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: DNER/eLib overview: contents",
+              "passed": false
+            },
+            {
+              "check": "heading: JISC Strategy",
+              "passed": false
+            },
+            {
+              "check": "reading order: The Distributed National Elect < DNER/eLib overview < Background < JISC Strategy < eLib is core development",
+              "passed": false
+            },
+            {
+              "check": "lists: want at least 2, got 0",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Chris Rusbridge: Electronic Libraries Pr",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 5,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 318,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 318,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 3,
+          "seconds": 0.03,
+          "struct_elements": 19,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: DNER/eLib overview: contents",
+              "passed": true
+            },
+            {
+              "check": "heading: JISC Strategy",
+              "passed": true
+            },
+            {
+              "check": "reading order: The Distributed National Elect < DNER/eLib overview < Background < JISC Strategy < eLib is core development",
+              "passed": true
+            },
+            {
+              "check": "lists: want at least 2, got 1",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: Chris Rusbridge: Electronic Libraries Pr",
+              "passed": true
+            }
+          ],
+          "checks_passed": 4,
+          "checks_total": 5,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
             "validator": {
               "name": "verapdf",
               "version": "1.30.4"
