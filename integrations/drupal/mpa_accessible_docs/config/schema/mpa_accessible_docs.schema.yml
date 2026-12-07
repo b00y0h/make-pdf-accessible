@@ -26,3 +26,7 @@ mpa_accessible_docs.settings:
     text_format:
       type: string
       label: 'Text format for those pages'
+
+action.configuration.mpa_accessible_docs_make_accessible:
+  type: action_configuration_default
+  label: 'Make accessible (Make PDF Accessible) configuration'
