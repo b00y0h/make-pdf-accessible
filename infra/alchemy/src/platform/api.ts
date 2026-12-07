@@ -15,6 +15,7 @@
 import { fileURLToPath } from "node:url";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 import {
   domainsFor,
   type EnvironmentConfig,
@@ -81,12 +82,18 @@ export const PublicApi = (env: EnvironmentConfig) =>
     });
 
     // Lead alerts (workers/edge/src/alerts.ts): a send_email binding, only where configured.
-    const alerts: Record<string, Cloudflare.Email.SendEmail | string> = {};
+    const alerts: Record<string, Cloudflare.Email.SendEmail | string | Redacted.Redacted<string>> =
+      {};
     if (env.leadAlerts) {
       alerts.LEAD_ALERTS = yield* Cloudflare.Email.SendEmail("LeadAlerts");
       alerts.LEAD_ALERT_FROM = env.leadAlerts.from;
       alerts.LEAD_ALERT_TO = env.leadAlerts.to.join(",");
     }
+    // Leads to Attio (workers/edge/src/crm.ts): the workspace token comes from the deploy's
+    // environment (GitHub secret ATTIO_API_KEY on <env>-infrastructure) and is bound as a secret.
+    // Without it the CRM step is off.
+    const attioKey = process.env.ATTIO_API_KEY?.trim();
+    if (attioKey) alerts.ATTIO_API_KEY = Redacted.make(attioKey);
 
     const worker = yield* Cloudflare.Worker("ApiEdge", {
       name: `${prefix}-api`,
