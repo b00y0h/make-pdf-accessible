@@ -514,8 +514,14 @@ jobs:
       - name: Start the auth Worker and the jobs API
         run: |
           workers/auth/scripts/dev-sp-key.sh
-          (cd workers/auth && nohup pnpm exec wrangler dev --port 8788 > "$RUNNER_TEMP/auth.log" 2>&1 &)
+          # Pipeline Worker first: if the auth Worker's wrangler dev starts first,
+          # it takes a local socket the pipeline Worker then cannot bind.
           (cd workers/pipeline && nohup pnpm exec wrangler dev --enable-containers=false --port 8787 > "$RUNNER_TEMP/pipeline.log" 2>&1 &)
+          for _ in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8787/healthz >/dev/null && break
+            sleep 1
+          done
+          (cd workers/auth && nohup pnpm exec wrangler dev --port 8788 > "$RUNNER_TEMP/auth.log" 2>&1 &)
           for _ in $(seq 1 60); do
             curl -sf http://127.0.0.1:8788/health >/dev/null && curl -sf http://127.0.0.1:8787/healthz >/dev/null && exit 0
             sleep 1

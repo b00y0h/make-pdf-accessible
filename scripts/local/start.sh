@@ -259,10 +259,6 @@ cleanup() {
 }
 trap cleanup INT TERM EXIT
 
-say "Starting the auth Worker on :$AUTH_PORT"
-(cd "$AUTH" && pnpm exec wrangler dev --port "$AUTH_PORT") &
-pids+=($!)
-
 if [ "$use_containers" = 1 ]; then
   say "Python steps will run in the pipeline Container (first start builds the image)"
   vars+=(--var "PIPELINE_URL:")
@@ -283,6 +279,12 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 curl -sf "http://127.0.0.1:$API_PORT/healthz" >/dev/null 2>&1 || fail "the Worker did not start; see the output above"
+
+# The auth Worker starts once the pipeline Worker is up: a second wrangler dev
+# that starts first takes a local socket the pipeline Worker then cannot bind.
+say "Starting the auth Worker on :$AUTH_PORT"
+(cd "$AUTH" && pnpm exec wrangler dev --port "$AUTH_PORT") &
+pids+=($!)
 for _ in $(seq 1 60); do
   curl -sf "http://127.0.0.1:$AUTH_PORT/health" >/dev/null 2>&1 && break
   sleep 1
