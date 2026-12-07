@@ -302,7 +302,8 @@ def test_a_scheduled_site_is_crawled_by_the_cron() -> None:
 
         # Make it due, then run the cron once (wrangler dev --test-scheduled).
         _sql(
-            "UPDATE sites SET next_crawl_at = now() - interval '1 minute' WHERE id = :s",
+            "UPDATE sites SET next_crawl_at = now() - interval '1 minute' WHERE id = :s"
+            " RETURNING id",
             s=site_id,
         )
         with urllib.request.urlopen(f"{API}/__scheduled", timeout=60):
