@@ -37,9 +37,11 @@ import {
 import {
   StepError,
   callPipeline,
+  type FontsSummary,
   ensureOk,
   errorCodeOf,
   errorMessageOf,
+  fontsFrom,
   permanent,
 } from './pipeline.ts';
 import type { Profile } from './recipe.ts';
@@ -315,7 +317,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         this.timed(
           p,
           'merge',
-          async (): Promise<FileEntry & { at: string }> => {
+          async (): Promise<
+            FileEntry & { at: string; fonts: FontsSummary }
+          > => {
             await db((tx) =>
               updateJob(tx, p.jobId, {
                 status: 'merging',
@@ -356,6 +360,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               }),
               'merge'
             );
+            const fonts = fontsFrom(response);
             const merged = new Uint8Array(await response.arrayBuffer());
             await env.ARTIFACTS.put(`${prefix}${outputPath}`, merged, {
               httpMetadata: { contentType: 'application/pdf' },
@@ -365,6 +370,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               path: outputPath,
               sha256: await sha256Hex(merged),
               bytes: merged.byteLength,
+              fonts,
               at: now(),
             };
           }
@@ -481,6 +487,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
                 succeeded: succeeded.length,
                 failed,
               },
+              fonts: output.fonts,
               ...(env.ENGINE_NAME === 'fake'
                 ? {
                     reason:
@@ -797,6 +804,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         }),
         `merge ${engine}`
       );
+      const fonts = fontsFrom(merged);
       const output = new Uint8Array(await merged.arrayBuffer());
       await env.PAGES.put(`${prefix}output.pdf`, output, {
         httpMetadata: { contentType: 'application/pdf' },
@@ -848,6 +856,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             pages: pages.length,
             failed_pages: failed,
             bytes: output.byteLength,
+            fonts,
             validation,
           },
         })

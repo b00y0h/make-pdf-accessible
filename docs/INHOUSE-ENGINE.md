@@ -47,15 +47,22 @@ One page at a time (the pipeline splits documents and tags pages in parallel):
    else the field name). At merge the document's `/AcroForm` is rebuilt so the form still
    works (split keeps it too), and font entries that fail PDF/UA but mean nothing are
    repaired (`fonts.py`: incomplete `CharSet`/`CIDSet` removed, the default `CIDToGIDMap
-/Identity` written out).
+/Identity` written out). Missing fonts (PDF/UA-1 7.21.4.1) named Arial, Helvetica, Times,
+   Times New Roman, Courier or Courier New, in any weight and slant, are replaced by an
+   embedded subset of the Liberation font with the same glyph widths (bundled in
+   `font_data/`, SIL OFL 1.1), so the page draws and flows as before; the widths and
+   encoding are rewritten to match the embedded program. Any other missing font (Calibri,
+   Symbol, a font only the author had) is left as it was and listed in the merge response
+   (`X-Fonts-Unembedded`) for a reviewer: guessing a substitute could change the layout or,
+   for a symbol font, the meaning. The job view shows both lists.
 
 **pikepdf over Apache PDFBox.** Both can write a structure tree. pikepdf (MPL-2.0, on qpdf)
 runs in the same Python process as the rest of the pipeline and the existing Container, with
 no JVM to ship or start, and the fake engine already uses it. PDFBox would earn its place only
-if we needed its font handling (adding ToUnicode maps, embedding fonts), which the engine does
-not do yet.
+if we needed its font handling beyond what fontTools gives us (adding ToUnicode maps).
 
-**Licences.** pikepdf MPL-2.0, pypdfium2 Apache-2.0/BSD, Docling MIT, Anthropic SDK MIT. No
+**Licences.** pikepdf MPL-2.0, pypdfium2 Apache-2.0/BSD, Docling MIT, Anthropic SDK MIT, fontTools MIT,
+Liberation fonts SIL OFL 1.1 (embedded subsets are allowed in documents). No
 PyMuPDF (AGPL) and no Ghostscript (AGPL) anywhere in the engine.
 
 ## How far it gets
@@ -90,8 +97,9 @@ What that means, honestly:
   reading order on two-column pages. The hybrid layout is built to keep both strengths.
 - **veraPDF failures are now mostly the source file's.** Field descriptions (7.18.1), table
   column counts (7.2) and the repairable font entries (7.21.3.2, 7.21.4.2) are fixed in the
-  engine, and the describe step writes figure alt text (7.3). Left: fonts not embedded
-  (7.21.4.1) or without a Unicode map (7.21.7), which need the font program, and maths (7.7).
+  engine, and the describe step writes figure alt text (7.3). Missing standard fonts are
+  embedded (7.21.4.1). Left: other missing fonts, fonts without a Unicode map (7.21.7), and
+  maths (7.7).
 - **Stub alt text is a placeholder.** A veraPDF pass on figures means alt text is present, not
   that it is good; real alt text needs `ALT_TEXT_MODE=bedrock` and review.
 - **Scanned documents score almost nothing** in the eval because it runs the engine without
@@ -99,7 +107,8 @@ What that means, honestly:
 - **veraPDF passes wrong structure.** A reading-order mistake or a missed table is invisible
   to it, which is why the eval has hand-written structure checks.
 - **Not handled yet**: vector graphics as figures on the heuristic path, text inside form
-  XObjects (tagged as one block), maths (no MathML), PDF/UA-2, missing fonts and Unicode maps,
+  XObjects (tagged as one block), maths (no MathML), PDF/UA-2, missing fonts other than the
+  Arial, Helvetica, Times and Courier families, Unicode maps,
   a radio group's own label (each group is named after its first button's label).
 - **Speed**: about 20 to 200 ms a page on the heuristic path; Docling adds roughly 0.5 to 4
   seconds a page on a laptop CPU.
@@ -151,13 +160,13 @@ used, $0.0000025 per GiB-second of memory and $0.00000007 per GB-second of disk 
 A busy `standard-1` costs up to about $0.000021 a second, and an idle one that is still awake
 about $0.0000106 a second. Estimates, before anything is deployed:
 
-| | Heuristic on `lite` (before) | Hybrid on `standard-1` (now) |
-| --- | --- | --- |
-| Time a page | about 0.2 s | about 9 s |
-| Container cost a page | under $0.000001 | about $0.0002 |
-| Each wake (5 minutes idle before sleeping, `sleepAfter`) | about $0.0002 | about $0.003 |
-| Model loading on a cold start | none | about 6 s, about $0.0001 |
-| 100,000 pages a month | under $0.10 | about $18, plus wakes |
+|                                                          | Heuristic on `lite` (before) | Hybrid on `standard-1` (now) |
+| -------------------------------------------------------- | ---------------------------- | ---------------------------- |
+| Time a page                                              | about 0.2 s                  | about 9 s                    |
+| Container cost a page                                    | under $0.000001              | about $0.0002                |
+| Each wake (5 minutes idle before sleeping, `sleepAfter`) | about $0.0002                | about $0.003                 |
+| Model loading on a cold start                            | none                         | about 6 s, about $0.0001     |
+| 100,000 pages a month                                    | under $0.10                  | about $18, plus wakes        |
 
 So the Container goes from almost free to about $0.0002 a page: a few hundred times more, yet
 well under 1% of the PRD's target of $0.055 a page for a whole job. The $5 Workers Paid plan

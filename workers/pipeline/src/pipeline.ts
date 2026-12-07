@@ -63,6 +63,33 @@ export function permanent(
 }
 
 /** Throw for a failed response: 4xx stops retries, 5xx and network errors are retried. */
+/** Fonts the merge step replaced with an embedded substitute, and fonts it left unembedded. */
+export interface FontsSummary {
+  substituted: { original: string; substitute: string }[];
+  unembedded: string[];
+}
+
+/** The merge response's X-Fonts-Substituted and X-Fonts-Unembedded headers. */
+export function fontsFrom(response: Response): FontsSummary {
+  // Names are percent-encoded by the pipeline service, so `,` and `=` only separate.
+  const decode = (value: string): string => {
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  };
+  const list = (name: string): string[] =>
+    (response.headers.get(name) ?? '').split(',').filter(Boolean);
+  return {
+    substituted: list('x-fonts-substituted').map((pair) => {
+      const [original = '', substitute = ''] = pair.split('=');
+      return { original: decode(original), substitute: decode(substitute) };
+    }),
+    unembedded: list('x-fonts-unembedded').map(decode),
+  };
+}
+
 export async function ensureOk(
   response: Response,
   what: string

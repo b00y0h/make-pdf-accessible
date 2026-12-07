@@ -19,6 +19,8 @@ so requests and responses carry bytes and small JSON only.
                                   describer} with alt text written to its figures
                                   (ALT_TEXT_MODE: stub, bedrock or off)
     POST /merge?engine=           {doc_meta, pages: [{page_number, pdf_b64}]} -> PDF
+                                  (headers X-Fonts-Substituted: original=substitute,
+                                  ...; X-Fonts-Unembedded: fonts still not embedded)
     POST /export-html?title=&lang=
                                   tagged PDF body (the merged output) -> {html,
                                   builder_version, title, lang, headings, tables,
@@ -51,6 +53,7 @@ import argparse
 import base64
 import binascii
 import importlib
+import io
 import json
 import logging
 import os
@@ -60,7 +63,7 @@ from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pikepdf
 from pydantic import ValidationError
@@ -70,6 +73,7 @@ from mpa_pipeline.engines.base import EngineAdapter, EngineError
 from mpa_pipeline.engines.registry import get_engine
 from mpa_pipeline.exports.html import HTML_BUILDER_VERSION, export_html
 from mpa_pipeline.exports.plan_pdf import render_plan_pdf
+from mpa_pipeline.fonts import font_report
 from mpa_pipeline.models import (
     DocMeta,
     PageText,
@@ -341,6 +345,26 @@ class PipelineApp:
             raise RequestError("INVALID_INPUT", f"bad merge request: {exc}") from exc
         return engine.merge(pages, meta)
 
+    @staticmethod
+    def font_headers(pdf_bytes: bytes) -> dict[str, str]:
+        """Fonts the merge replaced and fonts it left unembedded, for review."""
+        try:
+            with pikepdf.open(io.BytesIO(pdf_bytes)) as pdf:
+                report = font_report(pdf)
+        except pikepdf.PdfError:
+            return {}
+
+        def clean(name: str) -> str:
+            # PDF names can hold any byte; percent-encode for an ASCII header value.
+            return quote(name[:100], safe="")
+
+        return {
+            "X-Fonts-Substituted": ",".join(
+                f"{clean(a)}={clean(b)}" for a, b in report.substituted
+            ),
+            "X-Fonts-Unembedded": ",".join(clean(n) for n in report.unembedded),
+        }
+
     def export_html(self, body: bytes, query: dict[str, str]) -> dict[str, Any]:
         if not body.startswith(b"%PDF-"):
             raise RequestError("INVALID_INPUT", "the body is not a PDF")
@@ -453,7 +477,13 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                 elif parts.path == "/describe-page":
                     self._send_json(HTTPStatus.OK, app.describe_page(body, query))
                 elif parts.path == "/merge":
-                    self._send(HTTPStatus.OK, app.merge(body, query), "application/pdf")
+                    merged = app.merge(body, query)
+                    self._send(
+                        HTTPStatus.OK,
+                        merged,
+                        "application/pdf",
+                        app.font_headers(merged),
+                    )
                 elif parts.path == "/export-html":
                     self._send_json(HTTPStatus.OK, app.export_html(body, query))
                 elif parts.path == "/plan-pdf":
