@@ -187,7 +187,11 @@ def test_html_first_makes_an_html_page_beside_the_tagged_pdf() -> None:
     page = output.decode()
     assert page.startswith("<!doctype html>"), page[:200]
     assert "<main>" in page and "</html>" in page
-    assert job["validation"]["status"] == "not_run"
+    validation = job["validation"]
+    if validation["status"] == "run":  # the validator container is up (make local, CI)
+        assert validation["validator"]["name"] == "axe-core+nu", validation
+    else:
+        assert validation["status"] == "not_run", validation
     # Its own cache entry: the same bytes as a PDF job get a different recipe.
     _, as_pdf = submit(pdf)
     assert as_pdf["recipe"] != job["recipe"]
