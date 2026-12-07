@@ -11,9 +11,14 @@
 //   source changed, the page says so and nothing is started (the next crawl records the new
 //   bytes, which get a new link); earlier remediations stay served from their own links.
 //
+// Which version: the document's latest triage decision picks the profile. A document triaged
+// convert_html is served as its HTML page (html_first); everything else as the tagged PDF
+// (pdf_ua1_standard). An html_first job also keeps the tagged PDF it built the page from, so
+// `?format=pdf` serves that one instead.
+//
 // Only documents in the tenant's inventory can be remediated this way, each at most once per
 // recipe, which bounds what a stranger hitting the link can cost. Unknown links are 404.
-import { HttpError, submitJob } from './api.ts';
+import { HttpError, outputFile, submitJob } from './api.ts';
 import { withTenant } from './db.ts';
 import type { Env } from './env.ts';
 import { isUuid } from './keys.ts';
@@ -26,6 +31,17 @@ import {
 import { findCachedArtifact } from './store.ts';
 
 export const LINK_PROFILE: Profile = 'pdf_ua1_standard';
+export const LINK_HTML_PROFILE: Profile = 'html_first';
+
+/** The profile a link remediates with, from the item's latest triage decision. */
+export const linkProfile = (decision: string | null): Profile =>
+  decision === 'convert_html' ? LINK_HTML_PROFILE : LINK_PROFILE;
+
+export type LinkFormat = 'auto' | 'pdf';
+
+/** `?format=pdf` asks for the tagged PDF even when the page is HTML. */
+export const linkFormat = (url: URL): LinkFormat =>
+  url.searchParams.get('format') === 'pdf' ? 'pdf' : 'auto';
 /** The preparing page asks the browser to look again after this many seconds (spec: >= 10). */
 export const REFRESH_SECONDS = 15;
 const ACTIVE = [
@@ -136,23 +152,31 @@ const page = (state: PageState, status: number, source?: string | null) =>
 interface LinkState {
   url: string | null;
   title: string | null;
+  profile: Profile;
   artifactPrefix: string | null;
   activeJob: string | null;
   lastFailed: boolean;
 }
 
-async function lookUp(
-  env: Env,
-  route: LinkRoute,
-  recipe: string
-): Promise<LinkState> {
+async function lookUp(env: Env, route: LinkRoute): Promise<LinkState> {
   return withTenant(env, route.tenantId, async (tx) => {
-    const items = await tx.query<{ url: string; title: string | null }>(
-      `SELECT url, title FROM inventory_items
-        WHERE sha256 = $1 AND removed_at IS NULL
-        ORDER BY last_seen_at DESC LIMIT 1`,
+    const items = await tx.query<{
+      url: string;
+      title: string | null;
+      decision: string | null;
+    }>(
+      `SELECT i.url, i.title, d.decision FROM inventory_items i
+         LEFT JOIN LATERAL (
+           SELECT decision FROM triage_decisions t
+            WHERE t.inventory_item_id = i.id
+            ORDER BY t.decided_at DESC, t.id DESC LIMIT 1) d ON true
+        WHERE i.sha256 = $1 AND i.removed_at IS NULL
+        ORDER BY i.last_seen_at DESC LIMIT 1`,
       [route.sha256]
     );
+    const item = items[0];
+    const profile = linkProfile(item?.decision ?? null);
+    const recipe = await computeRecipe(recipeInputsFor(env, profile));
     const cached = await findCachedArtifact(
       tx,
       route.tenantId,
@@ -166,8 +190,9 @@ async function lookUp(
     );
     const job = jobs[0];
     return {
-      url: items[0]?.url ?? null,
-      title: items[0]?.title ?? null,
+      url: item?.url ?? null,
+      title: item?.title ?? null,
+      profile,
       artifactPrefix: cached?.artifact_prefix ?? null,
       activeJob: job && ACTIVE.includes(job.status) ? job.id : null,
       lastFailed: job?.status === 'failed',
@@ -175,14 +200,19 @@ async function lookUp(
   });
 }
 
+/** Security headers for a served HTML page: it is ours, so nothing runs and nothing loads. */
+export const HTML_PAGE_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
 async function serveArtifact(
   env: Env,
   prefix: string,
+  file: 'output.pdf' | 'output.html',
   sha256: string,
   title: string | null,
   request: Request
 ): Promise<Response> {
-  const object = await env.ARTIFACTS.get(`${prefix}output.pdf`);
+  const object = await env.ARTIFACTS.get(`${prefix}${file}`);
   if (!object) return page('failed', 503);
   const etag = object.httpEtag;
   if (request.headers.get('if-none-match') === etag)
@@ -190,11 +220,15 @@ async function serveArtifact(
   const name = (title || sha256.slice(0, 12))
     .replace(/[^\w .-]+/g, '_')
     .slice(0, 100);
+  const html = file === 'output.html';
   return new Response(request.method === 'HEAD' ? null : object.body, {
     headers: {
-      'content-type': 'application/pdf',
-      'content-disposition': `inline; filename="${name}.pdf"`,
+      'content-type': html ? 'text/html; charset=utf-8' : 'application/pdf',
+      ...(html
+        ? { 'content-security-policy': HTML_PAGE_CSP }
+        : { 'content-disposition': `inline; filename="${name}.pdf"` }),
       'cache-control': 'public, max-age=300',
+      vary: 'accept-encoding',
       etag,
       'x-content-type-options': 'nosniff',
     },
@@ -225,15 +259,18 @@ export async function handleLink(
 ): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD')
     throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'links answer GET');
-  const route = matchLinkRoute(new URL(request.url).pathname);
+  const url = new URL(request.url);
+  const route = matchLinkRoute(url.pathname);
   if (!route) return page('not_found', 404);
 
-  const recipe = await computeRecipe(recipeInputsFor(env, LINK_PROFILE));
-  const state = await lookUp(env, route, recipe);
+  const state = await lookUp(env, route);
+  const file =
+    linkFormat(url) === 'pdf' ? 'output.pdf' : outputFile(state.profile);
   if (state.artifactPrefix)
     return serveArtifact(
       env,
       state.artifactPrefix,
+      file,
       route.sha256,
       state.title,
       request
@@ -252,14 +289,21 @@ export async function handleLink(
       tenantId: route.tenantId,
       bytes,
       title: state.title,
-      profile: LINK_PROFILE,
+      profile: state.profile,
       fields: new URLSearchParams(),
       requestedVia: 'accessible_link',
       requestedBy: null,
     });
     if (cacheHit && job.output_key) {
-      const prefix = job.output_key.replace(/output\.pdf$/, '');
-      return serveArtifact(env, prefix, route.sha256, state.title, request);
+      const prefix = job.output_key.replace(/output\.(pdf|html)$/, '');
+      return serveArtifact(
+        env,
+        prefix,
+        file,
+        route.sha256,
+        state.title,
+        request
+      );
     }
   } catch (error) {
     if (error instanceof HttpError && error.status === 422)

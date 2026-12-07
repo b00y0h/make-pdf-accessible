@@ -290,6 +290,48 @@ def test_an_accessible_link_remediates_on_first_request(site: Site) -> None:
         assert error.code == 404
 
 
+def _get_link(link: str) -> tuple[int, str, bytes]:
+    try:
+        with urllib.request.urlopen(link, timeout=120) as response:
+            return (
+                response.status,
+                response.headers.get("content-type", ""),
+                response.read(),
+            )
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers.get("content-type", ""), error.read()
+
+
+def test_an_accessible_link_serves_html_for_convert_html(site: Site) -> None:
+    """A document triaged convert_html gets its HTML page; ?format=pdf the tagged PDF."""
+    rows = _sql(
+        "SELECT id, sha256 FROM inventory_items WHERE url LIKE :base"
+        " AND sha256 IS NOT NULL AND removed_at IS NULL AND is_encrypted IS NOT TRUE"
+        " ORDER BY page_count, url",
+        base=site.base + "/%",
+    )
+    first_sha = rows[0][1]
+    item, sha = next((r[0], r[1]) for r in rows if r[1] != first_sha)
+    status, made = _json(
+        "POST",
+        f"{API}/v1/inventory/items/{item}/decisions",
+        {"decision": "convert_html", "note": "e2e link as html"},
+    )
+    assert status == 201, made
+    link = f"{API}/v1/links/{DEMO_TENANT}/{sha}"
+
+    status, kind, body = _get_link(link)
+    deadline = time.monotonic() + 300
+    while status == 202 and time.monotonic() < deadline:
+        time.sleep(5)
+        status, kind, body = _get_link(link)
+    assert status == 200 and kind.startswith("text/html"), (status, body[:300])
+    assert body.lstrip().lower().startswith(b"<!doctype html"), body[:200]
+
+    status, kind, body = _get_link(f"{link}?format=pdf")
+    assert status == 200 and kind == "application/pdf" and body.startswith(b"%PDF")
+
+
 def test_a_scheduled_site_is_crawled_by_the_cron() -> None:
     with serve(build_site()) as other:
         site_id = _new_site(other.base)
