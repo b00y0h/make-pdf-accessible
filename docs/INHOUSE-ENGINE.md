@@ -132,31 +132,40 @@ the pipeline image bakes Docling's models in and runs offline, and `make local` 
 `layout` extra (about 1 GB of downloads on the first run). `MPA_INHOUSE_LAYOUT=heuristic`
 turns it off.
 
-Docling holds about 2 GB of memory while it tags a page and the image is about 3 GB, so the
-`pipeline` Container is `standard-1` (1/2 vCPU, 4 GiB, 8 GB disk) in
-`infra/alchemy/src/config.ts` and `workers/pipeline/wrangler.jsonc`. The **Docling layout
-eval** workflow's `pipeline-image` job builds the image and tags pages in it under the same
-limits, and reports seconds a page and peak memory in its annotations.
+The image is about 1.2 GB and the server peaks at about 1.2 GiB of memory, so the `pipeline`
+Container is `standard-1` (1/2 vCPU, 4 GiB, 8 GB disk) in `infra/alchemy/src/config.ts` and
+`workers/pipeline/wrangler.jsonc`; `basic` (1 GiB) is too small. The **Docling layout eval**
+workflow's `pipeline-image` job builds the image, tags 21 pages in it under standard-1 limits
+and reports these numbers in its annotations. Measured on 2026-12-07: first page 13.9 s
+(loading the models), then a median of 7.9 s, mean 8.9 s and at most 14.7 s a page.
+
+Docling's table model (TableFormer) is skipped on a page whose heuristic table has more than
+600 cells (`DENSE_TABLE_CELLS`): on the 1,400-cell NICS page it ran 6.5 minutes at half a vCPU
+and returned one cell, and the heuristic table won anyway. The eval scores did not change.
+
+### What it costs to run
 
 Cloudflare bills Containers by the 10 ms while they run
 ([pricing](https://developers.cloudflare.com/containers/pricing/)): $0.000020 per vCPU-second
-actually used, $0.0000025 per GiB-second and $0.00000007 per GB-second of disk provisioned.
-For `standard-1` that is at most about $0.000021 a second while busy and $0.0000106 a
-second while idle and awake. Estimates, before any deployment:
+used, $0.0000025 per GiB-second of memory and $0.00000007 per GB-second of disk provisioned.
+A busy `standard-1` costs up to about $0.000021 a second, and an idle one that is still awake
+about $0.0000106 a second. Estimates, before anything is deployed:
 
 | | Heuristic on `lite` (before) | Hybrid on `standard-1` (now) |
 | --- | --- | --- |
-| Time a page | about 0.2 s | TIMING |
-| Cost a page | under $0.000001 | PERPAGE |
-| Each wake (5 min idle before sleep, `sleepAfter`) | about $0.0002 | about $0.003 |
-| Loading the models on a cold start | none | COLD |
+| Time a page | about 0.2 s | about 9 s |
+| Container cost a page | under $0.000001 | about $0.0002 |
+| Each wake (5 minutes idle before sleeping, `sleepAfter`) | about $0.0002 | about $0.003 |
+| Model loading on a cold start | none | about 6 s, about $0.0001 |
+| 100,000 pages a month | under $0.10 | about $18, plus wakes |
 
-A busy month of 100,000 pages would be about MONTH plus the wakes, against the PRD's
-target of $0.055 a page for the whole job, so the Container stays a small part of the cost
-of a page. The $5 Workers Paid plan includes 25 GiB-hours of memory a month, which at
-4 GiB is about 6 hours of Container time (FREEPAGES pages, fewer with idle tails); after that
-the rates above apply. A busy queue keeps instances awake, so the idle tail matters only for
-sparse traffic; shortening `sleepAfter` would cut it at the price of more cold starts.
+So the Container goes from almost free to about $0.0002 a page: a few hundred times more, yet
+well under 1% of the PRD's target of $0.055 a page for a whole job. The $5 Workers Paid plan
+includes 25 GiB-hours of memory a month; at 4 GiB that covers about 6 hours of Container time,
+about 2,500 pages, before the rates above apply. A busy queue keeps instances awake, so the
+idle tail matters only for sparse traffic; a shorter `sleepAfter` cuts it at the price of more
+cold starts. Pages also take longer: a 20-page document is about 3 minutes on one instance,
+which `max_instances` (4 in `wrangler.jsonc`, `10 × scale` deployed) spreads out.
 
 ## Next steps
 
