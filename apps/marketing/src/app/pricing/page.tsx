@@ -4,7 +4,12 @@ import { PageHeader } from '@/components/PageHeader';
 import { PricingCalculator } from '@/components/PricingCalculator';
 import { Section } from '@/components/Section';
 import { Container } from '@/components/Container';
-import { INVENTORY_ENGAGEMENT, PLANS, VERIFIED_TIER } from '@/content/site';
+import {
+  INVENTORY_ENGAGEMENT,
+  PAGE_PACKS,
+  PLANS,
+  VERIFIED_TIER,
+} from '@/content/site';
 
 export const metadata: Metadata = {
   title: 'Pricing',
@@ -23,7 +28,7 @@ const FAQ = [
   },
   {
     q: 'Do unused pages roll over?',
-    a: 'No. Allowances reset annually. Most institutions front-load work before the deadline and settle into a smaller maintenance volume; we will right-size the plan at renewal.',
+    a: 'Up to 25% of an annual allowance carries over for one year. Most institutions front-load work before the deadline and settle into a smaller maintenance volume; we will right-size the plan at renewal.',
   },
   {
     q: 'Can we buy through a cooperative contract?',
@@ -31,7 +36,7 @@ const FAQ = [
   },
   {
     q: 'Is the pilot credited?',
-    a: 'The pilot fee is credited to the first year of a Campus or System plan signed within 90 days.',
+    a: 'The pilot fee is credited to the first year of a Campus or Enterprise plan signed within 90 days.',
   },
 ];
 
@@ -51,7 +56,7 @@ export default function PricingPage() {
           >
             Plans
           </h2>
-          <ul className="mt-10 grid gap-x-4 gap-y-10 md:grid-cols-2 xl:grid-cols-4">
+          <ul className="mt-10 grid gap-x-4 gap-y-10 md:grid-cols-2 lg:grid-cols-3">
             {PLANS.map((plan) => {
               const featured = plan.id === 'campus';
               return (
@@ -62,7 +67,7 @@ export default function PricingPage() {
                   <h3 className="font-display text-[1.75rem] font-medium leading-tight">
                     {plan.name}
                   </h3>
-                  <p className="mt-1 text-muted xl:min-h-[3.4em]">
+                  <p className="mt-1 text-muted lg:min-h-[3.4em]">
                     {plan.summary}
                   </p>
                   <p className="mt-6">
@@ -161,11 +166,10 @@ export default function PricingPage() {
             </tr>
             <tr className="border-b border-line">
               <th scope="row" className="py-4 pr-6 font-normal">
-                {VERIFIED_TIER.stemForms.label}
+                {VERIFIED_TIER.complex.label}
               </th>
               <td className="py-4 text-right font-semibold tabular-nums">
-                ${VERIFIED_TIER.stemForms.priceLow.toFixed(2)} to $
-                {VERIFIED_TIER.stemForms.priceHigh.toFixed(2)}
+                ${VERIFIED_TIER.complex.price.toFixed(2)}
               </td>
             </tr>
           </tbody>
@@ -182,6 +186,18 @@ export default function PricingPage() {
             {INVENTORY_ENGAGEMENT.unit}.
           </span>{' '}
           {INVENTORY_ENGAGEMENT.includes}
+        </p>
+        <h3 className="mt-12 font-display text-[1.5rem] font-medium leading-tight">
+          Page packs
+        </h3>
+        <p className="mt-3 max-w-copy">
+          One-time pages for a backlog, on any plan including Free, valid for 12
+          months:{' '}
+          {PAGE_PACKS.map(
+            (pack) =>
+              `${pack.pages.toLocaleString('en-US')} pages for $${pack.price.toLocaleString('en-US')}`
+          ).join('; ')}
+          .
         </p>
       </Section>
 

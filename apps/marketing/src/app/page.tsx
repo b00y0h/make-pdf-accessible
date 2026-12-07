@@ -66,7 +66,8 @@ const PILOT_WEEKS = [
 function pagesLabel(pages: number | null): string {
   if (pages === null) return 'Negotiated';
   if (pages === 0) return 'Inventory and checks';
-  return `${pages.toLocaleString('en-US')}${pages >= 250000 ? '+' : ''} pages`;
+  if (pages < 1000) return `${pages} trial pages`;
+  return `${pages.toLocaleString('en-US')}${pages >= 300000 ? '+' : ''} pages`;
 }
 
 export default function HomePage() {

@@ -405,9 +405,9 @@ test.describe('pricing calculator', () => {
     const manual = main.locator('dl > div').filter({
       has: page.getByText('Typical manual remediation', { exact: true }),
     });
-    await expect(ours.locator('dd').first()).toHaveText('$9,800 to $12,600');
+    await expect(ours.locator('dd').first()).toHaveText('$11,400 to $14,600');
     await expect(ours.locator('dd').nth(1)).toHaveText(
-      '8,000 automated pages at $0.60 to $0.95; 2,000 verified pages at $2.50.'
+      '8,000 automated pages at $0.55 to $0.95; 2,000 verified pages at $3.50.'
     );
     await expect(manual.locator('dd').first()).toHaveText(
       '$25,000 to $120,000'
@@ -428,8 +428,8 @@ test.describe('pricing calculator', () => {
     await expect(slider).toHaveAttribute('aria-valuetext', '25 percent');
 
     const ours = main.locator('dl > div').first();
-    // 250 verified, 750 automated: 750 * 0.60 + 250 * 2.50 = 1,075; 750 * 0.95 + 625 = 1,337.50.
-    await expect(ours.locator('dd').first()).toHaveText('$1,075 to $1,338');
+    // 250 verified, 750 automated: 750 * 0.55 + 250 * 3.50 = 1,287.50; 750 * 0.95 + 875 = 1,587.50.
+    await expect(ours.locator('dd').first()).toHaveText('$1,288 to $1,588');
     await expect(ours.locator('dd').nth(1)).toContainText(
       '750 automated pages'
     );
