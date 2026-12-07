@@ -122,13 +122,14 @@ def provision_test_tenant(
     """A tenant and one API key for trying a deployed stage. Idempotent by slug.
 
     Only the key's SHA-256 is given, so the key itself never reaches the
-    workflow's (public) log. Running it again with another hash replaces the key.
+    workflow's (public) log. Running it again with another hash adds that key and
+    leaves the earlier ones working: several people and threads share a stage.
     """
     digest = api_key_sha256.strip().lower()
     if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         raise ValueError("api_key_sha256 must be 64 hex characters")
     tenant_id = uuid.uuid5(_NAMESPACE, f"tenant/{slug}")
-    key_id = uuid.uuid5(_NAMESPACE, f"api-key/{slug}")
+    key_id = uuid.uuid5(_NAMESPACE, f"api-key/{slug}/{digest}")
     with tenant_transaction(engine, tenant_id) as conn:
         conn.execute(
             text(
