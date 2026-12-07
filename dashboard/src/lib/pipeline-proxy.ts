@@ -22,7 +22,9 @@ const ALLOWED: Record<'GET' | 'POST' | 'PATCH', RegExp[]> = {
   GET: [
     /^v1\/sites$/,
     new RegExp(`^v1/sites/${UUID}$`),
-    new RegExp(`^v1/sites/${UUID}/(inventory|triage|plan\\.csv|crawls)$`),
+    new RegExp(
+      `^v1/sites/${UUID}/(inventory|triage|plan\\.csv|plan\\.pdf|crawls)$`
+    ),
     new RegExp(`^v1/crawls/${UUID}$`),
     new RegExp(`^v1/inventory/items/${UUID}(/decisions)?$`),
   ],

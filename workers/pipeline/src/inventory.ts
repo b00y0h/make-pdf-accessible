@@ -12,6 +12,8 @@
 //        ?decision=<d>|none&q=<text>&cursor=<c>&limit=<1..500>
 //   GET  /v1/sites/:id/triage                   totals and cost by decision  inventory:read
 //   GET  /v1/sites/:id/plan.csv                 the plan as CSV             inventory:read
+//   GET  /v1/sites/:id/plan.pdf                 the plan as PDF/UA-1, from  inventory:read
+//                                               the pipeline Container
 //   POST /v1/sites/:id/imports?kind=..          a scanner or analytics file inventory:write
 //        (imports.ts), then triage again
 //   GET  /v1/inventory/items/:id                one item                    inventory:read
@@ -26,6 +28,7 @@ import { isUuid } from './keys.ts';
 import { estimate } from './pricing.ts';
 import { isSchedule, nextCrawlAt } from './schedules.ts';
 import { callCrawler } from './crawl.ts';
+import { callPipeline } from './pipeline.ts';
 import {
   type ImportResult,
   MAX_IMPORT_BYTES,
@@ -66,6 +69,7 @@ export type InventoryRoute =
   | { kind: 'items'; siteId: string }
   | { kind: 'triage'; siteId: string }
   | { kind: 'plan'; siteId: string }
+  | { kind: 'plan_pdf'; siteId: string }
   | { kind: 'import'; siteId: string }
   | { kind: 'item'; itemId: string }
   | { kind: 'decisions'; itemId: string; method: 'GET' | 'POST' };
@@ -94,6 +98,7 @@ export function matchInventoryRoute(
     if (parts[3] === 'inventory') return { kind: 'items', siteId };
     if (parts[3] === 'triage') return { kind: 'triage', siteId };
     if (parts[3] === 'plan.csv') return { kind: 'plan', siteId };
+    if (parts[3] === 'plan.pdf') return { kind: 'plan_pdf', siteId };
     return null;
   }
   if (parts[1] === 'inventory' && parts[2] === 'items' && parts[3]) {
@@ -109,7 +114,7 @@ export function matchInventoryRoute(
 
 /** True for the paths this module serves (the crawl routes are matched before it). */
 export const isInventoryPath = (pathname: string): boolean =>
-  /^\/v1\/(sites(\/[^/]+(\/(inventory|triage|plan\.csv|imports))?)?|inventory\/items\/[^/]+(\/decisions)?)\/?$/.test(
+  /^\/v1\/(sites(\/[^/]+(\/(inventory|triage|plan\.csv|plan\.pdf|imports))?)?|inventory\/items\/[^/]+(\/decisions)?)\/?$/.test(
     pathname
   );
 
@@ -561,6 +566,111 @@ async function override(
   return json({ decision: row }, 201);
 }
 
+function triageGroups(tx: Tx, siteId: string): Promise<TriageGroup[]> {
+  return tx.query<TriageGroup>(
+    `SELECT i.decision, d.proposal, count(*)::int AS items,
+            coalesce(sum(i.page_count), 0)::int AS pages,
+            count(*) FILTER (WHERE i.page_count IS NULL)::int AS unknown_pages
+       FROM inventory_items i ${LATEST_DECISION}
+      WHERE i.site_id = $1 AND i.removed_at IS NULL
+      GROUP BY i.decision, d.proposal`,
+    [siteId]
+  );
+}
+
+/** Documents listed in plan.pdf (services/pipeline exports/plan_pdf.py MAX_ROWS). */
+export const PLAN_PDF_ROWS = 1000;
+
+/** The JSON the pipeline Container's POST /plan-pdf renders. */
+export function planPdfBody(
+  site: Record<string, unknown>,
+  plan: string,
+  complianceDate: string | null,
+  summary: TriageSummary,
+  rows: PlanRow[],
+  now: Date = new Date()
+): Record<string, unknown> {
+  const { by_decision, ...totals } = summary;
+  return {
+    site: { base_url: site['base_url'], name: site['name'] ?? null },
+    plan,
+    generated_at: now.toISOString(),
+    compliance_date: complianceDate,
+    totals,
+    by_decision,
+    rows: rows.map((r) => ({
+      url: r.url,
+      title: r.title,
+      pages: r.page_count,
+      decision: r.decision,
+      priority: r.priority,
+      estimated_cost_cents: estimate(
+        r.decision,
+        plan,
+        r.page_count,
+        r.proposal
+      )[0],
+      owner: r.owner,
+    })),
+  };
+}
+
+/**
+ * The plan as PDF/UA-1: totals and the first PLAN_PDF_ROWS documents in the inventory's
+ * order (priority, then largest first), rendered by the pipeline Container (WeasyPrint;
+ * the pipeline-containers CI job checks the output with veraPDF).
+ */
+async function planPdf(
+  env: Env,
+  tenantId: string,
+  siteId: string
+): Promise<Response> {
+  const body = await withTenant(env, tenantId, async (tx) => {
+    const site = await requireSite(tx, siteId);
+    const tenant = await tx.query<{
+      plan: string;
+      compliance_date: string | null;
+    }>(
+      `SELECT plan, compliance_date::text AS compliance_date
+         FROM tenants WHERE id = app_current_tenant_id()`
+    );
+    const plan = tenant[0]?.plan ?? 'team';
+    const summary = summarise(await triageGroups(tx, siteId), plan);
+    const rows = await tx.query<PlanRow>(
+      `SELECT i.id, i.url, i.title, i.page_count, i.decision, d.proposal, i.priority,
+              d.rule_id, d.rationale, d.decided_by, i.owner, i.views_90d, i.last_seen_at
+         FROM inventory_items i ${LATEST_DECISION}
+        WHERE i.site_id = $1 AND i.removed_at IS NULL
+        ORDER BY coalesce(i.priority, 6), coalesce(i.page_count, -1) DESC, i.id
+        LIMIT ${PLAN_PDF_ROWS}`,
+      [siteId]
+    );
+    return planPdfBody(
+      site as Record<string, unknown>,
+      plan,
+      tenant[0]?.compliance_date ?? null,
+      summary,
+      rows
+    );
+  });
+  const rendered = await callPipeline(env, '/plan-pdf', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!rendered.ok) {
+    console.error('plan.pdf failed', rendered.status, await rendered.text());
+    throw new HttpError(502, 'RENDER_FAILED', 'could not render the plan PDF');
+  }
+  return new Response(rendered.body, {
+    headers: {
+      'content-type': 'application/pdf',
+      'content-disposition': `attachment; filename="plan-${siteId}.pdf"`,
+      'cache-control': 'private, no-store',
+    },
+  });
+}
+
 function planCsv(env: Env, tenantId: string, siteId: string): Response {
   const encoder = new TextEncoder();
   let after = '00000000-0000-0000-0000-000000000000';
@@ -764,19 +874,15 @@ export async function handleInventory(
       const body = await withTenant(env, tenantId, async (tx) => {
         await requireSite(tx, route.siteId);
         const plan = await tenantPlan(tx);
-        const groups = await tx.query<TriageGroup>(
-          `SELECT i.decision, d.proposal, count(*)::int AS items,
-                  coalesce(sum(i.page_count), 0)::int AS pages,
-                  count(*) FILTER (WHERE i.page_count IS NULL)::int AS unknown_pages
-             FROM inventory_items i ${LATEST_DECISION}
-            WHERE i.site_id = $1 AND i.removed_at IS NULL
-            GROUP BY i.decision, d.proposal`,
-          [route.siteId]
-        );
-        return { plan, ...summarise(groups, plan) };
+        return {
+          plan,
+          ...summarise(await triageGroups(tx, route.siteId), plan),
+        };
       });
       return json(body);
     }
+    case 'plan_pdf':
+      return planPdf(env, tenantId, route.siteId);
     case 'update_site':
       return updateSite(env, principal, route.siteId, request);
     case 'import':
