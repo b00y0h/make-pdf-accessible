@@ -1,0 +1,136 @@
+'use client';
+
+import React, { useId, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { ApiError, inventoryApi, type Site } from '@/lib/inventory';
+
+interface Props {
+  sites: Site[];
+  siteId: string | null;
+  onChange: (id: string) => void;
+  /** Show the crawl status and the button that starts one. */
+  showCrawl?: boolean;
+}
+
+const ACTIVE = new Set(['queued', 'running']);
+
+export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
+  const selectId = useId();
+  const urlId = useId();
+  const queryClient = useQueryClient();
+  const [url, setUrl] = useState('');
+  const [message, setMessage] = useState('');
+
+  const site = useQuery({
+    queryKey: ['site', siteId],
+    queryFn: () => inventoryApi.site(siteId!),
+    enabled: !!siteId && !!showCrawl,
+    refetchInterval: (query) =>
+      query.state.data?.last_crawl &&
+      ACTIVE.has(query.state.data.last_crawl.status)
+        ? 3000
+        : false,
+  });
+
+  const add = useMutation({
+    mutationFn: () => inventoryApi.addSite(url),
+    onSuccess: async (created) => {
+      setUrl('');
+      setMessage(`Added ${created.base_url}.`);
+      await queryClient.invalidateQueries({ queryKey: ['sites'] });
+      onChange(created.id);
+    },
+    onError: (error) =>
+      setMessage(
+        error instanceof ApiError ? error.message : 'Could not add the site.'
+      ),
+  });
+
+  const crawl = useMutation({
+    mutationFn: () => inventoryApi.startCrawl(siteId!),
+    onSettled: async () => {
+      setMessage('Crawl started. This page updates as it runs.');
+      await queryClient.invalidateQueries({ queryKey: ['site', siteId] });
+    },
+  });
+
+  const last = site.data?.last_crawl ?? null;
+  const running = !!last && ACTIVE.has(last.status);
+
+  return (
+    <section aria-label="Site" className="flex flex-wrap items-end gap-4">
+      <div className="flex flex-col gap-1">
+        <Label htmlFor={selectId}>Site</Label>
+        <select
+          id={selectId}
+          className="h-10 min-w-64 rounded-md border bg-background px-3 text-sm"
+          value={siteId ?? ''}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={!sites.length}
+        >
+          {!sites.length && <option value="">No sites yet</option>}
+          {sites.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name ? `${s.name} (${s.base_url})` : s.base_url}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <form
+        className="flex items-end gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (url.trim()) add.mutate();
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <Label htmlFor={urlId}>Add a site</Label>
+          <Input
+            id={urlId}
+            type="url"
+            placeholder="https://www.example.edu"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            className="w-72"
+          />
+        </div>
+        <Button type="submit" variant="outline" disabled={add.isPending}>
+          Add
+        </Button>
+      </form>
+
+      {showCrawl && siteId && (
+        <div className="flex items-end gap-3">
+          <Button
+            onClick={() => crawl.mutate()}
+            disabled={running || crawl.isPending}
+          >
+            {running ? 'Crawling…' : 'Crawl now'}
+          </Button>
+          {last && (
+            <p className="text-sm text-muted-foreground">
+              Last crawl {last.status}: {last.pages_fetched.toLocaleString()}{' '}
+              pages fetched, {last.pdfs_found.toLocaleString()} documents found
+              {last.pdfs_new ? `, ${last.pdfs_new.toLocaleString()} new` : ''}
+              {last.pdfs_changed
+                ? `, ${last.pdfs_changed.toLocaleString()} changed`
+                : ''}
+              {last.pdfs_removed
+                ? `, ${last.pdfs_removed.toLocaleString()} gone`
+                : ''}
+              .
+            </p>
+          )}
+        </div>
+      )}
+
+      <p role="status" aria-live="polite" className="basis-full text-sm">
+        {message}
+      </p>
+    </section>
+  );
+}
