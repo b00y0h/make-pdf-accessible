@@ -8,6 +8,12 @@ The ``crawl`` Workflow calls it once per batch until the crawl is no longer
     POST /crawl-batch        {tenant_id, crawl_id, budget?, max_pages?}
                              -> {crawl_id, status, stats}
 
+    POST /triage-batch       {tenant_id, crawl_id, after?, limit?}
+                             -> {items, decided, unchanged, kept_staff, by_decision,
+                                 next_after}
+
+``/triage-batch`` runs the triage rules (services/triage) over the crawl's site,
+one page of items per call; the Workflow calls it until ``next_after`` is null.
 ``max_pages`` is the plan's cap on fetches for the whole crawl; the site's own
 ``crawl_config.max_pages`` applies when it is lower.
 
@@ -81,6 +87,39 @@ def handle_batch(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     }
 
 
+MAX_TRIAGE_LIMIT = 2000
+
+
+def handle_triage(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    from mpa_db import tenant_transaction
+    from mpa_triage.store import triage_site
+    from sqlalchemy import text
+
+    try:
+        tenant = UUID(str(body["tenant_id"]))
+        crawl = UUID(str(body["crawl_id"]))
+        after = UUID(str(body["after"])) if body.get("after") else None
+    except (KeyError, ValueError) as exc:
+        raise BadRequest("tenant_id, crawl_id and after must be UUIDs") from exc
+    limit = body.get("limit", 1000)
+    if (
+        not isinstance(limit, int)
+        or isinstance(limit, bool)
+        or not 1 <= limit <= MAX_TRIAGE_LIMIT
+    ):
+        raise BadRequest(f"limit must be an integer from 1 to {MAX_TRIAGE_LIMIT}")
+    with tenant_transaction(_engine(), tenant) as conn:
+        site = conn.execute(
+            text("SELECT site_id FROM crawls WHERE id = :c"), {"c": crawl}
+        ).scalar()
+        if site is None:
+            return 404, {"error_code": "CRAWL_NOT_FOUND", "message": "no such crawl"}
+        return 200, triage_site(conn, site, after=after, limit=limit)
+
+
+ROUTES = {"/crawl-batch": handle_batch, "/triage-batch": handle_triage}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "mpa-crawler"
 
@@ -102,7 +141,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"error_code": "NOT_FOUND", "message": "no such route"})
 
     def do_POST(self) -> None:  # noqa: N802
-        if self.path != "/crawl-batch":
+        handler = ROUTES.get(self.path)
+        if handler is None:
             self._send(404, {"error_code": "NOT_FOUND", "message": "no such route"})
             return
         try:
@@ -110,13 +150,13 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(min(length, 65536)) or b"{}")
             if not isinstance(body, dict):
                 raise BadRequest("body must be a JSON object")
-            code, payload = handle_batch(body)
+            code, payload = handler(body)
         except (BadRequest, json.JSONDecodeError) as exc:
             code, payload = 422, {"error_code": "INVALID_INPUT", "message": str(exc)}
         except Exception:  # noqa: BLE001 - reported, the Workflow retries
-            logger.exception("crawl batch failed")
+            logger.exception("%s failed", self.path)
             code = HTTPStatus.INTERNAL_SERVER_ERROR
-            payload = {"error_code": "INTERNAL", "message": "crawl batch failed"}
+            payload = {"error_code": "INTERNAL", "message": f"{self.path} failed"}
         self._send(int(code), payload)
 
 

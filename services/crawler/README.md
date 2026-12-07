@@ -2,16 +2,16 @@
 
 The website crawler for the document inventory (`docs/INVENTORY-TRIAGE-SPECS.md`, Spec 2). It finds every PDF a site publishes, probes each one, and writes `inventory_items` and `inventory_links` for the triage rules (`services/triage`).
 
-| Module                  | What it does                                                                                                                      |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `mpa_crawler.canonical` | Canonical URLs: scheme and host case, default ports, `//`, trailing slashes, tracking parameters (`utm_*`, `fbclid`, `gclid`...)  |
-| `mpa_crawler.robots`    | robots.txt for `MakePDFAccessibleBot` (RFC 9309 matching, `Crawl-delay`, `Sitemap`)                                               |
-| `mpa_crawler.extract`   | Links from `href`, `src`, `data` and `data-*` attributes; sitemaps and sitemap indexes (gzip, no DTDs)                            |
-| `mpa_crawler.probe`     | The WordPress analyzer's checks with pikepdf: pages, tags, text layer, title, language, form fields, encryption, PDF/UA claim     |
-| `mpa_crawler.crawler`   | The crawl: breadth first, 4 requests a second per host at most, backoff on 429 and 503, external PDFs listed and never fetched    |
-| `mpa_crawler.pgsink`    | The Postgres frontier and sink, and `run_batch`, which runs one batch of a crawl as its tenant and updates the `crawls` row       |
-| `mpa_crawler.server`    | The `crawler` Container's HTTP server: `POST /crawl-batch` (`python -m mpa_crawler.server --port 8081`)                           |
-| `mpa_crawler.cli`       | `mpa-crawl https://site --max-pages 500` prints a report and stores nothing; `mpa-crawl --tenant T --crawl C` runs a queued crawl |
+| Module                  | What it does                                                                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `mpa_crawler.canonical` | Canonical URLs: scheme and host case, default ports, `//`, trailing slashes, tracking parameters (`utm_*`, `fbclid`, `gclid`...)        |
+| `mpa_crawler.robots`    | robots.txt for `MakePDFAccessibleBot` (RFC 9309 matching, `Crawl-delay`, `Sitemap`)                                                     |
+| `mpa_crawler.extract`   | Links from `href`, `src`, `data` and `data-*` attributes; sitemaps and sitemap indexes (gzip, no DTDs)                                  |
+| `mpa_crawler.probe`     | The WordPress analyzer's checks with pikepdf: pages, tags, text layer, title, language, form fields, encryption, PDF/UA claim           |
+| `mpa_crawler.crawler`   | The crawl: breadth first, 4 requests a second per host at most, backoff on 429 and 503, external PDFs listed and never fetched          |
+| `mpa_crawler.pgsink`    | The Postgres frontier and sink, and `run_batch`, which runs one batch of a crawl as its tenant and updates the `crawls` row             |
+| `mpa_crawler.server`    | The `crawler` Container's HTTP server: `POST /crawl-batch`, and `POST /triage-batch`, which runs the triage rules over the crawl's site |
+| `mpa_crawler.cli`       | `mpa-crawl https://site --max-pages 500` prints a report and stores nothing; `mpa-crawl --tenant T --crawl C` runs a queued crawl       |
 
 ## Behaviour
 
@@ -22,6 +22,7 @@ The website crawler for the document inventory (`docs/INVENTORY-TRIAGE-SPECS.md`
 - **Batches and cancel.** All state lives in Postgres, so any Container instance can run the next batch. Setting `crawls.status = 'cancelled'` stops a crawl between batches. The last batch marks items this crawl didn't see as removed, and counts new, changed and removed documents.
 - **Private networks.** Every request, redirects included, must go to a host whose addresses are all public, so a site cannot point the crawler at internal services such as a cloud metadata endpoint. `MPA_CRAWLER_ALLOW_PRIVATE=1` turns this off for local runs and the tests. Bodies are read up to 50 MB (5 MB for pages, 512 KB for robots.txt) and the rest is never downloaded.
 - **Plan caps.** The `crawl` Workflow passes the plan's cap as `max_pages`: free 1,000 fetches, Team 20,000, Campus 250,000. A lower `max_pages` on the site still wins. A crawl that stops at its cap has not seen the whole site, so it marks nothing removed.
+- **Triage.** After a crawl completes, the `crawl` Workflow calls `/triage-batch` a page of items at a time (`mpa_triage.store`). An item whose newest decision came from staff keeps it, and an item whose rules result hasn't changed gets no new row.
 - **Settings.** `sites.crawl_config` accepts `sitemap_urls`, `include` and `exclude` (regular expressions), `max_depth`, `max_pages` (the plan cap), `max_pdf_bytes` and `rps` (at most 4).
 
 ## Develop

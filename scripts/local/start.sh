@@ -155,15 +155,16 @@ if [ ! -f "$stamp" ] || [ "$PIPELINE/pyproject.toml" -nt "$stamp" ]; then
   fi
   touch "$stamp"
 fi
-# The crawler and mpa_db share the venv (they need httpx, pikepdf, SQLAlchemy and psycopg).
+# The crawler, mpa_db and the triage rules share the venv (httpx, pikepdf, SQLAlchemy, psycopg).
 crawler_stamp="$VENV/.installed-crawler"
 if [ ! -f "$crawler_stamp" ] || [ "$ROOT/services/crawler/pyproject.toml" -nt "$crawler_stamp" ] ||
-  [ "$ROOT/services/db/pyproject.toml" -nt "$crawler_stamp" ]; then
-  say "Installing services/db and services/crawler into the venv"
+  [ "$ROOT/services/db/pyproject.toml" -nt "$crawler_stamp" ] ||
+  [ "$ROOT/services/triage/pyproject.toml" -nt "$crawler_stamp" ]; then
+  say "Installing services/db, services/triage and services/crawler into the venv"
   if [ -n "$UV" ]; then
-    "$UV" pip install --quiet --python "$VENV/bin/python" -e "$ROOT/services/db" -e "$ROOT/services/crawler"
+    "$UV" pip install --quiet --python "$VENV/bin/python" -e "$ROOT/services/db" -e "$ROOT/services/triage[db]" -e "$ROOT/services/crawler"
   else
-    "$VENV/bin/python" -m pip install --quiet -e "$ROOT/services/db" -e "$ROOT/services/crawler"
+    "$VENV/bin/python" -m pip install --quiet -e "$ROOT/services/db" -e "$ROOT/services/triage[db]" -e "$ROOT/services/crawler"
   fi
   touch "$crawler_stamp"
 fi

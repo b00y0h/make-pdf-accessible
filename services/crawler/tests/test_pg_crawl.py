@@ -215,3 +215,134 @@ def test_another_tenant_cannot_run_it(
     other = build_tenant(app, f"other{uuid.uuid4().hex[:6]}")
     with pytest.raises(LookupError):
         run_batch(app, other.tenant_id, crawl)
+
+
+# -- triage after a crawl (POST /triage-batch) --------------------------------
+
+
+def _triage_all(app: Engine, tenant_id: uuid.UUID, crawl: uuid.UUID) -> dict[str, int]:
+    from mpa_crawler.server import handle_triage
+
+    totals = {"items": 0, "decided": 0, "unchanged": 0, "kept_staff": 0, "calls": 0}
+    after = None
+    while True:
+        body: dict[str, Any] = {
+            "tenant_id": str(tenant_id),
+            "crawl_id": str(crawl),
+            "limit": 20,
+        }
+        if after:
+            body["after"] = after
+        code, page = handle_triage(body)
+        assert code == 200, page
+        totals["calls"] += 1
+        for key in ("items", "decided", "unchanged", "kept_staff"):
+            totals[key] += page[key]
+        after = page["next_after"]
+        if after is None:
+            return totals
+
+
+@pytest.fixture
+def server_engine(app: Engine, monkeypatch: pytest.MonkeyPatch) -> Engine:
+    from mpa_crawler import server
+
+    monkeypatch.setattr(server, "_engine", lambda: app)
+    return app
+
+
+def test_triage_after_a_crawl(  # rules rows, staff kept, no repeats
+    server_engine: Engine, tenant: Any, site_server: Any
+) -> None:
+    from mpa_db import tenant_transaction
+
+    app = server_engine
+    site, crawl = _new_crawl(app, tenant.tenant_id, site_server.base)
+    assert _run(app, tenant.tenant_id, crawl).status == "completed"
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        live = conn.execute(
+            text(
+                "SELECT count(*) FROM inventory_items"
+                " WHERE site_id = :s AND removed_at IS NULL"
+            ),
+            {"s": site},
+        ).scalar_one()
+
+    first = _triage_all(app, tenant.tenant_id, crawl)
+    assert first["items"] == live and first["decided"] == live
+    assert first["calls"] > 1  # paged by id
+
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        undecided = conn.execute(
+            text(
+                "SELECT count(*) FROM inventory_items"
+                " WHERE site_id = :s AND decision IS NULL"
+            ),
+            {"s": site},
+        ).scalar_one()
+        assert undecided == 0
+        external = conn.execute(
+            text(
+                "SELECT decision FROM inventory_items"
+                " WHERE site_id = :s AND 'external' = ANY(source_flags) LIMIT 1"
+            ),
+            {"s": site},
+        ).scalar_one()
+        assert external == "exempt_third_party"
+        # a person overrides one item
+        item = conn.execute(
+            text(
+                "SELECT id FROM inventory_items WHERE site_id = :s"
+                " AND NOT ('external' = ANY(source_flags)) ORDER BY id LIMIT 1"
+            ),
+            {"s": site},
+        ).scalar_one()
+        conn.execute(
+            text(
+                "INSERT INTO triage_decisions (tenant_id, inventory_item_id, decision,"
+                " rule_id, rationale, decided_by, decided_by_user)"
+                " VALUES (app_current_tenant_id(), :i, 'keep_as_is', 'STAFF',"
+                " 'Owner says keep', 'staff', :u)"
+            ),
+            {"i": item, "u": tenant.user_id},
+        )
+        conn.execute(
+            text("UPDATE inventory_items SET decision = 'keep_as_is' WHERE id = :i"),
+            {"i": item},
+        )
+
+    # nothing changed: no new rows, and the staff decision stands
+    second = _triage_all(app, tenant.tenant_id, crawl)
+    assert second["decided"] == 0
+    assert second["kept_staff"] == 1
+    assert second["unchanged"] == live - 1
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        assert (
+            conn.execute(
+                text("SELECT decision FROM inventory_items WHERE id = :i"), {"i": item}
+            ).scalar_one()
+            == "keep_as_is"
+        )
+        rows = conn.execute(
+            text(
+                "SELECT count(*) FROM triage_decisions d JOIN inventory_items i"
+                " ON i.id = d.inventory_item_id WHERE i.site_id = :s"
+            ),
+            {"s": site},
+        ).scalar_one()
+    assert rows == live + 1
+
+
+def test_triage_refuses_another_tenants_crawl(
+    server_engine: Engine, tenant: Any, site_server: Any
+) -> None:
+    from factories import build_tenant
+
+    from mpa_crawler.server import handle_triage
+
+    _, crawl = _new_crawl(server_engine, tenant.tenant_id, site_server.base)
+    other = build_tenant(server_engine, f"tri{uuid.uuid4().hex[:6]}")
+    code, body = handle_triage(
+        {"tenant_id": str(other.tenant_id), "crawl_id": str(crawl)}
+    )
+    assert code == 404, body

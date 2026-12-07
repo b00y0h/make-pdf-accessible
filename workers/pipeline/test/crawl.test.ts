@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { requirePermission } from '../src/auth.ts';
-import { type BatchAnswer, BATCH_BUDGET, runCrawl } from '../src/crawl.ts';
+import {
+  type BatchAnswer,
+  BATCH_BUDGET,
+  TRIAGE_PAGE,
+  type TriageAnswer,
+  runCrawl,
+} from '../src/crawl.ts';
 import { crawlCap, isCrawlPath, matchCrawlRoute } from '../src/crawls.ts';
 
 const SITE = '5b0e2c1a-8d4f-4a77-9c1e-2f3b4c5d6e7f';
@@ -20,6 +26,16 @@ function fakeStep() {
     },
   };
 }
+
+const triagePage = (items: number, next: string | null): TriageAnswer => ({
+  items,
+  decided: items,
+  unchanged: 0,
+  kept_staff: 0,
+  by_decision: {},
+  next_after: next,
+});
+const noTriage = async () => triagePage(0, null);
 
 const answer = (status: BatchAnswer['status']): BatchAnswer => ({
   crawl_id: CRAWL,
@@ -43,9 +59,14 @@ describe('runCrawl', () => {
         return answer(statuses.shift()!);
       },
       fail: async (reason) => void failed.push(reason),
+      triage: noTriage,
     });
-    expect(result).toEqual({ status: 'completed', batches: 3 });
-    expect(names).toEqual(['batch 1', 'batch 2', 'batch 3']);
+    expect(result).toEqual({
+      status: 'completed',
+      batches: 3,
+      triaged: { items: 0, decided: 0 },
+    });
+    expect(names).toEqual(['batch 1', 'batch 2', 'batch 3', 'triage 1']);
     expect(budgets).toEqual([BATCH_BUDGET, BATCH_BUDGET, BATCH_BUDGET]);
     expect(failed).toEqual([]);
   });
@@ -55,8 +76,12 @@ describe('runCrawl', () => {
     const result = await runCrawl(step, {
       batch: async () => answer('cancelled'),
       fail: async () => undefined,
+      triage: async () => {
+        throw new Error('a cancelled crawl is not triaged');
+      },
     });
     expect(result.status).toBe('cancelled');
+    expect(result.triaged).toBeNull();
   });
 
   it('marks the crawl failed and rethrows when a batch fails', async () => {
@@ -68,6 +93,7 @@ describe('runCrawl', () => {
           throw new Error('CRAWL_NOT_FOUND: no such crawl');
         },
         fail: async (reason) => void failed.push(reason),
+        triage: noTriage,
       })
     ).rejects.toThrow(/CRAWL_NOT_FOUND/);
     expect(failed).toEqual(['CRAWL_NOT_FOUND']);
@@ -82,11 +108,48 @@ describe('runCrawl', () => {
       {
         batch: async () => answer('running'),
         fail: async (reason) => void failed.push(reason),
+        triage: noTriage,
       },
       3
     );
-    expect(result).toEqual({ status: 'failed', batches: 3 });
+    expect(result).toEqual({ status: 'failed', batches: 3, triaged: null });
     expect(failed).toEqual(['TOO_MANY_BATCHES']);
+  });
+});
+
+describe('triage after a crawl', () => {
+  it('pages through the items with the cursor the service returns', async () => {
+    const { step, names } = fakeStep();
+    const calls: [string | null, number][] = [];
+    const pages = [triagePage(1000, 'id-1000'), triagePage(7, null)];
+    const result = await runCrawl(step, {
+      batch: async () => answer('completed'),
+      fail: async () => undefined,
+      triage: async (after, limit) => {
+        calls.push([after, limit]);
+        return pages.shift()!;
+      },
+    });
+    expect(calls).toEqual([
+      [null, TRIAGE_PAGE],
+      ['id-1000', TRIAGE_PAGE],
+    ]);
+    expect(names).toEqual(['batch 1', 'triage 1', 'triage 2']);
+    expect(result.triaged).toEqual({ items: 1007, decided: 1007 });
+  });
+
+  it('leaves the crawl completed when triage fails', async () => {
+    const { step } = fakeStep();
+    const failed: string[] = [];
+    const result = await runCrawl(step, {
+      batch: async () => answer('completed'),
+      fail: async (reason) => void failed.push(reason),
+      triage: async () => {
+        throw new Error('INTERNAL: /triage-batch failed');
+      },
+    });
+    expect(result).toEqual({ status: 'completed', batches: 1, triaged: null });
+    expect(failed).toEqual([]);
   });
 });
 
