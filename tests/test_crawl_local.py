@@ -197,6 +197,48 @@ def _check_inventory_routes(site_id: str) -> None:
     assert len(history["decisions"]) >= 2
     status, got = _json("GET", f"{API}/v1/inventory/items/{item}")
     assert got["item"]["decision"] == "archive"
+    _check_imports(site_id)
+
+
+def _post_text(url: str, text: str) -> tuple[int, Any]:
+    req = urllib.request.Request(
+        url,
+        data=text.encode(),
+        method="POST",
+        headers={"authorization": f"Bearer {API_KEY}", "content-type": "text/csv"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read())
+
+
+def _check_imports(site_id: str) -> None:
+    """A GA4 export sets views; a scanner export adds a PDF the crawl did not find."""
+    from urllib.parse import urlsplit
+
+    (url,) = _sql(
+        "SELECT url FROM inventory_items WHERE site_id = :s AND removed_at IS NULL"
+        " AND NOT ('external' = ANY(source_flags)) ORDER BY url LIMIT 1",
+        s=site_id,
+    )[0]
+    path = urlsplit(url).path
+    ga4 = f'# GA4 export\n\nPage path and screen class,Views\n{path},"1,234"\n'
+    status, body = _post_text(f"{API}/v1/sites/{site_id}/imports?kind=ga4", ga4)
+    assert status == 201, body
+    assert body["import"]["matched"] >= 1 and body["import"]["triage"]["complete"]
+    views = _sql("SELECT views_90d FROM inventory_items WHERE url = :u", u=url)
+    assert views[0][0] == 1234
+
+    origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}"
+    scanner = f"URL,Issues\n{origin}/only-the-scanner-knows.pdf,7\n"
+    status, body = _post_text(
+        f"{API}/v1/sites/{site_id}/imports?kind=siteimprove", scanner
+    )
+    assert status == 201 and body["import"]["added"] == 1, body
+    status, body = _post_text(f"{API}/v1/sites/{site_id}/imports?kind=excel", "x")
+    assert status == 400, body
 
 
 def test_sites_can_be_added_once() -> None:

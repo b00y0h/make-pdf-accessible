@@ -98,6 +98,26 @@ export interface TriageSummary extends Omit<DecisionTotals, 'unknown_pages'> {
   by_decision: Record<string, DecisionTotals>;
 }
 
+export const IMPORT_KINDS = {
+  ga4: 'Google Analytics 4 pages export (views)',
+  server_log: 'Web server access log (PDF downloads)',
+  csv: 'Other CSV with URL and views columns',
+  siteimprove: 'Siteimprove export (issues)',
+  dubbot: 'DubBot export (issues)',
+  popetech: 'Pope Tech export (issues)',
+} as const;
+export type ImportKind = keyof typeof IMPORT_KINDS;
+
+export interface ImportResult {
+  kind: ImportKind;
+  rows: number;
+  skipped: number;
+  urls: number;
+  matched: number;
+  added: number;
+  triage: { items: number; decided: number; complete: boolean } | null;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -170,6 +190,11 @@ export const inventoryApi = {
       method: 'POST',
       body: JSON.stringify(body),
     }).then((b) => b.decision),
+  importFile: (siteId: string, kind: ImportKind, text: string) =>
+    call<{ import: ImportResult }>(
+      `/v1/sites/${siteId}/imports?kind=${encodeURIComponent(kind)}`,
+      { method: 'POST', body: text, headers: { 'content-type': 'text/csv' } }
+    ).then((b) => b.import),
   planCsvUrl: (siteId: string) => `${BASE}/v1/sites/${siteId}/plan.csv`,
 };
 

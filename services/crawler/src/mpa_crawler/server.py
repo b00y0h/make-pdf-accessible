@@ -8,12 +8,13 @@ The ``crawl`` Workflow calls it once per batch until the crawl is no longer
     POST /crawl-batch        {tenant_id, crawl_id, budget?, max_pages?}
                              -> {crawl_id, status, stats}
 
-    POST /triage-batch       {tenant_id, crawl_id, after?, limit?}
+    POST /triage-batch       {tenant_id, crawl_id | site_id, after?, limit?}
                              -> {items, decided, unchanged, kept_staff, by_decision,
                                  next_after}
 
-``/triage-batch`` runs the triage rules (services/triage) over the crawl's site,
-one page of items per call; the Workflow calls it until ``next_after`` is null.
+``/triage-batch`` runs the triage rules (services/triage) over the crawl's site (or
+``site_id``, after an import), one page of items per call; the caller repeats it
+until ``next_after`` is null.
 ``max_pages`` is the plan's cap on fetches for the whole crawl; the site's own
 ``crawl_config.max_pages`` applies when it is lower.
 
@@ -97,10 +98,15 @@ def handle_triage(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
 
     try:
         tenant = UUID(str(body["tenant_id"]))
-        crawl = UUID(str(body["crawl_id"]))
+        crawl = UUID(str(body["crawl_id"])) if body.get("crawl_id") else None
+        site_id = UUID(str(body["site_id"])) if body.get("site_id") else None
         after = UUID(str(body["after"])) if body.get("after") else None
     except (KeyError, ValueError) as exc:
-        raise BadRequest("tenant_id, crawl_id and after must be UUIDs") from exc
+        raise BadRequest(
+            "tenant_id, crawl_id, site_id and after must be UUIDs"
+        ) from exc
+    if (crawl is None) == (site_id is None):
+        raise BadRequest("send crawl_id or site_id")
     limit = body.get("limit", 1000)
     if (
         not isinstance(limit, int)
@@ -109,11 +115,18 @@ def handle_triage(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     ):
         raise BadRequest(f"limit must be an integer from 1 to {MAX_TRIAGE_LIMIT}")
     with tenant_transaction(_engine(), tenant) as conn:
-        site = conn.execute(
-            text("SELECT site_id FROM crawls WHERE id = :c"), {"c": crawl}
-        ).scalar()
+        if crawl is not None:
+            site = conn.execute(
+                text("SELECT site_id FROM crawls WHERE id = :c"), {"c": crawl}
+            ).scalar()
+            missing = {"error_code": "CRAWL_NOT_FOUND", "message": "no such crawl"}
+        else:
+            site = conn.execute(
+                text("SELECT id FROM sites WHERE id = :s"), {"s": site_id}
+            ).scalar()
+            missing = {"error_code": "SITE_NOT_FOUND", "message": "no such site"}
         if site is None:
-            return 404, {"error_code": "CRAWL_NOT_FOUND", "message": "no such crawl"}
+            return 404, missing
         return 200, triage_site(conn, site, after=after, limit=limit)
 
 

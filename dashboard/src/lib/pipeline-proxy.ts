@@ -28,7 +28,7 @@ const ALLOWED: Record<'GET' | 'POST', RegExp[]> = {
   ],
   POST: [
     /^v1\/sites$/,
-    new RegExp(`^v1/sites/${UUID}/crawls$`),
+    new RegExp(`^v1/sites/${UUID}/(crawls|imports)$`),
     new RegExp(`^v1/crawls/${UUID}/cancel$`),
     new RegExp(`^v1/inventory/items/${UUID}/decisions$`),
   ],
@@ -61,7 +61,10 @@ export async function forwardToPipeline(
   let body: string | undefined;
   if (request.method === 'POST') {
     body = await request.text();
-    headers.set('content-type', 'application/json');
+    headers.set(
+      'content-type',
+      request.headers.get('content-type') || 'application/json'
+    );
   }
   let upstream: Response;
   try {
