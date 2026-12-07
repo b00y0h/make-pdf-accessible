@@ -125,12 +125,52 @@ MPA_INHOUSE_LAYOUT=hybrid python eval/run_eval.py --engines inhouse \
     --validator-url http://127.0.0.1:8090 --out /tmp/eval-hybrid
 ```
 
+## Memory and cost
+
+`hybrid` is the default layout wherever Docling is installed (`MPA_INHOUSE_LAYOUT=auto`):
+the pipeline image bakes Docling's models in and runs offline, and `make local` installs the
+`layout` extra (about 1 GB of downloads on the first run). `MPA_INHOUSE_LAYOUT=heuristic`
+turns it off.
+
+The image is about 1.2 GB and the server peaks at about 1.2 GiB of memory, so the `pipeline`
+Container is `standard-1` (1/2 vCPU, 4 GiB, 8 GB disk) in `infra/alchemy/src/config.ts` and
+`workers/pipeline/wrangler.jsonc`; `basic` (1 GiB) is too small. The **Docling layout eval**
+workflow's `pipeline-image` job builds the image, tags 21 pages in it under standard-1 limits
+and reports these numbers in its annotations. Measured on 2026-12-07: first page 13.9 s
+(loading the models), then a median of 7.9 s, mean 8.9 s and at most 14.7 s a page.
+
+Docling's table model (TableFormer) is skipped on a page whose heuristic table has more than
+600 cells (`DENSE_TABLE_CELLS`): on the 1,400-cell NICS page it ran 6.5 minutes at half a vCPU
+and returned one cell, and the heuristic table won anyway. The eval scores did not change.
+
+### What it costs to run
+
+Cloudflare bills Containers by the 10 ms while they run
+([pricing](https://developers.cloudflare.com/containers/pricing/)): $0.000020 per vCPU-second
+used, $0.0000025 per GiB-second of memory and $0.00000007 per GB-second of disk provisioned.
+A busy `standard-1` costs up to about $0.000021 a second, and an idle one that is still awake
+about $0.0000106 a second. Estimates, before anything is deployed:
+
+| | Heuristic on `lite` (before) | Hybrid on `standard-1` (now) |
+| --- | --- | --- |
+| Time a page | about 0.2 s | about 9 s |
+| Container cost a page | under $0.000001 | about $0.0002 |
+| Each wake (5 minutes idle before sleeping, `sleepAfter`) | about $0.0002 | about $0.003 |
+| Model loading on a cold start | none | about 6 s, about $0.0001 |
+| 100,000 pages a month | under $0.10 | about $18, plus wakes |
+
+So the Container goes from almost free to about $0.0002 a page: a few hundred times more, yet
+well under 1% of the PRD's target of $0.055 a page for a whole job. The $5 Workers Paid plan
+includes 25 GiB-hours of memory a month; at 4 GiB that covers about 6 hours of Container time,
+about 2,500 pages, before the rates above apply. A busy queue keeps instances awake, so the
+idle tail matters only for sparse traffic; a shorter `sleepAfter` cuts it at the price of more
+cold starts. Pages also take longer: a 20-page document is about 3 minutes on one instance,
+which `max_instances` (4 in `wrangler.jsonc`, `10 × scale` deployed) spreads out.
+
 ## Next steps
 
-1. Make `hybrid` the default layout where the `layout` extra is installed if it beats the
-   heuristic on the held-out set, and size the container for Docling (CPU, about 2 GB RAM).
-2. Grow the held-out set again before the next round of changes; move documents to `seen`
+1. Grow the held-out set again before the next round of changes; move documents to `seen`
    once their results inform a change.
-3. Run the eval with the OCR step for scans, and the Claude advisor on a dev machine.
-4. Route by difficulty: our engine for pages it handles, PDFix (Spec 3) for what the checks
+2. Run the eval with the OCR step for scans, and the Claude advisor on a dev machine.
+3. Route by difficulty: our engine for pages it handles, PDFix (Spec 3) for what the checks
    flag, once PDFix is wired in.

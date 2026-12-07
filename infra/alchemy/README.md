@@ -173,6 +173,16 @@ must be in a zone of the Worker's own account, so dev and staging serve on their
 address until they have a zone in the `nonprod` account. Until the zone moves, the live CloudFront
 preview keeps its DNSimple records.
 
+## Container sizes
+
+`containers` in `src/config.ts` sizes each Cloudflare Container class. The `pipeline` class
+must stay `standard-1` (1/2 vCPU, 4 GiB memory, 8 GB disk) or larger: its image carries
+Docling's layout models (about 1.2 GB in all) because the in-house engine's default `hybrid`
+layout uses them, and the server peaks at about 1.2 GiB of memory while it tags pages, which
+leaves room for large pages. `lite` and `basic` (256 MiB and 1 GiB) would run out of memory. `workers/pipeline/wrangler.jsonc` sets the same
+`instance_type` for local `--containers` runs. What this costs per page is in
+[docs/INHOUSE-ENGINE.md](../../docs/INHOUSE-ENGINE.md#memory-and-cost).
+
 ## Adopting what Terraform created
 
 Terraform created these in the dev account, and they are live: the GitHub OIDC provider, the

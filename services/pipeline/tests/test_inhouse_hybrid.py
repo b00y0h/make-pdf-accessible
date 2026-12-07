@@ -254,3 +254,36 @@ def test_hybrid_replaces_a_one_cell_docling_table() -> None:
         content,
     )
     assert [r.id for r in out.regions if r.role == "Table"] == ["t0"]
+
+
+# --- TableFormer on dense tables -----------------------------------------------------------
+
+
+class _RecordingDocling:
+    def __init__(self) -> None:
+        self.tables: list[bool] = []
+
+    def analyse(
+        self, page_pdf: bytes, content: PageContent, *, tables: bool = True
+    ) -> PageLayout:
+        self.tables.append(tables)
+        return PageLayout(regions=[], provider="docling")
+
+
+def test_hybrid_skips_tableformer_only_on_a_dense_table() -> None:
+    from mpa_pipeline.engines.inhouse import layout_hybrid
+
+    nics = split_pdf((CORPUS / "nics-background-checks-2015-11.pdf").read_bytes())
+    census = split_pdf((CORPUS / "census-statab-2012-table-324.pdf").read_bytes())
+    hybrid = object.__new__(layout_hybrid.HybridLayout)
+    recorder = _RecordingDocling()
+    hybrid._docling = recorder  # type: ignore[assignment]
+    for page in (nics.pages[0], census.pages[0]):
+        with pikepdf.open(io.BytesIO(page)) as pdf:
+            from mpa_pipeline.engines.inhouse.content import interpret
+            from mpa_pipeline.engines.inhouse.tagger import fill_text
+
+            content = interpret(pdf.pages[0])
+            fill_text(page, content)
+            hybrid.analyse(page, content)
+    assert recorder.tables == [False, True]

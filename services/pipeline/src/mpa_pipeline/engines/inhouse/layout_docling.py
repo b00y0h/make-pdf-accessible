@@ -120,25 +120,57 @@ class DoclingLayout:
     NAME = "docling"
 
     def __init__(self) -> None:
-        from docling.datamodel.base_models import InputFormat
-        from docling.datamodel.pipeline_options import PdfPipelineOptions
-        from docling.document_converter import DocumentConverter, PdfFormatOption
+        self._converters: dict[bool, Any] = {}
+        self._converter = self._converter_for(tables=True)
 
-        options = PdfPipelineOptions()
-        options.do_ocr = False
-        options.do_table_structure = True
-        self._converter = DocumentConverter(
-            format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
-        )
+    def _converter_for(self, *, tables: bool) -> Any:
+        """One converter with TableFormer and one without, each built on first use."""
+        if tables not in self._converters:
+            from docling.datamodel.base_models import InputFormat
+            from docling.datamodel.pipeline_options import PdfPipelineOptions
+            from docling.document_converter import DocumentConverter, PdfFormatOption
+
+            options = PdfPipelineOptions()
+            options.do_ocr = False
+            options.do_table_structure = tables
+            self._converters[tables] = DocumentConverter(
+                format_options={
+                    InputFormat.PDF: PdfFormatOption(pipeline_options=options)
+                }
+            )
+        return self._converters[tables]
 
     @property
     def name(self) -> str:
         return self.NAME
 
-    def analyse(self, page_pdf: bytes, content: PageContent) -> PageLayout:
+    def analyse(
+        self, page_pdf: bytes, content: PageContent, *, tables: bool = True
+    ) -> PageLayout:
+        """Docling's layout of the page; ``tables=False`` skips TableFormer.
+
+        Without TableFormer, Docling still finds table regions but gives them no
+        cells.
+        """
         from docling.datamodel.base_models import DocumentStream
 
-        result = self._converter.convert(
+        result = self._converter_for(tables=tables).convert(
             DocumentStream(name="page.pdf", stream=io.BytesIO(page_pdf))
         )
         return layout_from_docling(result.document, content)
+
+
+def prefetch_models() -> None:
+    """Download Docling's models now (the pipeline image does this at build time).
+
+    Builds the PDF pipeline once, which fetches the layout and table models into
+    the Hugging Face cache (``HF_HOME``); at run time the image sets
+    ``HF_HUB_OFFLINE=1`` so nothing is downloaded per request.
+    """
+    from docling.datamodel.base_models import InputFormat
+
+    DoclingLayout()._converter.initialize_pipeline(InputFormat.PDF)
+
+
+if __name__ == "__main__":
+    prefetch_models()
