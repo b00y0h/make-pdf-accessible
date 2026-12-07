@@ -7,6 +7,7 @@
 //               (services/crawler: crawl batches and triage), each sleeping when idle
 //   Queue       <prefix>-job-events, consumed by the same Worker
 //   Hyperdrive  the environment's Neon branch as app_rw (row-level security applies)
+//   Random      WEBHOOK_KEK, which encrypts webhook signing secrets (workers/pipeline webhooks.ts)
 //
 // The R2 buckets belong to the platform stack (src/platform/r2.ts) and are bound by name here.
 // The database URLs come from the deploy's environment: `mpa-db app-env` (services/db) derives
@@ -18,9 +19,11 @@
 // and Bedrock alt text (ALT_TEXT_MODE stays "stub").
 import { fileURLToPath } from 'node:url';
 import * as Cloudflare from '@alchemy.run/cloudflare';
+import { Random } from 'alchemy/Random';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import {
+  accountOf,
   type EnvironmentConfig,
   namePrefix,
   r2BucketNames,
@@ -100,6 +103,14 @@ export const pipelineVars = (env: EnvironmentConfig) => ({
  */
 export const SCHEDULE_CRONS = ['17 * * * *'];
 
+/** The pipeline Worker's public origin, for links in webhook payloads (none yet on prod). */
+export const pipelinePublicUrl = (env: EnvironmentConfig): string => {
+  const host = accountOf(env).cloudflare.workersDevSubdomain;
+  return host && env.account !== 'prod'
+    ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev`
+    : '';
+};
+
 export const PipelineWorker = (
   env: EnvironmentConfig,
   database: DatabaseUrls
@@ -115,6 +126,10 @@ export const PipelineWorker = (
         return { ...origin, password: Redacted.make(origin.password) };
       })(),
     });
+
+    // Encrypts webhook signing secrets at rest. Minted once and kept in Alchemy's state, so
+    // redeploys keep it; replacing it would make every stored secret unreadable.
+    const webhookKek = yield* Random('WebhookKek', { bytes: 32 });
 
     const jobEvents = yield* Cloudflare.Queues.Queue('JobEvents', {
       name: `${prefix}-job-events`,
@@ -157,6 +172,8 @@ export const PipelineWorker = (
         }),
         // The crawler Container connects to Postgres itself (pooled endpoint, app_rw).
         CRAWLER_DATABASE_URL: Redacted.make(database.pooled),
+        WEBHOOK_KEK: webhookKek.text,
+        PUBLIC_URL: pipelinePublicUrl(env),
         ...pipelineVars(env),
       },
       workersDev: env.account !== 'prod',

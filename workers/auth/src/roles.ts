@@ -24,6 +24,7 @@ export const PERMISSIONS = [
   'members:manage',
   'sso:manage',
   'billing:manage',
+  'webhooks:manage',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -45,6 +46,7 @@ const GRANTS: Record<Role, readonly Permission[]> = {
     'review:write',
     'members:manage',
     'sso:manage',
+    'webhooks:manage',
   ],
   editor: [...READ, ...INVENTORY_EDIT, 'jobs:write', 'review:write'],
   reviewer: [...READ, 'triage:write', 'review:write'],

@@ -1,8 +1,16 @@
 // The `job-events` Queue consumer (Pipeline Spec 5). It mirrors each stage event into
 // `job_events` (services/db 0004), which the job timeline reads, and writes it to the logs.
-// Webhooks and notifications join here when their settings exist.
+// Events some webhook endpoint subscribes to become deliveries (webhooks.ts) in the same
+// transaction, and their attempts come back through this Queue.
 import { type Tx, withTenant } from './db.ts';
-import type { Env, JobEvent } from './env.ts';
+import {
+  type Env,
+  type JobEvent,
+  type QueueBody,
+  type WebhookAttempt,
+  isWebhookAttempt,
+} from './env.ts';
+import { attemptDelivery, fanOut } from './webhooks.ts';
 
 /** An event with a fresh id and timestamp, ready for `JOB_EVENTS.send`. */
 export function jobEvent(
@@ -56,25 +64,53 @@ export async function insertJobEvents(
 }
 
 export async function handleJobEvents(
-  batch: MessageBatch<JobEvent>,
+  batch: MessageBatch<QueueBody>,
   env: Env
 ): Promise<void> {
   const byTenant = new Map<string, Message<JobEvent>[]>();
+  const attempts: Message<WebhookAttempt>[] = [];
   for (const message of batch.messages) {
-    console.log(JSON.stringify({ event: message.body.type, ...message.body }));
-    const list = byTenant.get(message.body.tenant_id) ?? [];
-    list.push(message);
-    byTenant.set(message.body.tenant_id, list);
+    const body = message.body;
+    if (isWebhookAttempt(body)) {
+      attempts.push(message as Message<WebhookAttempt>);
+      continue;
+    }
+    console.log(JSON.stringify({ event: body.type, ...body }));
+    const list = byTenant.get(body.tenant_id) ?? [];
+    list.push(message as Message<JobEvent>);
+    byTenant.set(body.tenant_id, list);
   }
   for (const [tenantId, messages] of byTenant) {
     // Events sent before job_events existed carry no id; they only go to the logs.
     const rows = messages.map((m) => m.body).filter((e) => e.id);
     try {
-      await withTenant(env, tenantId, (tx) => insertJobEvents(tx, rows));
+      const sends = await withTenant(env, tenantId, async (tx) => {
+        await insertJobEvents(tx, rows);
+        return fanOut(env, tx, tenantId, rows);
+      });
+      if (sends.length)
+        await env.JOB_EVENTS.sendBatch(sends.map((body) => ({ body })));
       for (const message of messages) message.ack();
     } catch (error) {
       console.error('job_events insert failed', error);
       for (const message of messages) message.retry();
     }
   }
+  // Each attempt schedules its own retry, so a message is done once it has been tried.
+  await Promise.all(
+    attempts.map(async (message) => {
+      try {
+        await attemptDelivery(
+          env,
+          message.body.tenant_id,
+          message.body.delivery_id,
+          { queued: true }
+        );
+        message.ack();
+      } catch (error) {
+        console.error('webhook attempt failed', error);
+        message.retry({ delaySeconds: 60 });
+      }
+    })
+  );
 }

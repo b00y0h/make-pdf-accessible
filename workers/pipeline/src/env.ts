@@ -15,7 +15,8 @@ export interface Env {
   REMEDIATE: Workflow<RemediateParams>;
   /** The `crawl` Workflow (Inventory Spec 2). */
   CRAWL: Workflow<CrawlParams>;
-  JOB_EVENTS: Queue<JobEvent>;
+  /** Job events, and the webhook attempts they lead to (webhooks.ts). */
+  JOB_EVENTS: Queue<QueueBody>;
   HYPERDRIVE: Hyperdrive;
   /** The `pipeline` Container (Durable Object namespace). Unused when PIPELINE_URL is set. */
   PIPELINE: DurableObjectNamespace;
@@ -85,7 +86,26 @@ export interface Env {
   DEFAULT_TIER?: string;
   /** Largest upload accepted, in bytes. */
   MAX_UPLOAD_BYTES?: string;
+  /**
+   * 32 bytes, hex: encrypts webhook signing secrets at rest (webhooks.ts). A secret; Alchemy
+   * generates one per stage. Unset: the webhook routes answer 503.
+   */
+  WEBHOOK_KEK?: string;
+  /** This Worker's public base URL, for links in webhook payloads. */
+  PUBLIC_URL?: string;
 }
+
+/** A webhook delivery to try now (webhooks.ts), on the same Queue as job events. */
+export interface WebhookAttempt {
+  kind: 'webhook.attempt';
+  tenant_id: string;
+  delivery_id: string;
+}
+
+export type QueueBody = JobEvent | WebhookAttempt;
+
+export const isWebhookAttempt = (body: QueueBody): body is WebhookAttempt =>
+  (body as WebhookAttempt).kind === 'webhook.attempt';
 
 /**
  * A stage event on the `job-events` Queue. The consumer mirrors each one into `job_events`

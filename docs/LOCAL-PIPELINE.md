@@ -136,6 +136,10 @@ Upload options, as form fields or query parameters:
 
 Uploading the same bytes with the same settings again is served from the content-hash cache: `cache_hit: true`, no Workflow runs. Change any byte, the profile, the engine or the validator and it runs again.
 
+## Webhooks
+
+A tenant registers endpoints with `POST /v1/webhooks/endpoints` (`{"url": ..., "events": ["job.completed", "job.failed"]}`, scope `webhooks:manage`, which the demo key has). The answer holds the signing secret once; `POST /v1/webhooks/endpoints/<id>/rotate` makes a new one. Each `job.completed`, `job.failed` or `job.partial` event an endpoint subscribes to becomes a delivery: a POST of `{id, type, created_at, tenant_id, data: {job}}` with `X-MPA-Event`, `X-MPA-Delivery` and `X-MPA-Signature: t=<unix seconds>, v1=<hex HMAC-SHA256 of "<t>.<body>">`. Reject a `t` more than five minutes old. A non-2xx answer is retried after 10 s, 1 min, 5 min, 30 min, 1 h, 3 h, 6 h and 12 h, then the delivery is failed. `GET /v1/webhooks/deliveries` lists them, `POST /v1/webhooks/deliveries/<id>/replay` sends one again and `POST /v1/webhooks/endpoints/<id>/test` sends a `webhook.test` event. Locally, plain `http://` endpoints are allowed; deployed stages want `https://` on a public host. Secrets are stored encrypted with `WEBHOOK_KEK` (a fixed value in `wrangler.jsonc` locally, a random one per stage from Alchemy).
+
 ## Check it end to end
 
 With `make local` running, in a second terminal:
