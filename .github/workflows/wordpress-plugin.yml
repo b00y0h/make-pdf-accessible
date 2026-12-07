@@ -62,6 +62,9 @@ jobs:
       - name: PDF inventory tests
         run: php tests/pdf-inventory-test.php
 
+      - name: Publish-back connector tests
+        run: php tests/connector-test.php
+
   release-metadata:
     name: Release metadata
     runs-on: ubuntu-latest

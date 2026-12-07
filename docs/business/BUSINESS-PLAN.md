@@ -18,7 +18,7 @@ Automated tagging has become a commodity: AWS and ASU publish a free open-source
 
 **Make PDF Accessible is the end-to-end document accessibility platform for institutions that must comply.** It runs a six-stage loop, Inventory → Triage → Remediate or Convert → Publish → Prove → Maintain, on AWS, with published per-page prices, an evidence pack for every document, and connectors for WordPress, Drupal and the LMS. It adopts every architectural best practice from the ITHAKA pipeline (on-demand remediation, page-parallel processing, pluggable engines, independent validation, stage-level events) and adds the seven stages ITHAKA never needed because it owns one corpus and one website.
 
-**Business model:** annual SaaS subscriptions with included page volume (Team $6K, Campus $30K, System from $100K per year), page overages ($0.60 to $0.95), and a human-verified tier at $2.50 to $8 per page. Target automated cost of goods under $0.05 per page.
+**Business model:** SaaS subscriptions with included page volume (Starter $1,490, Team $6K, Campus $30K, Enterprise from $120K per year), one-time page packs, page overages ($0.35 to $0.95), and a human-verified tier at $3.50 to $15 per page. Target automated cost of goods under $0.05 per page.
 
 **Three-year outlook (estimate):** 45 paying institutions and $0.8M ARR twelve months after launch, $4.2M ARR at 24 months, $11.3M ARR at 36 months, cash-flow positive in year three. Cumulative investment required: about $2.4M, or a slower bootstrapped path funded by pilots and verified-tier services.
 
@@ -146,37 +146,44 @@ The deadline for large public entities is April 26, 2027. S1 through S5 land bef
 
 ## 5. Pricing and packaging
 
-All prices are public on the marketing site. Annual billing by default; monthly available on Team.
+All prices are public on the marketing site. Annual billing by default; monthly available on Starter and Team. Price list reviewed against the market and agreed by the owner on 2026-12-07 (rush fees deferred until rush requests become common).
 
-| Plan                              | Annual price      | Included                                                                                                                                                         | Overage    | Notes                                              |
-| --------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------- |
-| **Free**                          | $0                | WordPress inventory plugin, 5 single-PDF checks per day on the website, one free website inventory report (up to 5,000 PDFs)                                     | n/a        | Lead generation; no credit card                    |
-| **Team**                          | $6,000            | 6,000 automated pages/year, 1 domain, 5 users, WordPress connector, evidence packs, email support                                                                | $0.95/page | Departments, small districts, small towns          |
-| **Campus**                        | $30,000           | 50,000 automated pages/year, unlimited domains, SSO, Drupal + LTI connectors, API and webhooks, priority queue, 99.5% SLA                                        | $0.60/page | Single institution                                 |
-| **System / Enterprise**           | from $100,000     | 250,000+ automated pages/year, multi-institution tenancy, dedicated KMS keys or dedicated deployment option, 99.9% SLA, custom DPA, cooperative-contract pricing | negotiated | Systems, states, large districts                   |
-| **Verified add-on**               | per page          | Human review of flagged elements: $2.50/page. Full human review: $4.00/page. STEM (MathML) and fillable forms: $6 to $8/page                                     |            | 5-business-day turnaround standard; rush available |
-| **Inventory & Triage engagement** | $2,500 per domain | Crawl, triage plan, cost estimate, quarterly re-crawl, for institutions not yet on a plan                                                                        |            | Converts to Campus credit                          |
+| Plan                              | Price                             | Included                                                                                                                                                       | Overage    | Notes                                                           |
+| --------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | --------------------------------------------------------------- |
+| **Free**                          | $0                                | 50 trial pages for a new account, WordPress inventory plugin, 5 single-PDF checks per day on the website, one free website inventory report (up to 5,000 PDFs) | n/a        | Lead generation; no credit card                                 |
+| **Starter**                       | $149 a month or $1,490 a year     | 1,500 automated pages/year (125 a month on monthly billing), 1 domain, 3 users, WordPress connector, evidence packs, email support                             | $0.95/page | Self-serve card checkout, no onboarding; small towns, districts |
+| **Team**                          | $6,000 a year or $550 a month     | 7,500 automated pages/year, 1 domain, 5 users, WordPress connector, evidence packs, email support                                                              | $0.90/page | Departments, small districts, small towns                       |
+| **Campus**                        | $30,000 a year                    | 50,000 automated pages/year, unlimited domains, SSO, Drupal + LTI connectors, API and webhooks, priority queue, 99.5% SLA                                      | $0.55/page | Single institution                                              |
+| **Enterprise**                    | from $120,000 a year              | 300,000+ automated pages/year, multi-institution tenancy, named success manager, 99.9% SLA, custom DPA, cooperative-contract pricing                           | $0.35/page | Systems, states, large districts; formerly "System"             |
+| **Page packs**                    | $900 / $4,000 / $17,500, one-time | 1,000 / 5,000 / 25,000 automated pages, valid 12 months, on any plan including Free                                                                            | n/a        | Backlog clean-up without a larger subscription                  |
+| **Verified add-on**               | per page                          | Human review of flagged elements: $3.50/page. Full human review: $7/page. Complex pages (math, fillable forms, dense tables): $15/page                         |            | 5-business-day turnaround; never discounted in a deal           |
+| **Inventory & Triage engagement** | $2,500 per domain                 | Crawl, triage plan, cost estimate, quarterly re-crawl, for institutions not yet on a plan; $750 for a site under 1,000 PDFs                                    |            | Credited to a plan                                              |
+| **Enterprise add-ons**            | $40,000 a year; $15,000 one-time  | Dedicated deployment or dedicated KMS keys (yearly); onboarding for SSO, connectors and the inventory of every campus (one-time)                               |            | Never bundled into the base price                               |
 
-**One price per page, whichever path a document takes** (owner decision, 2026-12-07). A page converted to accessible HTML and a page remediated as a PDF/UA file cost the same and draw on the same page allowance on every plan. On Campus and System, a document converted to HTML also gets its remediated PDF at no extra page charge, so the institution can publish the web page and keep an accessible download. Our cost per page is about the same on both paths (roughly $0.03 to $0.07, almost all of it alt text and semantic checks; section 6), and the second output reuses the expensive steps, so the bundle costs about a cent a page.
+**Deal rules.** No automated page sells below $0.25 after any discount. Contracts signed before April 26, 2027 keep their per-page rate for two years. Multi-year prepay earns 10% off for two years and 15% for three; otherwise multi-year contracts rise 5% a year. Up to 25% of an unused annual page allowance rolls over for one year. Extra domains on Starter and Team cost $600 a year each.
 
-Rationale: automated prices sit above commodity engine cost (pennies) and well below human rates ($2.50 to $12), with the verified tier priced at the low end of human rates for a better product (automation plus targeted review plus evidence). Transparency is itself a differentiator; incumbents quote privately.
+**One price per page, whichever path a document takes** (owner decision, 2026-12-07). A page converted to accessible HTML and a page remediated as a PDF/UA file cost the same and draw on the same page allowance on every plan. On Campus and Enterprise, a document converted to HTML also gets its remediated PDF at no extra page charge, so the institution can publish the web page and keep an accessible download. Our cost per page is about the same on both paths (roughly $0.03 to $0.07, almost all of it alt text and semantic checks; section 6), and the second output reuses the expensive steps, so the bundle costs about a cent a page.
+
+Rationale: automated prices sit above commodity engine cost (pennies) and well below human rates ($4 to $18 published in 2026), and below the $1.80 a page that AI-native sellers charge for alt text and semantic checks; their $0.30 tier is tagging only. The verified tier sits at or under published human rates for a better product (automation plus targeted review plus evidence). Starter and page packs exist because the $6,000 Team plan was the cheapest way in, which priced out small towns and districts facing the April 26, 2028 deadline. Transparency is itself a differentiator; incumbents quote privately.
 
 ---
 
 ## 6. Unit economics (estimate)
 
-| Item                                                                                  | Automated page | Verified page (flagged review) |
-| ------------------------------------------------------------------------------------- | -------------- | ------------------------------ |
-| Cloud compute, storage, orchestration (Cloudflare and AWS)                            | $0.020         | $0.020                         |
-| LLM calls (alt text, semantic checks)                                                 | $0.015         | $0.015                         |
-| Engine license (PDFix SDK, amortized)                                                 | $0.010         | $0.010                         |
-| Human review labor (about 20 pages per reviewer-hour at $25/hour, flagged pages only) |                | $1.25                          |
-| Support and success allocation                                                        | $0.010         | $0.050                         |
-| **Cost of goods**                                                                     | **≈ $0.055**   | **≈ $1.35**                    |
-| Effective price                                                                       | $0.60 to $1.00 | $2.50                          |
-| **Gross margin**                                                                      | **≈ 90%**      | **≈ 46%**                      |
+| Item                                                                                  | Automated page   | Verified page (flagged review) |
+| ------------------------------------------------------------------------------------- | ---------------- | ------------------------------ |
+| Cloud compute, storage, orchestration (Cloudflare and AWS)                            | $0.020           | $0.020                         |
+| LLM calls (alt text, semantic checks)                                                 | $0.015           | $0.015                         |
+| Engine license (PDFix SDK, amortized)                                                 | $0.010           | $0.010                         |
+| Human review labor (about 20 pages per reviewer-hour at $25/hour, flagged pages only) |                  | $1.25                          |
+| Support and success allocation                                                        | $0.010           | $0.050                         |
+| **Cost of goods**                                                                     | **≈ $0.055**     | **≈ $1.35**                    |
+| Effective price                                                                       | $0.40 to $0.99   | $3.50                          |
+| **Gross margin**                                                                      | **≈ 86% to 94%** | **≈ 61%**                      |
 
-Blended gross margin target: 75% in year one rising to 78% as the subscription share grows. ITHAKA's $0.026 per page validates the AWS line; our number is higher because we add semantic checks, evidence storage and engine licensing.
+Blended gross margin target: 75% in year one rising to 78% as the subscription share grows. ITHAKA's $0.026 per page validates the AWS line; our number is higher because we add semantic checks, evidence storage and engine licensing. Human review cost assumes reviewers at about $25 an hour; confirm that rate before launch, because at $40 an hour the $15 complex tier earns about 10%.
+
+Enterprise margin is set by what the contract bundles, not by page cost. A $120,000 Enterprise deal at full use costs about $15,000 in pages, $34,000 for 0.2 of a success manager, $6,000 in security and procurement work and $3,600 in fees, a contribution of about 51%. The former System plan, at $100,000 with a dedicated deployment included, contributed about 20%. Hence the $0.25 floor and the priced add-ons in section 5.
 
 ---
 
@@ -204,7 +211,7 @@ Blended gross margin target: 75% in year one rising to 78% as the subscription s
 | --------------------------------- | ----------------------------------------------------------- |
 | Pilot to paid conversion          | 60%                                                         |
 | Team/Campus sales cycle           | 45 to 90 days (pilot-led)                                   |
-| System sales cycle                | 6 to 9 months                                               |
+| Enterprise sales cycle            | 6 to 9 months                                               |
 | Net revenue retention             | 115% (page growth after the deadline, verified tier attach) |
 | Customer acquisition cost payback | under 12 months                                             |
 

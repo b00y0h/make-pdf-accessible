@@ -28,6 +28,9 @@ class Frontier(Protocol):
     def take(self, limit: int) -> list[tuple[str, int]]:
         """Up to ``limit`` queued URLs with their depth, oldest first."""
 
+    def release(self, items: list[tuple[str, int]]) -> None:
+        """Give back taken URLs that were not visited, to be taken first next time."""
+
     def referrers(self, url: str) -> list[Referrer]:
         """Pages that linked to ``url`` while it waited."""
 
@@ -59,6 +62,9 @@ class MemoryFrontier:
         while self._queue and len(out) < limit:
             out.append(self._queue.popleft())
         return out
+
+    def release(self, items: list[tuple[str, int]]) -> None:
+        self._queue.extendleft(reversed(items))
 
     def referrers(self, url: str) -> list[Referrer]:
         return list(self._refs.get(url, []))

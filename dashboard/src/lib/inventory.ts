@@ -214,6 +214,7 @@ export const inventoryApi = {
       { method: 'POST', body: text, headers: { 'content-type': 'text/csv' } }
     ).then((b) => b.import),
   planCsvUrl: (siteId: string) => `${BASE}/v1/sites/${siteId}/plan.csv`,
+  planPdfUrl: (siteId: string) => `${BASE}/v1/sites/${siteId}/plan.pdf`,
 };
 
 export const formatUsd = (cents: number): string =>

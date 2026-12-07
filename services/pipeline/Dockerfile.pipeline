@@ -9,11 +9,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
-# Tesseract and its language data (Apache-2.0). Add a tesseract-ocr-<lang> package to OCR
+# Tesseract and its language data (Apache-2.0); Pango and DejaVu fonts for the plan PDF
+# (WeasyPrint, POST /plan-pdf). Add a tesseract-ocr-<lang> package to OCR
 # another language; mpa_pipeline.tasks.ocr falls back to English when one is missing.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         tesseract-ocr tesseract-ocr-eng tesseract-ocr-spa tesseract-ocr-fra \
+        libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 RUN useradd --create-home --uid 10001 pipeline
@@ -23,7 +25,7 @@ COPY pyproject.toml README.md ./
 COPY src ./src
 # The in-house engine's hybrid layout needs Docling (the `layout` extra). CPU-only PyTorch
 # keeps the image small enough for the instance disk (no CUDA wheels).
-RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu ".[aws,ocr,llm,layout]"
+RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu ".[aws,ocr,llm,layout,render]"
 
 # Docling's layout and table models are baked into the image at build time, so a Container
 # never downloads anything at run time (HF_HUB_OFFLINE). The image is about 1.2 GB and the

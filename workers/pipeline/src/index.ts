@@ -12,13 +12,18 @@ import { purgeFrontier, runSchedules } from './schedules.ts';
 import { isSmokeSitePath, serveSmokeSite } from './smokesite.ts';
 import { handleJobEvents } from './events.ts';
 import { handleWebhooks, isWebhookPath } from './webhooks.ts';
+import { handleConnectors, isConnectorPath } from './connectors.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
 export { RemediateWorkflow } from './remediate.ts';
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext
+  ): Promise<Response> {
     const { pathname } = new URL(request.url);
     try {
       if (pathname === '/healthz')
@@ -42,6 +47,8 @@ export default {
       if (isCrawlPath(pathname)) return await handleCrawls(request, env);
       if (isInventoryPath(pathname)) return await handleInventory(request, env);
       if (isWebhookPath(pathname)) return await handleWebhooks(request, env);
+      if (isConnectorPath(pathname))
+        return await handleConnectors(request, env, ctx);
       if (pathname.startsWith('/v1/')) return await handleApi(request, env);
       return json({ error_code: 'NOT_FOUND', message: 'no such route' }, 404);
     } catch (error) {

@@ -1,0 +1,23 @@
+services:
+  mpa_accessible_docs.client:
+    class: Drupal\mpa_accessible_docs\Client
+    arguments: ['@http_client', '@config.factory', '@module_handler']
+  mpa_accessible_docs.publisher:
+    class: Drupal\mpa_accessible_docs\Publisher
+    arguments:
+      - '@mpa_accessible_docs.client'
+      - '@config.factory'
+      - '@entity_type.manager'
+      - '@file_system'
+      - '@file_url_generator'
+      - '@keyvalue'
+      - '@module_handler'
+      - '@logger.channel.mpa_accessible_docs'
+  logger.channel.mpa_accessible_docs:
+    parent: logger.channel_base
+    arguments: ['mpa_accessible_docs']
+  mpa_accessible_docs.redirect_subscriber:
+    class: Drupal\mpa_accessible_docs\EventSubscriber\OldPdfRedirect
+    arguments: ['@keyvalue']
+    tags:
+      - { name: event_subscriber }

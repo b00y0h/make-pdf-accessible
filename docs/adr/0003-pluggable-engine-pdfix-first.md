@@ -45,3 +45,8 @@ We will define an `EngineAdapter` contract (tag a page, merge pages, declare cap
 ## Amendments
 
 - 2026-12-06 (ADR-0013): The PDFix engine and veraPDF run in Cloudflare Containers instead of Fargate, and engine credentials live in Cloudflare Secrets Store instead of Secrets Manager. The licensing questions now include activation in containers that sleep when idle.
+
+## Procurement status
+
+- 2026-12-07: PDFix outreach sent to sales@pdfix-us.com (cc support@pdfix.net) from bob@makepdfaccessible.com, as Reversetype, LLC. It asks for SDK Enterprise terms for multi-tenant SaaS on Cloudflare Containers (concurrency-capped or custom volume tier, metered overage), a written SaaS addendum, quotes at 30k, 100k, 300k and 1M pages a month, and a 60 to 90 day watermark-free evaluation licence, with the licensing questions from `docs/research/pdfix-licensing-2026-10.md` attached. No target price was disclosed. Awaiting reply.
+- 2026-12-07: Adobe PDF Services quote requested through the Acrobat Services Contact Sales form (per-transaction price at 100k, 500k and 1M transactions a month; FERPA DPA, retention, page limits). A free-tier PDF Services project and credentials exist for evaluation (500 transactions a month, about 50 Auto-Tag pages); the credentials are not yet in Secrets Store. Awaiting sales follow-up.

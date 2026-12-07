@@ -1,6 +1,6 @@
 # Make PDF Accessible WordPress plugin
 
-Inventories a site's PDFs for accessibility, serves a Markdown version of published posts and pages to AI agents, and sends uploaded PDFs to the Make PDF Accessible service for processing.
+Inventories a site's PDFs for accessibility, serves a Markdown version of published posts and pages to AI agents, and publishes accessible versions of PDFs back into the site: the tagged PDF in place of the original, or a page made from it with a 301 from the old address.
 
 ## PDF inventory
 
@@ -56,6 +56,18 @@ Pages in untagged and scanned PDFs, multiplied by typical manual remediation rat
 | `make_pdf_accessible_inventory_capability` | Capability needed to view and scan. Defaults to `manage_options`.   |
 | `make_pdf_accessible_inventory_max_bytes`  | Largest file that will be read. Defaults to 50 MB.                  |
 | `make_pdf_accessible_inventory_rates`      | `['low' => 2.50, 'high' => 12.00]` per-page rates for the estimate. |
+
+## Publishing accessible versions back
+
+The plugin sends a PDF to Make PDF Accessible with the site's **connector key** (add the site as a WordPress connector in the dashboard: `POST /v1/connectors`), then puts the result where visitors find it.
+
+- **Make accessible** is a row action and a bulk action in the Media Library. **Auto-Process PDFs** sends new uploads. Each sends the file to `POST /v1/jobs`, with profile `pdf_ua1_standard` to replace the PDF, or `html_first` to make a page, and stores the job and document ids on the attachment.
+- A job finishes through the signed `job.completed` webhook at `/wp-json/make-pdf-accessible/v1/webhook` once a signing secret is set; requests whose `X-MPA-Signature` doesn't verify, or is over five minutes old, get 401. A five-minute WP-Cron check of running jobs covers sites without a webhook.
+- **Replace the PDF:** the tagged PDF is written over the attachment's file, so its address stays the same. The original is kept beside it as `<name>-original.pdf`.
+- **Make a page (draft or published):** the HTML version becomes a page whose first paragraph links the original PDF as a download. When the page is published and **Redirect** is on, the old PDF file is removed (the attachment now points at the kept original), and WordPress answers its address with a 301 to the page. The redirect map is the `make_pdf_accessible_redirects` option.
+- Each publish-back is recorded with `POST /v1/publications`, and the service checks it from outside: the replaced file must match the tagged PDF, and the old address must give a 301 to a live page.
+
+Not covered yet: replacing a PDF stored off the server by a media offload plugin, and redirects through the Redirection plugin's API.
 
 ## Markdown for AI agents
 

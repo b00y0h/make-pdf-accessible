@@ -31,16 +31,16 @@ describe('prices', () => {
   });
 
   it('prices only the paid paths, and a review as its proposal', () => {
-    expect(pricePerPage('convert_html', 'campus')).toBe(60);
-    expect(pricePerPage('remediate_pdf', 'team')).toBe(95);
+    expect(pricePerPage('convert_html', 'campus')).toBe(55);
+    expect(pricePerPage('remediate_pdf', 'team')).toBe(90);
     expect(pricePerPage('delete', 'team')).toBe(0);
-    expect(pricePerPage('review', 'team', 'remediate_pdf')).toBe(95);
+    expect(pricePerPage('review', 'team', 'remediate_pdf')).toBe(90);
     expect(pricePerPage('review', 'team', null)).toBe(0);
-    expect(pricePerPage('remediate_pdf', 'unknown-plan')).toBe(95);
+    expect(pricePerPage('remediate_pdf', 'unknown-plan')).toBe(90);
   });
 
   it('estimates nothing without a page count', () => {
-    expect(estimate('remediate_pdf', 'team', 10)).toEqual([950, 5000]);
+    expect(estimate('remediate_pdf', 'team', 10)).toEqual([900, 5000]);
     expect(estimate('remediate_pdf', 'team', null)).toEqual([0, 0]);
   });
 });

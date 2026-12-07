@@ -24,6 +24,8 @@ so requests and responses carry bytes and small JSON only.
                                   builder_version, title, lang, headings, tables,
                                   figures, links, figures_without_alt}: the html_first
                                   export (ADR-0005, mpa_pipeline.exports.html)
+    POST /plan-pdf                JSON plan (site, totals, by_decision, rows) -> the
+                                  remediation plan as PDF/UA-1 (exports.plan_pdf)
     POST /evidence                evidence pack request (Pipeline Spec 4), when the
                                   ``mpa_pipeline.evidence`` module is installed
     POST /evidence/inspect        {evidence_prefix} -> the stored manifest and the
@@ -67,6 +69,7 @@ from mpa_pipeline import __version__
 from mpa_pipeline.engines.base import EngineAdapter, EngineError
 from mpa_pipeline.engines.registry import get_engine
 from mpa_pipeline.exports.html import HTML_BUILDER_VERSION, export_html
+from mpa_pipeline.exports.plan_pdf import render_plan_pdf
 from mpa_pipeline.models import (
     DocMeta,
     PageText,
@@ -349,6 +352,12 @@ class PipelineApp:
             raise RequestError("INVALID_INPUT", f"unreadable PDF: {exc}") from exc
         return asdict(result)
 
+    def plan_pdf(self, body: bytes) -> bytes:
+        plan = _json(body)
+        if not isinstance(plan.get("rows", []), list):
+            raise RequestError("INVALID_INPUT", "rows must be a list")
+        return render_plan_pdf(plan)
+
     def run_evidence(self, body: bytes) -> dict[str, Any]:
         if self.evidence is None:
             raise RequestError("EVIDENCE_NOT_CONFIGURED", "evidence is not installed")
@@ -447,6 +456,8 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     self._send(HTTPStatus.OK, app.merge(body, query), "application/pdf")
                 elif parts.path == "/export-html":
                     self._send_json(HTTPStatus.OK, app.export_html(body, query))
+                elif parts.path == "/plan-pdf":
+                    self._send(HTTPStatus.OK, app.plan_pdf(body), "application/pdf")
                 elif parts.path == "/evidence":
                     self._send_json(HTTPStatus.OK, app.run_evidence(body))
                 elif parts.path == "/evidence/inspect":

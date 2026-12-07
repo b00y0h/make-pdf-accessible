@@ -149,22 +149,51 @@ credentials for another Cloudflare account.
 
 Cloudflare Workers and Containers get AWS credentials through IAM Roles Anywhere: each workload
 holds a certificate from our own CA and exchanges it for its role (`platform` outputs
-`rolesAnywhere`). Make one CA per AWS account, on an offline machine:
+`rolesAnywhere`). There is one CA per AWS account (`nonprod` for dev and staging, `prod`), and no
+AWS Private CA: the CA is a key pair kept offline. `scripts/roles-anywhere-ca.sh` does every step
+on the owner's machine; it needs OpenSSL 3 (`brew install openssl@3`; macOS's own LibreSSL will
+not do) and `jq`.
 
-```bash
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-384 -days 1826 \
-  -subj "/CN=pdf-accessibility-nonprod roles-anywhere-ca" \
-  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" \
-  -keyout roles-anywhere-ca-nonprod.key -out certs/roles-anywhere-ca-nonprod.pem
-```
+1. **Create the CA**, once per account, writing the key to offline storage (an encrypted USB
+   drive or encrypted disk image, never this repository; the script refuses a path inside it):
 
-The CN must be exactly `pdf-accessibility-<account> roles-anywhere-ca`: every workload role
-checks it. Commit the `.pem`; keep the `.key` offline and out of git. Then issue one certificate
-per workload with the CN `pdf-accessibility-<env>-<workload>` (`pipeline`, `api`, `edge`), which
-is the only subject that workload's role accepts, and store its certificate and key in the
-environment's Cloudflare Secrets Store. Workload certificates last 90 days; the trust anchor warns
-30 days before the CA certificate expires. To rotate the CA, add the new certificate next to the
-old one in the same `.pem` (a bundle), reissue the workload certificates, then remove the old one.
+   ```bash
+   scripts/roles-anywhere-ca.sh ca nonprod /Volumes/<encrypted-drive>
+   ```
+
+   It asks for a passphrase that encrypts the key. Keep the passphrase in a password manager,
+   and a second copy of the encrypted `.key` there too (as an attachment) in case the drive
+   fails. The certificate is P-384, valid five years, CN `pdf-accessibility-<account>
+   roles-anywhere-ca` (every workload role checks this CN), written to
+   `certs/roles-anywhere-ca-<account>.pem`.
+
+2. **Commit the `.pem`** (public) in a pull request. Nothing else from step 1 goes in git.
+
+3. **Deploy the account stack** (Infrastructure CI, stack `account`, or
+   `pnpm alchemy deploy --config stacks/account.ts --stage nonprod --profile pdf-dev`). It turns
+   the certificate into the account's trust anchor, which warns 30 days before the CA expires.
+   The `platform` stack already has the workload roles and profiles.
+
+4. **Issue the workload certificates** for each environment:
+
+   ```bash
+   export CLOUDFLARE_API_TOKEN=...   # Secrets Store Write on that environment's account
+   scripts/roles-anywhere-ca.sh issue dev /Volumes/<encrypted-drive>/roles-anywhere-ca-nonprod.key
+   ```
+
+   Each workload (`pipeline`, `api`, `edge`) gets a P-256 key and a 90-day certificate with the
+   CN `pdf-accessibility-<env>-<workload>`, the only subject its role accepts. The script stores
+   both in the account's Cloudflare Secrets Store as
+   `pdf-accessibility-<env>-<workload>-roles-anywhere-cert` and `...-key` (it creates the store
+   if there is none, and replaces values that exist), then deletes its temporary files. Dev and
+   staging share the nonprod store; the names keep them apart. `ISSUE_OUT_DIR=<dir>` writes the
+   files to a directory instead, for a dry run.
+
+5. **Reissue every 90 days**: run step 4 again. Secrets Store keeps the names, so nothing else
+   changes.
+
+To rotate the CA, add the new certificate next to the old one in the same `.pem` (a bundle),
+deploy the account stack, reissue the workload certificates, then remove the old one.
 
 ### GitHub secrets from stack outputs
 

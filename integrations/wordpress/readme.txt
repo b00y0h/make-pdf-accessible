@@ -4,7 +4,7 @@ Tags: accessibility, pdf, wcag, ada, markdown
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -78,6 +78,13 @@ The PDF inventory and Markdown features don't use any external service.
 
 == Changelog ==
 
+= 1.3.0 =
+* New: "Make accessible" on any PDF in the Media Library, one at a time or in bulk, with a connector key from your dashboard.
+* New: when a PDF is ready, replace it with its accessible version at the same address, or make a page from it (draft or published) that links the original as a download.
+* New: publishing that page sends visitors from the PDF's old address to it with a 301.
+* New: signed webhook receiver (`X-MPA-Signature`), with a five-minute check of running jobs as a fallback.
+* Fixed: uploads went to an address the service no longer has, and their results were never saved.
+
 = 1.2.0 =
 * New: PDF inventory under Media → PDF Inventory, with CSV export and a remediation cost estimate.
 * Fixed: the settings form now saves.
@@ -87,6 +94,9 @@ The PDF inventory and Markdown features don't use any external service.
 * Removed: public embeddings API integration.
 
 == Upgrade Notice ==
+
+= 1.3.0 =
+Publishes accessible versions of your PDFs back into WordPress. Needs a connector key.
 
 = 1.2.0 =
 Adds the PDF inventory.

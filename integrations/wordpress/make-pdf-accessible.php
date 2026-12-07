@@ -3,7 +3,7 @@
  * Plugin Name: Make PDF Accessible
  * Plugin URI: https://makepdfaccessible.com/wordpress
  * Description: Inventories your PDFs for accessibility, makes uploaded PDFs accessible, and serves Markdown versions of your posts and pages to AI agents
- * Version: 1.2.0
+ * Version: 1.3.0
  * Author: Make PDF Accessible
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('MAKE_PDF_ACCESSIBLE_VERSION', '1.2.0');
+define('MAKE_PDF_ACCESSIBLE_VERSION', '1.3.0');
 define('MAKE_PDF_ACCESSIBLE_PLUGIN_FILE', __FILE__);
 
 require_once __DIR__ . '/includes/class-make-pdf-accessible-html-to-markdown.php';
@@ -25,22 +25,21 @@ require_once __DIR__ . '/includes/class-make-pdf-accessible-markdown.php';
 require_once __DIR__ . '/includes/class-make-pdf-accessible-pdf-analyzer.php';
 require_once __DIR__ . '/includes/class-make-pdf-accessible-inventory.php';
 require_once __DIR__ . '/includes/class-make-pdf-accessible-inventory-page.php';
+require_once __DIR__ . '/includes/class-make-pdf-accessible-connector.php';
 
 class Make_PDF_Accessible_Plugin {
-    private $api_base = 'https://api.makepdfaccessible.com';
     private $api_key;
-    private $client_domain;
+    private $connector;
 
     public function __construct() {
         $this->api_key = get_option('make_pdf_accessible_api_key', '');
-        $this->client_domain = wp_parse_url(home_url(), PHP_URL_HOST);
+        $this->connector = new Make_PDF_Accessible_Connector();
+        $this->connector->register();
 
         add_action('init', [$this, 'init']);
         add_action('admin_init', [$this, 'register_settings']);
         add_action('admin_menu', [$this, 'add_admin_menu']);
 
-        // Hook into PDF uploads
-        add_filter('wp_handle_upload', [$this, 'handle_pdf_upload']);
         add_filter('attachment_fields_to_edit', [$this, 'add_accessibility_fields'], 10, 2);
         add_filter('attachment_fields_to_save', [$this, 'save_accessibility_fields'], 10, 2);
 
@@ -58,6 +57,8 @@ class Make_PDF_Accessible_Plugin {
         add_option('make_pdf_accessible_api_key', '');
         add_option('make_pdf_accessible_auto_process', false);
         add_option('make_pdf_accessible_serve_markdown', true);
+        add_option('make_pdf_accessible_publish_policy', 'replace_pdf');
+        add_option('make_pdf_accessible_redirect', true);
     }
 
     public function register_settings() {
@@ -73,6 +74,22 @@ class Make_PDF_Accessible_Plugin {
             'type' => 'boolean',
             'sanitize_callback' => 'rest_sanitize_boolean',
         ]);
+        register_setting('make_pdf_accessible_settings', 'make_pdf_accessible_api_base', [
+            'type' => 'string',
+            'sanitize_callback' => 'esc_url_raw',
+        ]);
+        register_setting('make_pdf_accessible_settings', 'make_pdf_accessible_webhook_secret', [
+            'type' => 'string',
+            'sanitize_callback' => 'sanitize_text_field',
+        ]);
+        register_setting('make_pdf_accessible_settings', 'make_pdf_accessible_publish_policy', [
+            'type' => 'string',
+            'sanitize_callback' => ['Make_PDF_Accessible_Connector', 'policy'],
+        ]);
+        register_setting('make_pdf_accessible_settings', 'make_pdf_accessible_redirect', [
+            'type' => 'boolean',
+            'sanitize_callback' => 'rest_sanitize_boolean',
+        ]);
     }
 
     public function add_admin_menu() {
@@ -85,54 +102,18 @@ class Make_PDF_Accessible_Plugin {
         );
     }
     
-    public function handle_pdf_upload($upload) {
-        // Only process PDFs
-        if (strpos($upload['type'], 'application/pdf') !== 0) {
-            return $upload;
-        }
-        
-        // Skip if auto-processing is disabled
-        if (!get_option('make_pdf_accessible_auto_process', false)) {
-            return $upload;
-        }
-        
-        // Skip if no API key configured
-        if (empty($this->api_key)) {
-            do_action('make_pdf_accessible_log', 'No API key configured, skipping PDF processing');
-            return $upload;
-        }
-        
-        // Schedule processing via WordPress cron
-        wp_schedule_single_event(time() + 30, 'make_pdf_accessible_process_pdf', [
-            'file_path' => $upload['file'],
-            'file_url' => $upload['url'],
-            'filename' => basename($upload['file']),
-            'client_metadata' => [
-                'site_url' => home_url(),
-                'site_name' => get_bloginfo('name'),
-                'upload_date' => current_time('mysql'),
-            ]
-        ]);
-        
-        return $upload;
-    }
-    
     public function add_accessibility_fields($form_fields, $post) {
         if (strpos($post->post_mime_type, 'application/pdf') !== 0) {
             return $form_fields;
         }
         
-        $document_id = get_post_meta($post->ID, '_make_pdf_accessible_id', true);
-        $processing_status = get_post_meta($post->ID, '_make_pdf_accessible_status', true);
-        $accessibility_score = get_post_meta($post->ID, '_make_pdf_accessible_score', true);
-        
         $form_fields['make_pdf_accessible_info'] = [
-            'label' => 'Make PDF Accessible Status',
+            'label' => 'Make PDF Accessible',
             'input' => 'html',
-            'html' => $this->render_accessibility_status($document_id, $processing_status, $accessibility_score),
+            'html' => $this->render_accessibility_status($post->ID),
             'show_in_edit' => true,
         ];
-        
+
         return $form_fields;
     }
     
@@ -141,38 +122,34 @@ class Make_PDF_Accessible_Plugin {
         return $post;
     }
     
-    private function render_accessibility_status($document_id, $status, $score) {
+    private function render_accessibility_status($attachment_id) {
+        $labels = [
+            'queued' => 'Waiting to be sent',
+            'processing' => 'Being made accessible',
+            'completed' => 'Accessible version ready',
+            'partial' => 'Partly done: some pages need review',
+            'draft_ready' => 'Draft page ready to review',
+            'published' => 'Published',
+            'failed' => 'Failed',
+        ];
+        $status = get_post_meta($attachment_id, Make_PDF_Accessible_Connector::META_STATUS, true);
+        $error = get_post_meta($attachment_id, Make_PDF_Accessible_Connector::META_ERROR, true);
+        $page = (int) get_post_meta($attachment_id, Make_PDF_Accessible_Connector::META_PAGE, true);
         ob_start();
-        ?>
-        <div class="make-pdf-accessible-status">
-            <?php if ($document_id): ?>
-                <div style="padding: 10px; border: 1px solid #ddd; border-radius: 4px; background: #f9f9f9;">
-                    <p><strong>Document ID:</strong> <?php echo esc_html($document_id); ?></p>
-                    <p><strong>Status:</strong> 
-                        <span class="status-<?php echo esc_attr($status); ?>" style="
-                            padding: 2px 8px; 
-                            border-radius: 12px; 
-                            font-size: 12px;
-                            background: <?php echo $status === 'completed' ? '#dcfce7' : ($status === 'processing' ? '#fef3c7' : '#fee2e2'); ?>;
-                            color: <?php echo $status === 'completed' ? '#166534' : ($status === 'processing' ? '#92400e' : '#991b1b'); ?>;
-                        ">
-                            <?php echo esc_html(ucfirst($status ?: 'pending')); ?>
-                        </span>
-                    </p>
-                    <?php if ($score): ?>
-                        <p><strong>Accessibility Score:</strong> <?php echo esc_html($score); ?>%</p>
-                    <?php endif; ?>
-                </div>
-            <?php else: ?>
-                <div style="padding: 10px; border: 1px solid #orange; border-radius: 4px; background: #fffbf0;">
-                    <p><em>PDF not yet processed by Make PDF Accessible. PDFs are sent for processing when they're uploaded with an API key set and Auto-Process PDFs turned on.</em></p>
-                </div>
-            <?php endif; ?>
-        </div>
-        <?php
+        if (!$status) {
+            echo '<p>Not sent yet. Use <strong>Make accessible</strong> in the Media Library list.</p>';
+        } else {
+            printf('<p><strong>Status:</strong> %s</p>', esc_html(isset($labels[$status]) ? $labels[$status] : $status));
+            if ($page && get_post($page)) {
+                printf('<p><a href="%s">Edit the accessible page</a></p>', esc_url(get_edit_post_link($page)));
+            }
+            if ($error) {
+                printf('<p class="description">%s</p>', esc_html($error));
+            }
+        }
         return ob_get_clean();
     }
-    
+
     public function settings_page() {
         ?>
         <div class="wrap">
@@ -180,11 +157,49 @@ class Make_PDF_Accessible_Plugin {
             <form method="post" action="options.php">
                 <?php settings_fields('make_pdf_accessible_settings'); ?>
                 <table class="form-table">
+                    <?php $connection = $this->connector->connection_status(isset($_GET['settings-updated'])); // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only refreshes a status. ?>
                     <tr>
-                        <th scope="row"><label for="make_pdf_accessible_api_key">API Key</label></th>
+                        <th scope="row"><label for="make_pdf_accessible_api_key">Connector key</label></th>
                         <td>
-                            <input type="password" id="make_pdf_accessible_api_key" name="make_pdf_accessible_api_key" value="<?php echo esc_attr($this->api_key); ?>" class="regular-text" />
-                            <p class="description">Get your API key from <a href="https://dashboard.makepdfaccessible.com" target="_blank">Make PDF Accessible dashboard</a></p>
+                            <input type="password" id="make_pdf_accessible_api_key" name="make_pdf_accessible_api_key" value="<?php echo esc_attr($this->api_key); ?>" class="regular-text" autocomplete="off" />
+                            <p class="description">Add this site as a WordPress connector in your Make PDF Accessible dashboard and paste the key it shows.</p>
+                            <p class="description" role="status"><strong><?php echo esc_html($connection['message']); ?></strong></p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="make_pdf_accessible_api_base">Service address</label></th>
+                        <td>
+                            <input type="url" id="make_pdf_accessible_api_base" name="make_pdf_accessible_api_base" value="<?php echo esc_attr(get_option('make_pdf_accessible_api_base', '')); ?>" placeholder="<?php echo esc_attr(Make_PDF_Accessible_Connector::DEFAULT_API_BASE); ?>" class="regular-text" />
+                            <p class="description">Leave empty unless you were given another address.</p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row">When a PDF is ready</th>
+                        <td>
+                            <?php $policy = Make_PDF_Accessible_Connector::policy(get_option('make_pdf_accessible_publish_policy', 'replace_pdf')); ?>
+                            <fieldset>
+                                <legend class="screen-reader-text">When a PDF is ready</legend>
+                                <label><input type="radio" name="make_pdf_accessible_publish_policy" value="replace_pdf" <?php checked($policy, 'replace_pdf'); ?> /> Replace the PDF with its accessible version, at the same address</label><br />
+                                <label><input type="radio" name="make_pdf_accessible_publish_policy" value="draft_html" <?php checked($policy, 'draft_html'); ?> /> Make a draft page from it for you to review and publish</label><br />
+                                <label><input type="radio" name="make_pdf_accessible_publish_policy" value="auto_publish" <?php checked($policy, 'auto_publish'); ?> /> Make a page from it and publish it</label>
+                            </fieldset>
+                            <p class="description">The original is always kept as a download.</p>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row">Redirect</th>
+                        <td>
+                            <label for="make_pdf_accessible_redirect">
+                                <input type="checkbox" id="make_pdf_accessible_redirect" name="make_pdf_accessible_redirect" value="1" <?php checked(get_option('make_pdf_accessible_redirect', true)); ?> />
+                                When a page made from a PDF is published, send visitors from the PDF's address to the page (301)
+                            </label>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th scope="row"><label for="make_pdf_accessible_webhook_secret">Webhook signing secret</label></th>
+                        <td>
+                            <input type="password" id="make_pdf_accessible_webhook_secret" name="make_pdf_accessible_webhook_secret" value="<?php echo esc_attr(get_option('make_pdf_accessible_webhook_secret', '')); ?>" class="regular-text" autocomplete="off" />
+                            <p class="description">Optional, for faster updates: add a webhook endpoint for <code>job.completed</code> and <code>job.failed</code> at <code><?php echo esc_html(Make_PDF_Accessible_Connector::webhook_url()); ?></code> in your dashboard and paste its secret. Without it, this site checks running jobs every five minutes.</p>
                         </td>
                     </tr>
                     <tr>
@@ -192,8 +207,9 @@ class Make_PDF_Accessible_Plugin {
                         <td>
                             <label for="make_pdf_accessible_auto_process">
                                 <input type="checkbox" id="make_pdf_accessible_auto_process" name="make_pdf_accessible_auto_process" value="1" <?php checked(get_option('make_pdf_accessible_auto_process', false)); ?> />
-                                Automatically process PDFs when uploaded
+                                Send new PDF uploads automatically
                             </label>
+                            <p class="description">Or choose <strong>Make accessible</strong> on any PDF in the Media Library, one at a time or in bulk.</p>
                         </td>
                     </tr>
                     <tr>
@@ -237,91 +253,4 @@ new Make_PDF_Accessible_Plugin();
 
 register_activation_hook(__FILE__, ['Make_PDF_Accessible_Markdown', 'activate']);
 register_deactivation_hook(__FILE__, ['Make_PDF_Accessible_Markdown', 'deactivate']);
-
-// WordPress cron action for processing PDFs
-add_action('make_pdf_accessible_process_pdf', 'make_pdf_accessible_process_pdf_callback');
-
-function make_pdf_accessible_process_pdf_callback($args) {
-    $api_key = get_option('make_pdf_accessible_api_key', '');
-    
-    if (empty($api_key)) {
-        do_action('make_pdf_accessible_log', 'Cannot process PDF, no API key configured');
-        return;
-    }
-    
-    $api_base = 'https://api.makepdfaccessible.com';
-    
-    // Send the PDF to the Make PDF Accessible service
-    $response = wp_remote_post($api_base . '/v1/documents/client/upload', [
-        'headers' => [
-            'Authorization' => 'Bearer ' . $api_key,
-            'Content-Type' => 'application/json',
-        ],
-        'body' => wp_json_encode([
-            'file_url' => $args['file_url'],
-            'filename' => $args['filename'],
-            'client_metadata' => array_merge($args['client_metadata'], [
-                'wordpress_post_id' => null, // Would be set when attached to post
-                'client_domain' => wp_parse_url(home_url(), PHP_URL_HOST),
-                'plugin_version' => MAKE_PDF_ACCESSIBLE_VERSION,
-            ]),
-            'callback_url' => admin_url('admin-ajax.php?action=make_pdf_accessible_webhook'),
-        ]),
-        'timeout' => 30,
-    ]);
-    
-    if (is_wp_error($response)) {
-        do_action('make_pdf_accessible_log', 'Failed to send PDF for processing: ' . $response->get_error_message());
-        return;
-    }
-    
-    $body = wp_remote_retrieve_body($response);
-    $result = json_decode($body, true);
-    
-    // The API still calls the document ID "accesspdf_id".
-    if (isset($result['accesspdf_id'])) {
-        // Store the document ID for later reference
-        // This would be stored against the WordPress attachment
-        update_option('make_pdf_accessible_last_id', $result['accesspdf_id']);
-        do_action('make_pdf_accessible_log', 'PDF processing initiated, ID: ' . $result['accesspdf_id']);
-    }
-}
-
-// Handle webhook callbacks from the Make PDF Accessible service
-add_action('wp_ajax_nopriv_make_pdf_accessible_webhook', 'make_pdf_accessible_webhook_handler');
-add_action('wp_ajax_make_pdf_accessible_webhook', 'make_pdf_accessible_webhook_handler');
-
-function make_pdf_accessible_webhook_handler() {
-    // Verify webhook signature here for security
-    
-    $input = file_get_contents('php://input');
-    $data = json_decode($input, true);
-    
-    if (isset($data['accesspdf_id']) && isset($data['status'])) {
-        $document_id = $data['accesspdf_id'];
-        $status = $data['status'];
-        
-        // Find the WordPress post with this document ID
-        $posts = get_posts([
-            'meta_key' => '_make_pdf_accessible_id', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Looks up one attachment by its service ID.
-            'meta_value' => $document_id, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value -- As above.
-            'post_type' => 'attachment',
-        ]);
-        
-        if ($posts) {
-            $post_id = $posts[0]->ID;
-            
-            // Update metadata
-            update_post_meta($post_id, '_make_pdf_accessible_status', $status);
-            
-            if ($status === 'completed' && isset($data['accessibility_score'])) {
-                update_post_meta($post_id, '_make_pdf_accessible_score', $data['accessibility_score']);
-                update_post_meta($post_id, '_make_pdf_accessible_completed_at', current_time('mysql'));
-            }
-        }
-        
-        wp_send_json_success(['message' => 'Webhook processed successfully']);
-    }
-    
-    wp_send_json_error(['message' => 'Invalid webhook data']);
-}
+register_deactivation_hook(__FILE__, ['Make_PDF_Accessible_Connector', 'deactivate']);
