@@ -362,6 +362,10 @@ class Make_PDF_Accessible_Connector {
         if ($existing && get_post($existing)) {
             $postarr['ID'] = $existing;
             unset($postarr['post_status']);
+        } else {
+            // Drafts get no slug of their own, and wp_publish_post() does not add one, so a
+            // page published that way would link to the front page. Name it up front.
+            $postarr['post_name'] = wp_unique_post_slug(sanitize_title($title), 0, 'publish', 'page', 0);
         }
         $page_id = wp_insert_post(wp_slash($postarr), true);
         if (is_wp_error($page_id)) {

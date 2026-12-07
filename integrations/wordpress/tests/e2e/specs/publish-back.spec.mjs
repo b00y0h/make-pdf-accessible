@@ -128,6 +128,8 @@ test('make a page: a draft first, then a 301 from the PDF once it is published',
   const published = await (
     await visitor.get(`/?e2e_publish=${draft.page}`)
   ).json();
+  // The page has its own address, not the front page's.
+  expect(published.url).toContain('e2e-handbook');
   // Playground answers a missing static file itself, so ask WordPress to handle the
   // old address the way Apache or nginx would hand it over (see the e2e mu-plugin).
   const oldPath = new URL(pdf.url).pathname;
