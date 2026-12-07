@@ -210,3 +210,19 @@ jobs:
           else
             pnpm exec alchemy plan --config "stacks/$STACK.ts" --stage "$STAGE" --no-input
           fi
+
+      - name: Smoke-test the API
+        if: inputs.stack == 'api' && inputs.action == 'deploy'
+        env:
+          STAGE: ${{ steps.target.outputs.stage }}
+        run: |
+          # What the marketing site does, from its origin: health, CORS, a lead, a PDF check.
+          # The URLs are apiOrigin and marketingOrigins in src/config.ts.
+          if [ "$STAGE" = prod ]; then
+            API=https://api.makepdfaccessible.com
+            ORIGIN=https://makepdfaccessible.com
+          else
+            API="https://pdf-accessibility-$STAGE-api.pdf-accessible-nonprod.workers.dev"
+            ORIGIN="https://pdf-accessibility-$STAGE-marketing.pdf-accessible-nonprod.workers.dev"
+          fi
+          node scripts/smoke-api.mjs "$API" "$ORIGIN"
