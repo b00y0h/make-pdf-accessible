@@ -64,6 +64,7 @@ async function signIn(browser, { user, providerId, label }) {
   if (!url) throw new Error(`sign-in/sso: HTTP ${start.status()}`);
   await page.goto(url);
   const outcome = { consentPrompt: false, adminApproval: false };
+  let passwordTries = 0;
   for (let i = 0; i < 20 && !page.url().startsWith(BASE); i++) {
     await page.waitForLoadState('networkidle').catch(() => {});
     const text = (
@@ -79,12 +80,21 @@ async function signIn(browser, { user, providerId, label }) {
         .first()
         .isVisible()
         .catch(() => false);
-    if (await visible('input[name=loginfmt]')) {
-      await page.locator('input[name=loginfmt]').fill(user);
-      await page.locator('#idSIButton9').click();
-    } else if (await visible('input[name=passwd]')) {
-      await page.locator('input[name=passwd]').fill(env.ENTRA_TEST_PASSWORD);
-      await page.locator('#idSIButton9').click();
+    if (await visible('input[name=loginfmt]:visible')) {
+      await typeInto(page, 'input[name=loginfmt]:visible', user);
+      await page.locator('input[type=submit]:visible').first().click();
+    } else if (await visible('input[type=password]:visible')) {
+      if (++passwordTries > 2) {
+        throw new Error(
+          'Microsoft did not accept the password; check ENTRA_TEST_PASSWORD'
+        );
+      }
+      await typeInto(
+        page,
+        'input[type=password]:visible',
+        env.ENTRA_TEST_PASSWORD
+      );
+      await page.locator('input[type=submit]:visible').first().click();
     } else if (
       /Need admin approval|needs permission to access resources/i.test(text)
     ) {
@@ -94,7 +104,11 @@ async function signIn(browser, { user, providerId, label }) {
       outcome.consentPrompt = true;
       await page.getByRole('button', { name: /Accept/ }).click();
     } else if (/Stay signed in/i.test(text)) {
-      await page.locator('#idBtn_Back').click();
+      await page
+        .getByRole('button', { name: /^No$/ })
+        .or(page.locator('#idBtn_Back'))
+        .first()
+        .click();
     } else if (/Skip for now|Ask later/i.test(text)) {
       await page
         .getByText(/Skip for now|Ask later/)
@@ -112,6 +126,18 @@ async function signIn(browser, { user, providerId, label }) {
   outcome.finalUrl = page.url();
   await context.close();
   return outcome;
+}
+
+/** Types like a person: Microsoft's page ignores values set without key events. */
+async function typeInto(page, selector, value) {
+  if (!value) throw new Error(`nothing to type into ${selector}`);
+  const field = page.locator(selector).first();
+  await field.click();
+  await field.fill('');
+  await field.pressSequentially(value, { delay: 25 });
+  if ((await field.inputValue()) !== value) {
+    throw new Error(`could not type into ${selector}`);
+  }
 }
 
 async function check(name, fn) {
