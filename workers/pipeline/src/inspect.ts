@@ -9,6 +9,7 @@ import {
   type JobInspection,
   type PageTaskRow,
   type TimelineEvent,
+  engineSummaries,
   maxPagesInFlight,
   pageInspections,
   reviewInspection,
@@ -213,6 +214,31 @@ export async function inspectJob(
   };
   if (done && job.output_key) links['output'] = `${jobUrl}/output`;
   if (summary?.['report_key']) links['validation'] = `${jobUrl}/validation`;
+  const validation = validationInspection(summary, report);
+  const remediation = job.remediation as {
+    engine?: { name?: string; version?: string };
+  } | null;
+  const engines = engineSummaries(
+    pages,
+    events,
+    {
+      engine: remediation?.engine?.name ?? env.ENGINE_NAME,
+      version: remediation?.engine?.version ?? null,
+      validation,
+    },
+    (engine, validated) =>
+      engine === (remediation?.engine?.name ?? env.ENGINE_NAME)
+        ? {
+            output: links['output'] ?? null,
+            validation: links['validation'] ?? null,
+          }
+        : {
+            output: `${jobUrl}/compare/${encodeURIComponent(engine)}/output`,
+            validation: validated
+              ? `${jobUrl}/compare/${encodeURIComponent(engine)}/validation`
+              : null,
+          }
+  );
 
   return {
     schema_version: 'job-inspection.v1',
@@ -228,9 +254,10 @@ export async function inspectJob(
       max_in_flight: maxPagesInFlight(events),
     },
     events,
-    validation: validationInspection(summary, report),
+    validation,
     evidence,
     review: reviewInspection(reviewRows),
+    engines,
     links,
   };
 }

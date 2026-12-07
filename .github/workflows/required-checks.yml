@@ -233,6 +233,13 @@ jobs:
       - name: Validate, write and verify an evidence pack
         run: python services/pipeline/scripts/evidence_e2e.py
 
+      - name: Tagging engine eval (no regressions against the committed baseline)
+        run: >-
+          python services/pipeline/eval/run_eval.py
+          --validator-url http://127.0.0.1:8090
+          --out "$RUNNER_TEMP/eval"
+          --check services/pipeline/eval/results/baseline.json
+
       - name: Service logs
         if: always()
         run: docker compose --profile pipeline logs moto validator-verapdf evidence
@@ -309,7 +316,7 @@ jobs:
 
       - name: Start the pipeline service and the Worker
         run: |
-          env MPA_DEBUG_FAULTS=1 EVIDENCE_ENABLED=1 \
+          env MPA_DEBUG_FAULTS=1 EVIDENCE_ENABLED=1 MPA_COMPARE_ENGINES=inhouse \
             AWS_ENDPOINT_URL=http://127.0.0.1:5050 AWS_ACCESS_KEY_ID=testing \
             AWS_SECRET_ACCESS_KEY=testing AWS_DEFAULT_REGION=us-east-1 \
             EVIDENCE_BOOTSTRAP_LOCAL=1 EVIDENCE_BUCKET=mpa-evidence-local \
@@ -320,6 +327,7 @@ jobs:
           cd workers/pipeline
           nohup pnpm exec wrangler dev --enable-containers=false --port 8787 \
             --var VALIDATOR_URL:http://127.0.0.1:8090 --var EVIDENCE_ENABLED:1 \
+            --var COMPARE_ENGINES:inhouse \
             > "$RUNNER_TEMP/wrangler.log" 2>&1 &
           for _ in $(seq 1 60); do
             curl -sf http://127.0.0.1:8787/healthz >/dev/null && curl -sf http://127.0.0.1:8080/healthz >/dev/null && exit 0

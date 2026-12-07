@@ -190,6 +190,40 @@ def test_validation_and_evidence_are_recorded() -> None:
     assert evidence["evidence_prefix"].endswith(f"/{job['id']}/")
 
 
+def test_compare_engine_tags_beside_the_main_one() -> None:
+    """With COMPARE_ENGINES set (make local COMPARE=inhouse), every page is also tagged by
+    the comparison engine, which is merged and validated beside the job without changing
+    the job's own output."""
+    _, job = submit(unique((FIXTURES / "born-digital-40p.pdf").read_bytes()))
+    job = wait_for(job["id"])
+    assert job["status"] == "completed", job
+    # Events reach job_events through the Queue, a moment after the job row changes.
+    deadline = time.monotonic() + 30
+    while True:
+        _, inspection = _json("GET", f"{API}/v1/jobs/{job['id']}/inspect")
+        engines = inspection["engines"]
+        if len(engines) < 2:
+            pytest.skip("no comparison engine configured (COMPARE_ENGINES)")
+        if engines[1]["status"] != "pending" or time.monotonic() > deadline:
+            break
+        time.sleep(1)
+    main, other = engines[0], engines[1]
+    assert main["role"] == "main" and other["role"] == "compare"
+    assert other["status"] == "done", other
+    assert other["pages_tagged"] == 40 and other["pages_failed"] == 0
+    for page in inspection["pages"]:
+        assert [r["engine"] for r in page["runs"]] == [main["engine"], other["engine"]]
+        assert not page["retried"]
+    status, output = _request("GET", other["links"]["output"])
+    assert status == 200 and page_count(output) == 40
+    if job["validation"]["status"] == "run":
+        assert other["validation"]["status"] == "run"
+    status, tagged = _request(
+        "GET", f"{API}/v1/jobs/{job['id']}/pages/1/tagged?engine={other['engine']}"
+    )
+    assert status == 200 and tagged.startswith(b"%PDF")
+
+
 def scanned_document() -> bytes:
     """Two image-only pages: a scan of real text, and a picture with no words."""
     pikepdf = pytest.importorskip("pikepdf")

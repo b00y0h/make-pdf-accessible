@@ -16,6 +16,9 @@
 //   GET  /v1/jobs/:id/pages/:n/tagged  one page after the tag step
 //   GET  /v1/jobs/:id/pages/:n/ocr     a scanned page after OCR (text layer added)
 //   GET  /v1/jobs/:id/pages/:n/described  one page after the describe step (alt text)
+//   GET  /v1/jobs/:id/pages/:n/tagged?engine=E  the page as comparison engine E tagged it
+//   GET  /v1/jobs/:id/compare/:engine/output      comparison engine's merged PDF
+//   GET  /v1/jobs/:id/compare/:engine/validation  its veraPDF report
 //
 // Authentication is not built yet: the tenant comes from X-Tenant-Id, or DEV_TENANT_ID when
 // ENVIRONMENT is local. Do not route public traffic here until the edge Worker checks tokens.
@@ -31,6 +34,8 @@ import {
   originalKey,
   pageKey,
   taggedPageKey,
+  comparePrefix,
+  compareTaggedPageKey,
 } from './keys.ts';
 import {
   PROFILES,
@@ -395,7 +400,8 @@ function pageFile(
   env: Env,
   job: JobRow,
   page: string,
-  variant: string | undefined
+  variant: string | undefined,
+  engine: string | null = null
 ): Promise<Response> {
   const number = Number(page);
   if (!Number.isInteger(number) || number < 1 || number > (job.page_count ?? 0))
@@ -406,6 +412,15 @@ function pageFile(
       pageKey(job.tenant_id, job.id, number),
       `page-${number}.pdf`
     );
+  if (variant === 'tagged' && engine) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(engine))
+      throw new HttpError(404, 'NOT_FOUND', 'no such engine');
+    return streamObject(
+      env.PAGES,
+      compareTaggedPageKey(job.tenant_id, job.id, engine, number),
+      `page-${number}-${engine}.pdf`
+    );
+  }
   if (variant === 'tagged')
     return streamObject(
       env.PAGES,
@@ -434,7 +449,10 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     throw new HttpError(404, 'NOT_FOUND', 'no such route');
   }
   const [, , jobId, sub, page, variant] = parts;
-  if (parts.length > 4 && (sub !== 'pages' || parts.length !== 6)) {
+  if (
+    parts.length > 4 &&
+    ((sub !== 'pages' && sub !== 'compare') || parts.length !== 6)
+  ) {
     throw new HttpError(404, 'NOT_FOUND', 'no such route');
   }
 
@@ -461,7 +479,14 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
       return json(present(job, request, { pages, evidence: evidence ?? null }));
     }
     case 'pages':
-      if (page) return pageFile(env, job, page, variant);
+      if (page)
+        return pageFile(
+          env,
+          job,
+          page,
+          variant,
+          url.searchParams.get('engine')
+        );
       return json({
         pages: await withTenant(env, tenantId, (tx) =>
           listPageTasks(tx, job.id)
@@ -489,6 +514,28 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
         originalKey(job.tenant_id, job.source_sha256),
         `original-${job.source_sha256.slice(0, 12)}.pdf`
       );
+    case 'compare': {
+      // page = the engine name, variant = output or validation.
+      if (!page || (variant !== 'output' && variant !== 'validation'))
+        throw new HttpError(
+          404,
+          'NOT_FOUND',
+          'use compare/:engine/output or validation'
+        );
+      let prefix: string;
+      try {
+        prefix = comparePrefix(job.tenant_id, job.id, page);
+      } catch {
+        throw new HttpError(404, 'NOT_FOUND', 'no such engine');
+      }
+      return variant === 'output'
+        ? streamObject(env.PAGES, `${prefix}output.pdf`, `${page}-output.pdf`)
+        : streamObject(
+            env.PAGES,
+            `${prefix}verapdf.json`,
+            `${page}-verapdf.json`
+          );
+    }
     case 'validation': {
       const report = (job.validation as { report_key?: string } | null)
         ?.report_key;

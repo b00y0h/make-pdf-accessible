@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type TimelineEvent,
   AI_ALT_TEXT_NOTICE,
+  engineSummaries,
   maxPagesInFlight,
   pageAltText,
   pageInspections,
@@ -384,5 +385,143 @@ describe('OCR and alt text', () => {
     expect(review.items[1]?.confidence).toBe(0.62);
     expect(review.notice).toBe(AI_ALT_TEXT_NOTICE);
     expect(reviewInspection([]).notice).toBeNull();
+  });
+});
+
+describe('engine comparison', () => {
+  const cmp = { compare: true };
+  const compared: TimelineEvent[] = [
+    page('page.attempt', 0, 1, 1),
+    page('page.tagged', 100, 1, 1, {
+      duration_ms: 100,
+      detail: { engine_version: '0.1.0', struct_elements: 4 },
+    }),
+    page('page.attempt', 110, 1, 1, {
+      engine: 'inhouse',
+      step: 'page 1 compare inhouse',
+      detail: cmp,
+    }),
+    page('page.attempt_failed', 150, 1, 1, {
+      engine: 'inhouse',
+      error_code: 'X',
+      detail: { ...cmp, message: 'flaky' },
+    }),
+    page('page.attempt', 160, 1, 2, { engine: 'inhouse', detail: cmp }),
+    page('page.tagged', 400, 1, 2, {
+      engine: 'inhouse',
+      duration_ms: 240,
+      detail: {
+        ...cmp,
+        engine_version: '0.1.0+heuristic',
+        struct_elements: 31,
+      },
+    }),
+    ev('engine.compared', 900, {
+      step: 'compare inhouse',
+      engine: 'inhouse',
+      detail: {
+        pages: 1,
+        failed_pages: [],
+        validation: {
+          status: 'run',
+          compliant: false,
+          failed_rules: 1,
+          failed_checks: 2,
+          failures: [
+            {
+              clause: '7.3',
+              test_number: 1,
+              description: 'alt',
+              failed_checks: 2,
+            },
+          ],
+        },
+      },
+    }),
+  ];
+  const row = {
+    page_number: 1,
+    status: 'succeeded',
+    attempts: 1,
+    engine_ms: 100,
+    error_code: null,
+    error_message: null,
+    started_at: null,
+    completed_at: null,
+  };
+
+  it('keeps comparison runs out of the job timings and retries', () => {
+    const [p] = pageInspections([row], compared, (n) => ({
+      source: `s${n}`,
+      tagged: null,
+    }));
+    expect(p!.runs.map((r) => [r.engine, r.compare, r.status])).toEqual([
+      ['fake', false, 'succeeded'],
+      ['inhouse', true, 'succeeded'],
+    ]);
+    expect(p!.retried).toBe(false);
+    expect(maxPagesInFlight(compared)).toBe(1);
+    expect(stepTimings(compared, true)[1]!.attempts).toBe(1);
+  });
+
+  it('sums each engine up beside the main one', () => {
+    const pages = pageInspections([row], compared, (n) => ({
+      source: `s${n}`,
+      tagged: null,
+    }));
+    const validation = validationInspection(
+      { status: 'run', compliant: false, failed_rules: 3 },
+      null
+    );
+    const engines = engineSummaries(
+      pages,
+      compared,
+      { engine: 'fake', version: '0.1.0', validation },
+      (e) => ({ output: `o-${e}`, validation: null })
+    );
+    expect(
+      engines.map((e) => [e.engine, e.role, e.status, e.struct_elements])
+    ).toEqual([
+      ['fake', 'main', 'done', 4],
+      ['inhouse', 'compare', 'done', 31],
+    ]);
+    expect(engines[1]!.engine_version).toBe('0.1.0+heuristic');
+    expect(engines[1]!.validation).toMatchObject({
+      compliant: false,
+      failed_rules: 1,
+    });
+    expect(engines[1]!.validation!.failures[0]!.clause).toBe('7.3');
+    expect(engines[0]!.validation!.failed_rules).toBe(3);
+  });
+
+  it('reports a comparison that could not merge', () => {
+    const failed = [
+      ...compared.slice(0, 6),
+      ev('engine.compare_failed', 900, {
+        engine: 'inhouse',
+        error_code: 'MERGE_FAILED',
+        detail: { message: 'bad tree' },
+      }),
+    ];
+    const pages = pageInspections([row], failed, (n) => ({
+      source: `s${n}`,
+      tagged: null,
+    }));
+    const [, inhouse] = engineSummaries(
+      pages,
+      failed,
+      {
+        engine: 'fake',
+        version: null,
+        validation: validationInspection(null, null),
+      },
+      (e) => ({ output: e, validation: null })
+    );
+    expect(inhouse).toMatchObject({
+      status: 'failed',
+      error_code: 'MERGE_FAILED',
+      error_message: 'bad tree',
+      links: { output: null },
+    });
   });
 });

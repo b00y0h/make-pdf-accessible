@@ -47,7 +47,7 @@ export const consolePage = `<!doctype html>
 <p id="status" role="status" aria-live="polite" class="hint"></p>
 <template id="new-job">
 <h2>New job</h2>
-<p class="hint">Uploads go to <code>POST /v1/jobs</code>. The engine is the fake engine, so output is tagged but not PDF/UA compliant.</p>
+<p class="hint">Uploads go to <code>POST /v1/jobs</code>. <code>make local ENGINE=…</code> picks the tagging engine and <code>COMPARE=…</code> runs others beside it; the fake engine's output is tagged but not PDF/UA compliant.</p>
 <form id="upload">
   <fieldset>
     <legend>Upload a PDF</legend>
@@ -163,11 +163,36 @@ function stepsSection(x) {
       ["Step", "Status", "Attempts", "Started", "Took", "Timeline", "Detail"], rows));
 }
 
+function enginesSection(x) {
+  const es = x.engines || [];
+  if (es.length < 2) return "";
+  const rows = es.map((e) => {
+    const v = e.validation;
+    const top = v && v.failures && v.failures.length
+      ? h("details", {}, h("summary", {}, "show"),
+          h("ul", {}, v.failures.map((f) => h("li", {}, f.clause + "-" + f.test_number + " (" + f.failed_checks + "): " + f.description))))
+      : "";
+    return [e.engine + (e.role === "compare" ? " (compare)" : ""), e.engine_version || "", statusTag(e.status),
+      e.pages_tagged + (e.pages_failed ? " (" + e.pages_failed + " failed)" : ""), e.struct_elements, fmtMs(e.tag_ms),
+      v ? (v.status === "run" ? yes(v.compliant) : statusTag(v.status)) : "",
+      v && v.failed_rules !== null ? v.failed_rules + (v.failed_rules === 1 ? " rule, " : " rules, ") + v.failed_checks + (v.failed_checks === 1 ? " check" : " checks") : "", top,
+      [e.error_code ? h("span", { class: "bad" }, e.error_code + " ") : "", e.error_message || ""],
+      [link(e.links.output, "output"), e.links.validation ? " " : "", link(e.links.validation, "veraPDF")]];
+  });
+  return h("section", { "aria-labelledby": "h-eng" }, h("h3", { id: "h-eng" }, "Engines"),
+    table("Each engine tagged every page. Only the main engine's output is the job's output; the others are for comparison.",
+      ["Engine", "Version", "Status", "Pages", "Elements", "Tag time", "PDF/UA", "Failed", "Rules", "Error", "Files"], rows));
+}
+
 function pagesSection(x) {
   const engines = [...new Set(x.pages.flatMap((p) => p.runs.map((r) => r.engine)))];
+  const compare = new Set(x.pages.flatMap((p) => p.runs.filter((r) => r.compare).map((r) => r.engine)));
   const ps = x.page_summary;
   const head = ["Page", "Status", "Attempts"];
-  for (const e of engines) head.push(e + ": result", e + ": took", e + ": elements");
+  for (const e of engines) {
+    const label = compare.has(e) ? e + " (compare)" : e;
+    head.push(label + ": result", label + ": took", label + ": elements");
+  }
   head.push("OCR", "Figures", "Error", "Files");
   const rows = x.pages.map((p) => {
     const row = [p.page, statusTag(p.status), p.retried ? h("span", { class: "warn" }, p.attempts + " (retried)") : p.attempts];
@@ -178,7 +203,10 @@ function pagesSection(x) {
         ? h("details", {}, h("summary", {}, statusTag(r.status)),
             h("ol", {}, r.attempts.map((a) => h("li", {}, a.outcome + " after " + fmtMs(a.duration_ms) + (a.error_code ? ": " + a.error_code : "") + (a.error_message ? " " + a.error_message : "")))))
         : statusTag(r.status);
-      row.push(tries, fmtMs(r.duration_ms), r.struct_elements ?? "");
+      const file = r.compare && r.status === "succeeded" && p.links.source
+        ? [" ", link(p.links.source.slice(0, -6) + "tagged?engine=" + encodeURIComponent(e), "pdf")]
+        : "";
+      row.push([tries, file], fmtMs(r.duration_ms), r.struct_elements ?? "");
     }
     row.push(ocrCell(p.ocr), figuresCell(p.alt_text));
     row.push(p.error_code ? [h("span", { class: "bad" }, p.error_code), " ", p.error_message || ""] : "",
@@ -289,7 +317,7 @@ async function showJob(id) {
       h("dt", {}, "SHA-256"), h("dd", { class: "mono" }, j.source_sha256),
       h("dt", {}, "Recipe"), h("dd", { class: "mono" }, j.recipe),
       h("dt", {}, "Downloads"), h("dd", {}, [link(x.links.original, "Original PDF"), " ", link(x.links.output, "Output PDF"), " ", link(x.links.validation, "veraPDF report"), " ", link(x.links.self, "This view as JSON")])),
-    stepsSection(x), pagesSection(x), altTextSection(x), validationSection(x), evidenceSection(x), eventsSection(x));
+    stepsSection(x), enginesSection(x), pagesSection(x), altTextSection(x), validationSection(x), evidenceSection(x), eventsSection(x));
   for (const s of main.querySelectorAll("details > summary")) if (open.has(s.textContent)) s.parentElement.open = true;
   schedule(route, !TERMINAL.has(j.status));
 }

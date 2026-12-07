@@ -91,3 +91,22 @@ export const describedPageKey = (
 /** Prefix of one job's working files in the `pages` bucket. */
 export const jobPagesPrefix = (tenantId: string, jobId: string): string =>
   `${uuid(tenantId, 'tenant_id')}/pages/${uuid(jobId, 'job_id')}/`;
+
+/**
+ * A comparison engine's files for one job (COMPARE_ENGINES), in the short-lived `pages` bucket:
+ * `<page>.pdf` per tagged page, `output.pdf` merged and `verapdf.json`. They never reach the
+ * artifacts bucket or the cache; the job's output is always the main engine's.
+ */
+export const comparePrefix = (
+  tenantId: string,
+  jobId: string,
+  engine: string
+): string =>
+  `${jobPagesPrefix(tenantId, jobId)}compare/${component(engine, 'engine')}/`;
+
+export const compareTaggedPageKey = (
+  tenantId: string,
+  jobId: string,
+  engine: string,
+  page: number
+): string => `${comparePrefix(tenantId, jobId, engine)}${pageNumber(page)}.pdf`;

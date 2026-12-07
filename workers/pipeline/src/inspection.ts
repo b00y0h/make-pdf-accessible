@@ -3,16 +3,11 @@
 // page is meant to read the same shape, so this file has no Worker imports and the builder
 // is a pure function of rows and events.
 //
-// Pages carry `runs`, one per engine, so a later engine comparison can put two engines' runs
-// of the same page side by side without changing the shape.
+// Pages carry `runs`, one per engine: the main engine's, then any comparison engine's
+// (COMPARE_ENGINES), side by side. `engines` sums each engine up for the whole document.
 
 export type StepName =
-  | 'split'
-  | 'pages'
-  | 'merge'
-  | 'validate'
-  | 'evidence'
-  | 'finish';
+  'split' | 'pages' | 'merge' | 'validate' | 'evidence' | 'finish';
 
 export const STEP_ORDER: readonly StepName[] = [
   'split',
@@ -62,6 +57,8 @@ export interface PageAttempt {
 /** One engine's run of one page. */
 export interface PageRun {
   engine: string;
+  /** A comparison engine's run (COMPARE_ENGINES): shown beside the main one, never merged. */
+  compare: boolean;
   engine_version: string | null;
   status: 'pending' | 'running' | 'succeeded' | 'failed';
   attempts: PageAttempt[];
@@ -230,7 +227,38 @@ export interface JobInspection {
   validation: ValidationInspection;
   evidence: EvidenceInspection;
   review: ReviewInspection;
+  /** The main engine first, then each comparison engine, for the whole document. */
+  engines: EngineSummary[];
   links: Record<string, string>;
+}
+
+/** One engine's result over the whole document. */
+export interface EngineSummary {
+  engine: string;
+  engine_version: string | null;
+  role: 'main' | 'compare';
+  status: 'pending' | 'done' | 'failed';
+  pages_tagged: number;
+  pages_failed: number;
+  struct_elements: number;
+  /** Sum of the successful page runs' times. */
+  tag_ms: number;
+  validation: {
+    status: string;
+    reason: string | null;
+    compliant: boolean | null;
+    failed_rules: number | null;
+    failed_checks: number | null;
+    failures: {
+      clause: string;
+      test_number: number;
+      description: string;
+      failed_checks: number;
+    }[];
+  } | null;
+  error_code: string | null;
+  error_message: string | null;
+  links: { output: string | null; validation: string | null };
 }
 
 export const AI_ALT_TEXT_NOTICE =
@@ -292,8 +320,14 @@ export function stepTimings(
   });
 }
 
+/** An event of a comparison engine's run, which the job's own timings leave out. */
+export const isCompare = (e: TimelineEvent): boolean =>
+  e.detail['compare'] === true;
+
 function pagesPhase(events: readonly TimelineEvent[]): StepTiming {
-  const page = events.filter((e) => e.type.startsWith('page.'));
+  const page = events.filter(
+    (e) => e.type.startsWith('page.') && !isCompare(e)
+  );
   const ends = page.filter(
     (e) => e.type === 'page.tagged' || e.type === 'page.failed'
   );
@@ -322,6 +356,7 @@ function pagesPhase(events: readonly TimelineEvent[]): StepTiming {
 export function maxPagesInFlight(events: readonly TimelineEvent[]): number {
   const edges: [number, number][] = [];
   for (const e of events) {
+    if (isCompare(e)) continue;
     if (e.type === 'page.attempt') edges.push([Date.parse(e.at), 1]);
     if (e.type === 'page.tagged' || e.type === 'page.attempt_failed')
       edges.push([Date.parse(e.at), -1]);
@@ -354,6 +389,8 @@ export function pageRuns(
     (e) => e.page_number === page && TAG_EVENTS.has(e.type)
   );
   const engines = [...new Set(mine.map((e) => e.engine ?? 'unknown'))];
+  const compare = new Set(mine.filter(isCompare).map((e) => e.engine));
+  engines.sort((a, b) => Number(compare.has(a)) - Number(compare.has(b)));
   return engines.map((engine): PageRun => {
     const own = mine.filter((e) => (e.engine ?? 'unknown') === engine);
     const attempts = own
@@ -382,6 +419,7 @@ export function pageRuns(
     const lastAttempt = attempts.at(-1);
     return {
       engine,
+      compare: compare.has(engine),
       engine_version: tagged ? str(tagged.detail['engine_version']) : null,
       status: tagged
         ? 'succeeded'
@@ -489,20 +527,18 @@ export function pageAltText(
 export function reviewInspection(
   rows: readonly Record<string, unknown>[]
 ): ReviewInspection {
-  const items = rows.map(
-    (r): ReviewItem => ({
-      id: String(r['id']),
-      kind: String(r['kind']),
-      element_ref: String(r['element_ref']),
-      status: String(r['status']),
-      // numeric columns come back from pg as strings.
-      confidence:
-        r['confidence'] === null || r['confidence'] === undefined
-          ? null
-          : Number(r['confidence']),
-      proposed: (r['proposed'] as Record<string, unknown> | null) ?? {},
-    })
-  );
+  const items = rows.map((r): ReviewItem => ({
+    id: String(r['id']),
+    kind: String(r['kind']),
+    element_ref: String(r['element_ref']),
+    status: String(r['status']),
+    // numeric columns come back from pg as strings.
+    confidence:
+      r['confidence'] === null || r['confidence'] === undefined
+        ? null
+        : Number(r['confidence']),
+    proposed: (r['proposed'] as Record<string, unknown> | null) ?? {},
+  }));
   const open = items.filter((i) => i.status === 'open');
   const byKind: Record<string, number> = {};
   for (const item of open) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
@@ -526,7 +562,10 @@ export function pageInspections(
 ): PageInspection[] {
   return rows.map((row) => {
     const runs = pageRuns(events, row.page_number);
-    const tries = Math.max(row.attempts, ...runs.map((r) => r.attempts.length));
+    const tries = Math.max(
+      row.attempts,
+      ...runs.filter((r) => !r.compare).map((r) => r.attempts.length)
+    );
     return {
       page: row.page_number,
       status: row.status,
@@ -553,8 +592,7 @@ export function validationInspection(
     ? (report['failures'] as RuleFailure[])
     : [];
   const validator = (report?.['validator'] ?? summary?.['validator']) as
-    | { name: string; version: string }
-    | undefined;
+    { name: string; version: string } | undefined;
   return {
     status: str(summary?.['status']) ?? 'not_run',
     reason: str(summary?.['reason']),
@@ -572,4 +610,102 @@ export function validationInspection(
     failed_checks: num(report?.['failed_checks']),
     failures: [...failures].sort((a, b) => b.failed_checks - a.failed_checks),
   };
+}
+
+/**
+ * Each engine's document-level result: the main engine from its page runs and the job's
+ * validation, each comparison engine from its runs and its `engine.compared` event.
+ */
+export function engineSummaries(
+  pages: readonly PageInspection[],
+  events: readonly TimelineEvent[],
+  main: {
+    engine: string;
+    version: string | null;
+    validation: ValidationInspection;
+  },
+  links: (engine: string, validated: boolean) => EngineSummary['links']
+): EngineSummary[] {
+  const runs = pages.flatMap((p) => p.runs);
+  const names = [
+    main.engine,
+    ...new Set(runs.filter((r) => r.compare).map((r) => r.engine)),
+  ];
+  return names.map((engine, i): EngineSummary => {
+    const own = runs.filter((r) => r.engine === engine);
+    const ok = own.filter((r) => r.status === 'succeeded');
+    const base = {
+      engine,
+      engine_version:
+        ok.find((r) => r.engine_version)?.engine_version ??
+        (i === 0 ? main.version : null),
+      pages_tagged: ok.length,
+      pages_failed: own.filter((r) => r.status === 'failed').length,
+      struct_elements: ok.reduce((n, r) => n + (r.struct_elements ?? 0), 0),
+      tag_ms: ok.reduce((n, r) => n + (r.duration_ms ?? 0), 0),
+    };
+    if (i === 0) {
+      const v = main.validation;
+      return {
+        ...base,
+        role: 'main',
+        status: v.status === 'not_run' && !v.reason ? 'pending' : 'done',
+        validation: {
+          status: v.status,
+          reason: v.reason,
+          compliant: v.compliant,
+          failed_rules: v.failed_rules,
+          failed_checks: v.failed_checks,
+          failures: v.failures.slice(0, 20).map((f) => ({
+            clause: f.clause,
+            test_number: f.test_number,
+            description: f.description,
+            failed_checks: f.failed_checks,
+          })),
+        },
+        error_code: null,
+        error_message: null,
+        links: links(engine, false),
+      };
+    }
+    const end = events
+      .filter(
+        (e) =>
+          e.engine === engine &&
+          (e.type === 'engine.compared' || e.type === 'engine.compare_failed')
+      )
+      .at(-1);
+    const d = end?.detail ?? {};
+    const v = (d['validation'] ?? null) as Record<string, unknown> | null;
+    return {
+      ...base,
+      role: 'compare',
+      status: !end
+        ? 'pending'
+        : end.type === 'engine.compared'
+          ? 'done'
+          : 'failed',
+      validation: v
+        ? {
+            status: str(v['status']) ?? 'not_run',
+            reason: str(v['reason']),
+            compliant:
+              typeof v['compliant'] === 'boolean' ? v['compliant'] : null,
+            failed_rules: num(v['failed_rules']),
+            failed_checks: num(v['failed_checks']),
+            failures: Array.isArray(v['failures'])
+              ? (v['failures'] as NonNullable<
+                  EngineSummary['validation']
+                >['failures'])
+              : [],
+          }
+        : null,
+      error_code: end?.error_code ?? null,
+      error_message: str(d['message']),
+      links:
+        end?.type === 'engine.compared'
+          ? links(engine, v?.['status'] === 'run')
+          : { output: null, validation: null },
+    };
+  });
 }

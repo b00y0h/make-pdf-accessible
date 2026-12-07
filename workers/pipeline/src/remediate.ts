@@ -18,6 +18,7 @@ import {
   type JobEvent,
   type Tier,
   altTextMode,
+  compareEngines,
   ocrEnabled,
   ocrReviewConfidence,
   pageConcurrency,
@@ -25,6 +26,8 @@ import {
 import { jobEvent } from './events.ts';
 import {
   artifactPrefix,
+  comparePrefix,
+  compareTaggedPageKey,
   describedPageKey,
   ocrPageKey,
   originalKey,
@@ -92,6 +95,8 @@ interface PageOutcome {
   described?: boolean;
   /** Machine-written alt text, recorded in the evidence pack's qa/elements.jsonl. */
   qa?: QaEntry[];
+  /** Comparison engines (COMPARE_ENGINES) that tagged this page. */
+  compared?: string[];
 }
 
 /** QAElement in services/pipeline (models.py). */
@@ -373,6 +378,18 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
           this.validate(p, prefix, output.path, status)
         )
       );
+      // Comparison engines: merged and validated beside the job, for the job view only.
+      const docTitle = p.title ?? split.title ?? 'Untitled document';
+      for (const engine of compareEngines(env)) {
+        const done = outcomes
+          .filter((o) => o.compared?.includes(engine))
+          .map((o) => o.page);
+        const missed = numbers.filter((n) => !done.includes(n));
+        await step.do(`compare ${engine}`, STEP_RETRIES, () =>
+          this.compareOutput(p, engine, done, missed, { title: docTitle, lang })
+        );
+      }
+
       const evidence = await step.do(
         'evidence',
         STEP_RETRIES,
@@ -426,6 +443,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             await setJobSummary(tx, p.jobId, validation, {
               status: 'run',
               engine: { name: env.ENGINE_NAME, version: env.ENGINE_VERSION },
+              ...(compareEngines(env).length
+                ? { compare_engines: compareEngines(env) }
+                : {}),
               pages: {
                 total: split.pages,
                 succeeded: succeeded.length,
@@ -548,8 +568,273 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         ? await this.ocrPage(step, p, page, lang)
         : null;
     const tagged = await this.tagPage(step, p, page, lang, ocr);
-    if (!tagged.ok || altTextMode(this.env) === 'off') return tagged;
-    return { ...tagged, ...(await this.describePage(step, p, page, lang)) };
+    const compared: string[] = [];
+    for (const engine of compareEngines(this.env)) {
+      if (await this.comparePage(step, p, page, lang, ocr, engine))
+        compared.push(engine);
+    }
+    if (!tagged.ok || altTextMode(this.env) === 'off')
+      return { ...tagged, compared };
+    return {
+      ...tagged,
+      compared,
+      ...(await this.describePage(step, p, page, lang)),
+    };
+  }
+
+  /** The /tag-page request for a page: the split page, or the OCR'd one with its text. */
+  private async tagRequest(
+    p: RemediateParams,
+    page: number,
+    lang: string,
+    ocr: OcrSummary | null
+  ): Promise<{ query: URLSearchParams; init: RequestInit }> {
+    const env = this.env;
+    const ocrDone = ocr?.status === 'done';
+    const source = await env.PAGES.get(
+      ocrDone
+        ? ocrPageKey(p.tenantId, p.jobId, page)
+        : pageKey(p.tenantId, p.jobId, page)
+    );
+    if (!source) throw permanent('PAGE_MISSING', `page ${page} is not in R2`);
+    const query = new URLSearchParams({
+      page: String(page),
+      profile: p.profile,
+      lang,
+    });
+    // With OCR text, the engine gets it beside the page (TagOptions' page_text).
+    const init: RequestInit = ocrDone
+      ? {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            pdf_b64: Buffer.from(await source.arrayBuffer()).toString('base64'),
+            page_text: ocr.pageText,
+          }),
+        }
+      : {
+          method: 'POST',
+          headers: { 'content-type': 'application/pdf' },
+          body: await source.arrayBuffer(),
+        };
+    return { query, init };
+  }
+
+  /**
+   * Tag a page with a comparison engine (COMPARE_ENGINES) for the job view. Its events carry
+   * that engine and `compare: true`; a failure is recorded and never fails the page or job.
+   */
+  private async comparePage(
+    step: WorkflowStep,
+    p: RemediateParams,
+    page: number,
+    lang: string,
+    ocr: OcrSummary | null,
+    engine: string
+  ): Promise<boolean> {
+    const env = this.env;
+    const name = `page ${page} compare ${engine}`;
+    const base = {
+      job_id: p.jobId,
+      tenant_id: p.tenantId,
+      step: name,
+      page,
+      engine,
+    };
+    try {
+      return await step.do(
+        name,
+        { retries: { limit: 1, delay: '2 seconds' }, timeout: '5 minutes' },
+        async (ctx): Promise<boolean> => {
+          const attempt = { ...base, attempt: ctx.attempt };
+          await this.send(
+            jobEvent({
+              type: 'page.attempt',
+              ...attempt,
+              detail: { compare: true },
+            })
+          );
+          const began = Date.now();
+          try {
+            const { query, init } = await this.tagRequest(p, page, lang, ocr);
+            query.set('engine', engine);
+            const response = await ensureOk(
+              await callPipeline(env, `/tag-page?${query}`, init),
+              `tag page ${page} with ${engine}`
+            );
+            const got = response.headers.get('x-engine');
+            if (got !== engine)
+              throw permanent(
+                'ENGINE_MISMATCH',
+                `asked for ${engine}, got ${got}`
+              );
+            await env.PAGES.put(
+              compareTaggedPageKey(p.tenantId, p.jobId, engine, page),
+              await response.arrayBuffer(),
+              { httpMetadata: { contentType: 'application/pdf' } }
+            );
+            await this.send(
+              jobEvent({
+                type: 'page.tagged',
+                ...attempt,
+                duration_ms: Date.now() - began,
+                detail: {
+                  compare: true,
+                  engine_version: response.headers.get('x-engine-version'),
+                  struct_elements: Number(
+                    response.headers.get('x-struct-elements') ?? 0
+                  ),
+                  ocr_required: response.headers.get('x-ocr-required') === '1',
+                },
+              })
+            );
+            return true;
+          } catch (error) {
+            await this.send(
+              jobEvent({
+                type: 'page.attempt_failed',
+                ...attempt,
+                duration_ms: Date.now() - began,
+                error_code: errorCodeOf(error),
+                detail: { compare: true, message: errorMessageOf(error) },
+              })
+            );
+            throw error;
+          }
+        }
+      );
+    } catch (error) {
+      const code = errorCodeOf(error);
+      const message = errorMessageOf(error);
+      return step.do(`${name} failed`, STEP_RETRIES, async () => {
+        await this.send(
+          jobEvent({
+            type: 'page.failed',
+            ...base,
+            error_code: code,
+            detail: { compare: true, message },
+          })
+        );
+        return false;
+      });
+    }
+  }
+
+  /**
+   * Merge and validate one comparison engine's pages. The result is an `engine.compared`
+   * event for the job view; nothing here touches the job's own output.
+   */
+  private async compareOutput(
+    p: RemediateParams,
+    engine: string,
+    pages: number[],
+    failed: number[],
+    meta: { title: string; lang: string }
+  ): Promise<{ ok: boolean }> {
+    const env = this.env;
+    const prefix = comparePrefix(p.tenantId, p.jobId, engine);
+    const began = Date.now();
+    const base = {
+      job_id: p.jobId,
+      tenant_id: p.tenantId,
+      step: `compare ${engine}`,
+      engine,
+    };
+    try {
+      if (pages.length === 0)
+        throw permanent('ALL_PAGES_FAILED', `${engine} tagged no pages`);
+      const tagged = await Promise.all(
+        pages.map(async (page) => {
+          const object = await env.PAGES.get(
+            compareTaggedPageKey(p.tenantId, p.jobId, engine, page)
+          );
+          if (!object)
+            throw permanent('TAGGED_PAGE_MISSING', `page ${page} is not in R2`);
+          return {
+            page_number: page,
+            pdf_b64: Buffer.from(await object.arrayBuffer()).toString('base64'),
+          };
+        })
+      );
+      const merged = await ensureOk(
+        await callPipeline(env, `/merge?engine=${encodeURIComponent(engine)}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            doc_meta: { ...meta, profile: p.profile },
+            pages: tagged,
+          }),
+        }),
+        `merge ${engine}`
+      );
+      const output = new Uint8Array(await merged.arrayBuffer());
+      await env.PAGES.put(`${prefix}output.pdf`, output, {
+        httpMetadata: { contentType: 'application/pdf' },
+      });
+      let validation: Record<string, unknown> = {
+        status: 'not_run',
+        reason: 'no validator configured (VALIDATOR_URL is unset)',
+      };
+      if (env.VALIDATOR_URL) {
+        const url = new URL('/validate', env.VALIDATOR_URL);
+        url.searchParams.set('profile', p.profile);
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/pdf' },
+          body: output,
+        });
+        if (response.ok) {
+          const text = await response.text();
+          await env.PAGES.put(`${prefix}verapdf.json`, text, {
+            httpMetadata: { contentType: 'application/json' },
+          });
+          const result = JSON.parse(text) as Record<string, unknown>;
+          validation = {
+            status: 'run',
+            compliant: result['compliant'],
+            failed_rules: result['failed_rules'],
+            failed_checks: result['failed_checks'],
+            failures: Array.isArray(result['failures'])
+              ? (result['failures'] as Record<string, unknown>[])
+                  .slice(0, 20)
+                  .map((f) => ({
+                    clause: f['clause'],
+                    test_number: f['test_number'],
+                    description: f['description'],
+                    failed_checks: f['failed_checks'],
+                  }))
+              : [],
+          };
+        } else {
+          validation = { status: 'error', reason: `HTTP ${response.status}` };
+        }
+      }
+      await this.send(
+        jobEvent({
+          type: 'engine.compared',
+          ...base,
+          duration_ms: Date.now() - began,
+          detail: {
+            pages: pages.length,
+            failed_pages: failed,
+            bytes: output.byteLength,
+            validation,
+          },
+        })
+      );
+      return { ok: true };
+    } catch (error) {
+      await this.send(
+        jobEvent({
+          type: 'engine.compare_failed',
+          ...base,
+          duration_ms: Date.now() - began,
+          error_code: errorCodeOf(error),
+          detail: { message: errorMessageOf(error), failed_pages: failed },
+        })
+      );
+      return { ok: false };
+    }
   }
 
   /** OCRmyPDF and Tesseract on a page with no text layer (Spec 5B). */
@@ -896,37 +1181,8 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
                 attempts: ctx.attempt,
               })
             );
-            const ocrDone = ocr?.status === 'done';
-            const source = await env.PAGES.get(
-              ocrDone
-                ? ocrPageKey(p.tenantId, p.jobId, page)
-                : pageKey(p.tenantId, p.jobId, page)
-            );
-            if (!source)
-              throw permanent('PAGE_MISSING', `page ${page} is not in R2`);
-            const query = new URLSearchParams({
-              page: String(page),
-              profile: p.profile,
-              lang,
-            });
+            const { query, init } = await this.tagRequest(p, page, lang, ocr);
             if (p.debugFailPages?.includes(page)) query.set('fail', '1');
-            // With OCR text, the engine gets it beside the page (TagOptions' page_text).
-            const init: RequestInit = ocrDone
-              ? {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/json' },
-                  body: JSON.stringify({
-                    pdf_b64: Buffer.from(await source.arrayBuffer()).toString(
-                      'base64'
-                    ),
-                    page_text: ocr.pageText,
-                  }),
-                }
-              : {
-                  method: 'POST',
-                  headers: { 'content-type': 'application/pdf' },
-                  body: await source.arrayBuffer(),
-                };
             const response = await ensureOk(
               await callPipeline(env, `/tag-page?${query}`, init),
               `tag page ${page}`
@@ -1163,7 +1419,9 @@ async function setJobSummary(
   validation: ValidationSummary,
   remediation: Record<string, unknown>
 ): Promise<void> {
-  const { file: _file, at: _at, ...summary } = validation;
+  const summary: Partial<ValidationSummary> = { ...validation };
+  delete summary.file;
+  delete summary.at;
   await tx.query(
     `UPDATE jobs SET validation = $2, remediation = $3 WHERE id = $1`,
     [jobId, JSON.stringify(summary), JSON.stringify(remediation)]

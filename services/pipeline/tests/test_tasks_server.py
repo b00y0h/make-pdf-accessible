@@ -182,3 +182,34 @@ def test_evidence_inspect_route(server: str) -> None:
     status, _, body = _post(f"{server}/evidence/inspect", b"{}")
     assert status == 422
     assert json.loads(body)["error_code"] == "INVALID_INPUT"
+
+
+def test_compare_engine_is_chosen_per_request(born_digital_pdf: bytes) -> None:
+    from mpa_pipeline.engines.inhouse import InhouseEngine
+
+    inhouse = InhouseEngine()
+    app = PipelineApp(FakeEngine(), compare=[inhouse, FakeEngine()])
+    assert app.info()["compare_engines"] == [
+        {"name": "inhouse", "version": inhouse.version}
+    ]
+    page = split_pdf(born_digital_pdf).pages[0]
+    _, main = app.tag_page(page, {"page": "1"})
+    pdf, other = app.tag_page(page, {"page": "1", "engine": "inhouse"})
+    assert main["X-Engine"] == "fake"
+    assert other["X-Engine"] == "inhouse"
+    merged = app.merge(
+        json.dumps(
+            {
+                "doc_meta": {"title": "T", "lang": "en", "profile": "pdf_ua1_standard"},
+                "pages": [
+                    {"page_number": 1, "pdf_b64": base64.b64encode(pdf).decode()}
+                ],
+            }
+        ).encode(),
+        {"engine": "inhouse"},
+    )
+    with _open(merged) as out:
+        assert "/StructTreeRoot" in out.Root
+    with pytest.raises(RequestError) as info:
+        app.tag_page(page, {"page": "1", "engine": "pdfix"})
+    assert info.value.error_code == "ENGINE_UNKNOWN"

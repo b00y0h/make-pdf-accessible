@@ -16,6 +16,14 @@
 #   --no-validation  skip the validator and evidence services even if they are available
 #   --reset          delete local R2, Workflow and Queue state first (.wrangler/state)
 #
+# Tagging engines: ENGINE picks the one whose output is the job's (default fake); COMPARE lists
+# others (comma-separated) that tag every page beside it, shown side by side in the job view
+# (default inhouse when ENGINE is fake, else fake; COMPARE= turns it off):
+#   make local                          fake, with the in-house engine beside it
+#   make local ENGINE=inhouse COMPARE=  the in-house engine alone
+# The in-house engine reads MPA_INHOUSE_LAYOUT (heuristic, docling: needs the layout extra) and
+# MPA_INHOUSE_ADVISOR (off, canned, anthropic, bedrock: the last two call Claude and cost money).
+#
 # OCR needs the tesseract binary (brew install tesseract); without it scanned pages are tagged
 # without OCR. Alt text uses a canned stub; ALT_TEXT_MODE=bedrock make local calls Claude on
 # Bedrock with your AWS credentials (costs money), ALT_TEXT_MODE=off skips the step.
@@ -38,7 +46,7 @@ for arg in "$@"; do
     --no-validation) validation=0 ;;
     --reset) reset=1 ;;
     -h | --help)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -205,6 +213,27 @@ for name in BEDROCK_MODEL_ALT_TEXT BEDROCK_MODEL_ALT_TEXT_FALLBACK BEDROCK_REGIO
     [ "$name" = BEDROCK_MODEL_ALT_TEXT ] && vars+=(--var "$name:${!name}")
   fi
 done
+
+# --- Tagging engines ------------------------------------------------------------------------
+engine="${ENGINE:-fake}"
+if [ "${COMPARE+set}" = set ]; then
+  compare="$COMPARE"
+elif [ "$engine" = fake ]; then
+  compare=inhouse
+else
+  compare=fake
+fi
+for name in MPA_INHOUSE_LAYOUT MPA_INHOUSE_ADVISOR MPA_INHOUSE_ADVISOR_MODEL MPA_INHOUSE_ADVISOR_EFFORT MPA_INHOUSE_CANNED_DIR; do
+  [ -n "${!name:-}" ] && pipeline_env+=("$name=${!name}")
+done
+pipeline_env+=(MPA_ENGINE="$engine" MPA_COMPARE_ENGINES="$compare")
+# The Worker checks every tagged page's engine version against the recipe's, so read it from
+# the engine as configured here (the in-house version names its layout and advisor).
+engine_version="$(env "${pipeline_env[@]}" "$VENV/bin/python" -c \
+  'import os; from mpa_pipeline.engines.registry import get_engine; print(get_engine(os.environ["MPA_ENGINE"]).version)')" ||
+  fail "unknown ENGINE $engine"
+vars+=(--var "ENGINE_NAME:$engine" --var "ENGINE_VERSION:$engine_version" --var "COMPARE_ENGINES:$compare")
+say "Tagging engine: $engine $engine_version${compare:+ (compared with $compare)}"
 
 # --- Run ------------------------------------------------------------------------------------
 pids=()
