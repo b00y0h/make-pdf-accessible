@@ -27,6 +27,10 @@ describe('roles', () => {
       'owner',
       'admin',
     ]);
+    expect(ROLES.filter((r) => can(r, 'connectors:manage'))).toEqual([
+      'owner',
+      'admin',
+    ]);
     expect(ROLES.filter((r) => can(r, 'sso:manage'))).toEqual([
       'owner',
       'admin',

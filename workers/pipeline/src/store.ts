@@ -25,11 +25,7 @@ export const TERMINAL: readonly JobStatus[] = [
 ];
 
 export type PageStatus =
-  | 'pending'
-  | 'running'
-  | 'succeeded'
-  | 'failed'
-  | 'skipped';
+  'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
 
 export interface JobRow extends Record<string, unknown> {
   id: string;
