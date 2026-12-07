@@ -1,0 +1,302 @@
+{
+  "about": "Real-world PDFs for scoring tagging engines (services/pipeline/eval). Every file may be committed and shared under the licence given; see eval/README.md for attribution. sha256 is of the committed file. Expectations are hand-written from looking at each page; a checker reads the tagged output back and counts the ones met. Documents marked held_out were added after the heuristics were tuned and their expectations were written before the engine ever ran on them; the others were used while building it, so their scores are optimistic.",
+  "documents": [
+    {
+      "file": "federal-register-2020-17221.pdf",
+      "category": "born-digital, three columns, footnotes, running heads",
+      "pages": 15,
+      "sha256": "ac419e4e084ea7a7a33a7be3f129dd07bc705b1a9e45ad751e33357f17d60f5c",
+      "source": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/federal-register-2020-17221.pdf",
+      "origin": "US Federal Register, 85 FR 47698 (6 August 2020), Government Publishing Office",
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "expect": {
+        "headings": [
+          "DEPARTMENT OF TRANSPORTATION",
+          "Federal Aviation Administration",
+          "Airworthiness Directives; The Boeing Company Airplanes",
+          "Background",
+          "Costs of Compliance",
+          "Regulatory Findings"
+        ],
+        "order": [
+          "Airworthiness Directives; The Boeing Company Airplanes",
+          "AGENCY:",
+          "SUMMARY:",
+          "DATES:",
+          "ADDRESSES:",
+          "Examining the AD Docket",
+          "FOR FURTHER INFORMATION CONTACT",
+          "SUPPLEMENTARY INFORMATION",
+          "Background"
+        ],
+        "artifacts": [
+          "Federal Register / Vol. 85, No. 152 / Thursday, August 6, 2020 / Proposed Rules",
+          "VerDate Sep<11>2014"
+        ],
+        "tables": 0
+      },
+      "held_out": false
+    },
+    {
+      "file": "nics-background-checks-2015-11.pdf",
+      "category": "born-digital, large data table with grouped headers",
+      "pages": 1,
+      "sha256": "4f0ae6e017b0e97de211da8fd97316e55bd927af5740d6ce95e1b7b1539f9407",
+      "source": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/nics-background-checks-2015-11.pdf",
+      "origin": "FBI NICS Firearm Checks: Month/Year by State/Type, November 2015",
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "expect": {
+        "headings": [
+          "NICS Firearm Background Checks"
+        ],
+        "tables": 1,
+        "th": [
+          "State / Territory",
+          "Handgun",
+          "Long Gun",
+          "Alabama",
+          "Wyoming"
+        ],
+        "td": [
+          "18,870",
+          "71,137"
+        ]
+      },
+      "held_out": false
+    },
+    {
+      "file": "multicolumn.pdf",
+      "category": "born-digital (pdfTeX), two columns, table with caption",
+      "pages": 3,
+      "sha256": "bdb495e95b3e1afae95013099dc59b0cea047f1fa70f677ee9cb33f10faa1c6c",
+      "source": "https://raw.githubusercontent.com/py-pdf/sample-files/main/026-latex-multicolumn/multicolumn.pdf",
+      "origin": "py-pdf/sample-files 026",
+      "licence": "CC-BY-SA-4.0",
+      "expect": {
+        "headings": [
+          "Two-Column Document with Lorem Ipsum",
+          "Abstract"
+        ],
+        "not_headings": [
+          "Your Name",
+          "January 3, 2024"
+        ],
+        "order": [
+          "This is a sample document with two columns",
+          "Nulla malesuada porttitor diam",
+          "pellentesque ante. Phasellus adipiscing",
+          "Quisque ullamcorper placerat ipsum",
+          "Fusce mauris. Vestibulum luctus"
+        ],
+        "tables": 1,
+        "th": [
+          "Country",
+          "Capital"
+        ],
+        "captions": [
+          "Table 1: EU Countries Information"
+        ]
+      },
+      "held_out": false
+    },
+    {
+      "file": "google-doc-document.pdf",
+      "category": "born-digital (Google Docs), picture, ruled table with merged cells, footnotes",
+      "pages": 1,
+      "sha256": "69f6b7f493b1bc55d518942976cbeadc4ec0a36f6d8a6dc24feffc516d35b2c9",
+      "source": "https://raw.githubusercontent.com/py-pdf/sample-files/main/011-google-doc-document/google-doc-document.pdf",
+      "origin": "py-pdf/sample-files 011",
+      "licence": "CC-BY-SA-4.0",
+      "expect": {
+        "headings": [
+          "Example document"
+        ],
+        "figures": 1,
+        "tables": 1,
+        "th": [
+          "Indonesia",
+          "Vatican"
+        ],
+        "td": [
+          "Jakarta",
+          "Vatican City"
+        ],
+        "order": [
+          "Beautiful is better than ugly",
+          "Namespaces are one honking great idea",
+          "Indonesia",
+          "2021 estimate"
+        ]
+      },
+      "held_out": false
+    },
+    {
+      "file": "pdflatex-outline.pdf",
+      "category": "born-digital (pdfTeX), table of contents with internal links",
+      "pages": 4,
+      "sha256": "17b5a4dac75613b82749c7538fc93991a385a5d419cc9832fdba24c1726a031a",
+      "source": "https://raw.githubusercontent.com/py-pdf/sample-files/main/006-pdflatex-outline/pdflatex-outline.pdf",
+      "origin": "py-pdf/sample-files 006",
+      "licence": "CC-BY-SA-4.0",
+      "expect": {
+        "headings": [
+          "Contents"
+        ],
+        "links": 9
+      },
+      "held_out": false
+    },
+    {
+      "file": "libreoffice-link.pdf",
+      "category": "born-digital (LibreOffice), external link",
+      "pages": 1,
+      "sha256": "bc38b458acd125c09fb7603cf0cca5d8737eea9fe353c2aef2c42b3db9cf9076",
+      "source": "https://raw.githubusercontent.com/py-pdf/sample-files/main/016-libre-office-link/libre-office-link.pdf",
+      "origin": "py-pdf/sample-files 016",
+      "licence": "CC-BY-SA-4.0",
+      "expect": {
+        "links": 1,
+        "text": [
+          "This is a link to an awesome blog."
+        ]
+      },
+      "held_out": false
+    },
+    {
+      "file": "libre-office-writer.pdf",
+      "category": "born-digital (LibreOffice), plain paragraph",
+      "pages": 1,
+      "sha256": "fc67ce4f76ffb44e818ebe4f673dbeb6002ad93a59f3856ff14fb1d3625f10a5",
+      "source": "https://raw.githubusercontent.com/py-pdf/sample-files/main/002-trivial-libre-office-writer/002-trivial-libre-office-writer.pdf",
+      "origin": "py-pdf/sample-files 002",
+      "licence": "CC-BY-SA-4.0",
+      "expect": {
+        "text": [
+          "Lorem ipsum dolor sit amet, consetetur sadipscing elitr"
+        ],
+        "headings_count": 0
+      },
+      "held_out": false
+    },
+    {
+      "file": "habibi.pdf",
+      "category": "born-digital (WeasyPrint), Arabic right-to-left text",
+      "pages": 1,
+      "sha256": "1017c4559eb7d0ccf7d151a3f051c8c1da27a7c1dc8050b2b687e3d3228e1b6f",
+      "source": "https://raw.githubusercontent.com/py-pdf/sample-files/main/015-arabic/habibi.pdf",
+      "origin": "py-pdf/sample-files 015",
+      "licence": "CC-BY-SA-4.0",
+      "expect": {
+        "text": [
+          "habibi"
+        ]
+      },
+      "held_out": false
+    },
+    {
+      "file": "c03-29.pdf",
+      "category": "scanned book page with illustration (no text layer)",
+      "pages": 1,
+      "sha256": "c2ff83af7d028c95209cc7eebdf80fd5bb4cd292973ed6601e4bab7d1929f201",
+      "source": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/c03-29.pdf",
+      "origin": "Adventures of Huckleberry Finn, chapter 3, page 29 (Project Gutenberg scan), via OCRmyPDF's test resources",
+      "licence": "Public domain",
+      "expect": {
+        "text": [
+          "Miss Watson"
+        ],
+        "figures": 1
+      },
+      "held_out": false
+    },
+    {
+      "file": "multipage.pdf",
+      "category": "scanned book pages (no text layer); first 3 of 6 pages",
+      "pages": 3,
+      "sha256": "f6d9271215ea2207a33c4f84413a6a0beaf0864668e4f8fda1d1cbe9d7d961d9",
+      "source": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/multipage.pdf",
+      "origin": "OCRmyPDF test resources (public-domain book scans); trimmed to pages 1-3",
+      "licence": "Public domain",
+      "expect": {
+        "text": [
+          "Chapter"
+        ]
+      },
+      "held_out": false
+    },
+    {
+      "file": "linn.pdf",
+      "category": "scanned product sheet, two columns and bullet lists (no text layer)",
+      "pages": 1,
+      "sha256": "e923f6e8e036185f8f2aae5f7fdeefd8ac658d627cebd4ebf630de4cbf0a2d64",
+      "source": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/linn.pdf",
+      "origin": "Wikimedia Commons: LinnSequencer brochure (1985, Forat Electronics), via OCRmyPDF's test resources",
+      "licence": "GFDL-1.2-or-later or CC-BY-SA-3.0",
+      "expect": {
+        "headings": [
+          "The LinnSequencer"
+        ],
+        "lists": 1,
+        "text": [
+          "Recording a Sequence"
+        ]
+      },
+      "held_out": false
+    },
+    {
+      "file": "senate-expenditures.pdf",
+      "category": "born-digital, wide data table, rotated page number (held out)",
+      "pages": 1,
+      "held_out": true,
+      "sha256": "16921f0fc9b2c6039b23b694e0317917118ad7dd2b3a95a88518b7e144df527c",
+      "source": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/senate-expenditures.pdf",
+      "origin": "Report of the Secretary of the US Senate (statement of disbursements), page B-1191",
+      "licence": "Public domain (work of the US Government, 17 U.S.C. 105)",
+      "expect": {
+        "tables": 1,
+        "th": [
+          "DOCUMENT NO.",
+          "PAYEE NAME",
+          "DESCRIPTION",
+          "AMOUNT ($)"
+        ],
+        "td": [
+          "CITIBANK - TRAVEL CBA CARD"
+        ],
+        "artifacts": [
+          "B-1191"
+        ]
+      }
+    },
+    {
+      "file": "geotopo-excerpt.pdf",
+      "category": "born-digital (pdfTeX) lecture notes: maths, vector figures, run-in headings, running heads (held out); pages 9-14 of 117",
+      "pages": 6,
+      "held_out": true,
+      "sha256": "1550d79526fc8c6d04b2fc94b2675df51008c3a5966abbe9d6341e963c999763",
+      "source": "https://raw.githubusercontent.com/py-pdf/sample-files/main/009-pdflatex-geotopo/GeoTopo.pdf",
+      "origin": "py-pdf/sample-files 009 (Geometrie und Topologie lecture notes); trimmed to pages 9-14",
+      "licence": "CC-BY-SA-4.0",
+      "expect": {
+        "headings": [
+          "1.2 Metrische Räume"
+        ],
+        "artifacts": [
+          "1.1. TOPOLOGISCHE RÄUME",
+          "1.2. METRISCHE RÄUME"
+        ],
+        "figures": 3,
+        "captions": [
+          "Abbildung 1.2: Zariski-Topologie"
+        ],
+        "order": [
+          "Abbildung 1.2: Zariski-Topologie",
+          "Definition 7",
+          "Beispiel 5",
+          "1.2 Metrische Räume",
+          "Definition 8"
+        ]
+      }
+    }
+  ]
+}
