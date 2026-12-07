@@ -10,6 +10,7 @@ URL still waiting, so links to a PDF found before it is fetched are kept.
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
@@ -38,7 +39,7 @@ class Frontier(Protocol):
 
 
 def add_all(
-    frontier: Frontier, items: list[tuple[str, int, Referrer | None]]
+    frontier: Frontier, items: Sequence[tuple[str, int, Referrer | None]]
 ) -> list[Added]:
     """Queue several URLs: in one round trip where the frontier offers ``add_many``."""
     many = getattr(frontier, "add_many", None)

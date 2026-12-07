@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -76,7 +77,9 @@ class PgFrontier:
             return "new"
         return "pending" if row.state == "pending" else "done"
 
-    def add_many(self, items: list[tuple[str, int, Referrer | None]]) -> list[Added]:
+    def add_many(
+        self, items: Sequence[tuple[str, int, Referrer | None]]
+    ) -> list[Added]:
         """:meth:`add` for a page's links in one statement (one round trip)."""
         if not items:
             return []
