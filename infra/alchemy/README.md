@@ -190,10 +190,14 @@ not do) and `jq`.
 4. **Issue the workload certificates** for each environment:
 
    ```bash
-   export CLOUDFLARE_API_TOKEN=...   # Secrets Store Write on that environment's account
+   npx wrangler login    # once; or export CLOUDFLARE_API_TOKEN with Secrets Store Write
    scripts/roles-anywhere-ca.sh issue dev ~/ra-ca-tmp/roles-anywhere-ca-nonprod.key
+   scripts/roles-anywhere-ca.sh issue staging ~/ra-ca-tmp/roles-anywhere-ca-nonprod.key
+   scripts/roles-anywhere-ca.sh issue prod ~/ra-ca-tmp/roles-anywhere-ca-prod.key
    ```
 
+   Without `CLOUDFLARE_API_TOKEN`, the script uses your Wrangler login (`wrangler auth token`),
+   which reaches both Cloudflare accounts, so no API token is needed.
    Each workload (`pipeline`, `api`, `edge`) gets a P-256 key and a 90-day certificate with the
    CN `pdf-accessibility-<env>-<workload>`, the only subject its role accepts. The script stores
    both in the account's Cloudflare Secrets Store as

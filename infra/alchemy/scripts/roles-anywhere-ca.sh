@@ -2,8 +2,9 @@
 # IAM Roles Anywhere CA and workload certificates (ADR-0013, Deployment Spec 11).
 #
 # Run on the owner's own machine, never in CI. Needs OpenSSL 3 (macOS ships LibreSSL:
-# `brew install openssl@3`), and for `issue`, curl, jq and a Cloudflare API token with
-# Secrets Store Write on the environment's account.
+# `brew install openssl@3`), and for `issue`, curl, jq and Cloudflare access to the
+# environment's account: CLOUDFLARE_API_TOKEN with Secrets Store Write, or else your
+# `wrangler login` (the script asks `wrangler auth token` for its OAuth token).
 #
 #   scripts/roles-anywhere-ca.sh ca <nonprod|prod> <offline-dir>
 #       Creates the account's CA: a passphrase-protected private key in <offline-dir> (any
@@ -15,7 +16,7 @@
 #       Issues a certificate and key for each workload (default: pipeline api edge), signed by
 #       the CA, and stores both in the account's Cloudflare Secrets Store as
 #       pdf-accessibility-<env>-<workload>-roles-anywhere-cert and ...-key. Nothing is left on
-#       disk. Set CLOUDFLARE_API_TOKEN; the account id comes from src/config.ts.
+#       disk. The account id comes from src/config.ts.
 #       ISSUE_OUT_DIR=<dir> writes the files there instead of storing them (for a dry run).
 #
 #   scripts/roles-anywhere-ca.sh show <nonprod|prod>
@@ -98,13 +99,28 @@ cmd_show() {
   ossl x509 -in "$pem" -noout -subject -dates -fingerprint -sha256 -ext basicConstraints,keyUsage
 }
 
-# Cloudflare API, token from the environment; request bodies come on stdin so secret values
-# never appear in a command line.
+# The Cloudflare credential: CLOUDFLARE_API_TOKEN if set, else the wrangler login's OAuth token.
+WRANGLER=${WRANGLER:-npx --yes wrangler@4.171.0}
+cloudflare_token() {
+  if [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]]; then
+    echo "$CLOUDFLARE_API_TOKEN"
+    return
+  fi
+  local token
+  token=$($WRANGLER auth token 2>/dev/null | tail -n1) || true
+  [[ -n "$token" ]] ||
+    die "no Cloudflare credential: run '$WRANGLER login' (or set CLOUDFLARE_API_TOKEN)"
+  echo "$token"
+}
+
+# Cloudflare API. The token goes in through a curl config on a pipe, and
+# request bodies come on stdin, so neither appears in a command line.
 cf() {
   local method=$1 path=$2
   shift 2
   curl -sS --fail-with-body -X "$method" "https://api.cloudflare.com/client/v4$path" \
-    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" "$@"
+    -K <(printf 'header = "Authorization: Bearer %s"\n' "$CF_TOKEN") \
+    -H "Content-Type: application/json" "$@"
 }
 
 store_id() {
@@ -154,8 +170,8 @@ cmd_issue() {
 
   local out=${ISSUE_OUT_DIR:-} acct="" store=""
   if [[ -z "$out" ]]; then
-    [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]] || die "set CLOUDFLARE_API_TOKEN (Secrets Store Write on the $account account)"
     command -v jq >/dev/null || die "jq not found (brew install jq)"
+    CF_TOKEN=$(cloudflare_token)
     acct=$(cloudflare_account_of "$account")
     store=$(store_id "$acct")
   fi
@@ -207,5 +223,5 @@ case "${1:-}" in
   ca) shift; cmd_ca "$@" ;;
   issue) shift; cmd_issue "$@" ;;
   show) shift; cmd_show "$@" ;;
-  *) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
