@@ -25,34 +25,40 @@ jobs:
       backend: ${{ steps.changes.outputs.backend }}
       frontend: ${{ steps.changes.outputs.frontend }}
       infrastructure: ${{ steps.changes.outputs.infrastructure }}
-      tests: ${{ steps.changes.outputs.tests }}
     steps:
       - uses: actions/checkout@v7
       - uses: dorny/paths-filter@v4
         id: changes
         with:
           filters: |
+            # Test files belong to the area they test, so a test under infra/alchemy or
+            # apps/marketing doesn't start the Python and web suites here (those areas have
+            # their own workflows). Root tests/ and e2e/ are the backend and web suites' own.
             backend:
               - 'services/**'
               - 'packages/schemas/**'
-              - 'requirements.txt'
+              - 'tests/**'
+              - 'requirements*.txt'
               - 'pyproject.toml'
+              - 'pytest.ini'
+              - 'docker-compose.yml'
+              - '.github/workflows/ci.yml'
             frontend:
               - 'web/**'
               - 'dashboard/**'
+              - 'packages/**'
+              - 'e2e/**'
               - 'package.json'
               - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'tsconfig.json'
+              - 'vitest.config.ts'
+              - 'playwright.config.ts'
+              - '.github/workflows/ci.yml'
             infrastructure:
               - 'infra/**'
               - 'docker-compose.yml'
               - 'Dockerfile*'
-            tests:
-              - '**/*.spec.ts'
-              - '**/*.test.ts'
-              - '**/tests/**'
-              - 'e2e/**'
-              - 'vitest.config.ts'
-              - 'playwright.config.ts'
 
   # Install dependencies and cache
   setup:
@@ -199,7 +205,7 @@ jobs:
   test-unit:
     runs-on: ubuntu-latest
     needs: [changes, setup]
-    if: always() && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.tests == 'true')
+    if: always() && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true')
 
     services:
       postgres:
@@ -231,13 +237,13 @@ jobs:
 
       # Python tests
       - name: Set up Python for backend tests
-        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.tests == 'true'
+        if: needs.changes.outputs.backend == 'true'
         uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Restore Python cache
-        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.tests == 'true'
+        if: needs.changes.outputs.backend == 'true'
         uses: actions/cache@v6
         with:
           path: |
@@ -246,7 +252,7 @@ jobs:
           key: ${{ runner.os }}-python-${{ hashFiles('requirements.txt', 'pyproject.toml') }}
 
       - name: Install Python dependencies (fallback)
-        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.tests == 'true'
+        if: needs.changes.outputs.backend == 'true'
         run: |
           if [ ! -f venv/bin/activate ]; then
             python -m venv venv
@@ -259,7 +265,7 @@ jobs:
           pip install -r services/worker/requirements.txt
 
       - name: Run Python unit tests
-        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.tests == 'true'
+        if: needs.changes.outputs.backend == 'true'
         env:
           DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
           REDIS_URL: redis://localhost:6379/0
@@ -273,28 +279,28 @@ jobs:
 
       # Node.js tests
       - name: Set up Node.js for frontend tests
-        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.tests == 'true'
+        if: needs.changes.outputs.frontend == 'true'
         uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Install pnpm
-        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.tests == 'true'
+        if: needs.changes.outputs.frontend == 'true'
         uses: pnpm/action-setup@v6
 
       - name: Restore pnpm cache
-        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.tests == 'true'
+        if: needs.changes.outputs.frontend == 'true'
         uses: actions/cache@v6
         with:
           path: ~/.pnpm-store
           key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Install dependencies
-        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.tests == 'true'
+        if: needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Run frontend unit tests
-        if: needs.changes.outputs.frontend == 'true' || needs.changes.outputs.tests == 'true'
+        if: needs.changes.outputs.frontend == 'true'
         run: |
           # Run all workspace unit tests (without coverage to avoid threshold failures)
           pnpm run test:unit
@@ -311,7 +317,7 @@ jobs:
   test-integration:
     runs-on: ubuntu-latest
     needs: [changes, setup]
-    if: always() && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.tests == 'true')
+    if: always() && (needs.changes.outputs.backend == 'true')
 
     steps:
       - uses: actions/checkout@v7
@@ -361,7 +367,7 @@ jobs:
   test-e2e:
     runs-on: ubuntu-latest
     needs: [changes, setup]
-    if: always() && (needs.changes.outputs.frontend == 'true' || needs.changes.outputs.tests == 'true')
+    if: always() && (needs.changes.outputs.frontend == 'true')
 
     steps:
       - uses: actions/checkout@v7

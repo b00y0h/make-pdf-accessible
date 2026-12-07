@@ -46,11 +46,21 @@ jobs:
           fi
           echo "✅ No debugger statements"
 
-  # Markdown-only check: the Python jobs skip a pull request that changes only Markdown files
+  # Decides which areas a pull request touches, so each job below runs only when something it
+  # checks changed. A job whose area wasn't touched is skipped, and All Required Checks counts
+  # that skip as a pass only when this job said the area was untouched.
   changes:
     runs-on: ubuntu-latest
     outputs:
-      docs_only: ${{ steps.diff.outputs.docs_only }}
+      python: ${{ steps.diff.outputs.python }}
+      pipeline: ${{ steps.diff.outputs.pipeline }}
+      db: ${{ steps.diff.outputs.db }}
+      pipeline_containers: ${{ steps.diff.outputs.pipeline_containers }}
+      pipeline_worker: ${{ steps.diff.outputs.pipeline_worker }}
+      javascript: ${{ steps.diff.outputs.javascript }}
+      dashboard: ${{ steps.diff.outputs.dashboard }}
+      build: ${{ steps.diff.outputs.build }}
+      marketing: ${{ steps.diff.outputs.marketing }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,37 +68,72 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: Detect a Markdown-only change
+      - name: Detect changed areas
         id: diff
         env:
           EVENT_NAME: ${{ github.event_name }}
         run: |
-          # Fail closed: docs_only is true only for a pull_request whose diff against the base was
-          # read, isn't empty, and changes nothing but Markdown files. --no-renames lists a renamed
-          # file under its old path too, so renaming code to .md still runs the Python jobs.
+          # Fail closed: an area is skipped only for a pull_request whose diff against the base
+          # was read, isn't empty, and has no file matching that area's pattern. Markdown files
+          # match no area. --no-renames lists a renamed file under its old path too.
+          # A change to this workflow runs everything.
+          ROOT_JS='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[^/]*\.json|\.npmrc|\.nvmrc)$'
+          declare -A AREAS=(
+            # python-tests: Black and Ruff over every .py file, mypy over services/ and packages/,
+            # pytest for the API and worker.
+            [python]='\.py$|\.pyi$|^services/|^packages/|^requirements[^/]*\.txt$|^pyproject\.toml$|^pytest\.ini$'
+            [pipeline]='^services/pipeline/'
+            # db-tests also tests services/shared against the migrated database.
+            [db]='^services/(db|shared)/'
+            # pipeline-containers builds services/pipeline images from docker-compose.yml.
+            [pipeline_containers]='^services/pipeline/|^docker-compose\.yml$'
+            # pipeline-worker: the Worker plus the db and pipeline packages it runs end to end.
+            [pipeline_worker]='^workers/pipeline/|^services/(db|pipeline)/|^docker-compose\.yml$|^tests/'
+            # javascript-tests: type-check, lint and unit tests across the pnpm workspace.
+            [javascript]="^(apps|web|dashboard|integrations|packages)/|$ROOT_JS"
+            [dashboard]="^dashboard/|^packages/|$ROOT_JS"
+            # build-verification: the workspace build plus the API and worker Docker images,
+            # built with services/ as the context.
+            [build]="^(apps|web|dashboard|integrations|packages|services)/|$ROOT_JS"
+            [marketing]="^apps/marketing/|\.github/workflows/marketing-site\.yml$|$ROOT_JS"
+          )
+          all() {
+            echo "$1"
+            for area in "${!AREAS[@]}"; do echo "$area=true" >> "$GITHUB_OUTPUT"; done
+          }
           if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "Event is $EVENT_NAME: running the Python jobs."
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            all "Event is $EVENT_NAME: running every job."
             exit 0
           fi
           if ! changed=$(git diff --no-renames --name-only HEAD^1 HEAD); then
-            echo "::warning::Could not diff HEAD^1..HEAD; running the Python jobs."
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Could not diff HEAD^1..HEAD; running every job."
+            all "Running every job."
             exit 0
           fi
-          if [ -z "$changed" ] || grep -Evq '\.md$' <<< "$changed"; then
-            echo "Files other than Markdown changed: running the Python jobs."
-            echo "docs_only=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Only Markdown files changed: skipping the Python jobs."
-            echo "docs_only=true" >> "$GITHUB_OUTPUT"
-            echo "Only Markdown files changed; python-tests, pipeline-tests and db-tests were skipped." >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$changed" ] || grep -qx '\.github/workflows/required-checks\.yml' <<< "$changed"; then
+            all "Empty diff or a change to this workflow: running every job."
+            exit 0
           fi
+          code=$(grep -Ev '\.md$' <<< "$changed" || true)
+          {
+            echo "## Changed areas"
+            echo ""
+          } >> "$GITHUB_STEP_SUMMARY"
+          for area in $(printf '%s\n' "${!AREAS[@]}" | sort); do
+            if [ -n "$code" ] && grep -Eq "${AREAS[$area]}" <<< "$code"; then
+              result=true
+            else
+              result=false
+            fi
+            echo "$area=$result" >> "$GITHUB_OUTPUT"
+            echo "$area: $result"
+            echo "- $area: $result" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   # Python tests
   python-tests:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.python == 'true' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -155,7 +200,7 @@ jobs:
   # Remediation pipeline package: strict typing and tests on Python 3.11
   pipeline-tests:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.pipeline == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -191,7 +236,7 @@ jobs:
   # against a real Postgres 17, migrated by a non-superuser owner as on Neon
   db-tests:
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
+    if: ${{ !cancelled() && needs.changes.outputs.db == 'true' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -260,6 +305,8 @@ jobs:
   # validate -> evidence -> offline verify flow against them, with moto standing in
   # for S3 Object Lock and KMS (no AWS account).
   pipeline-containers:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.pipeline_containers == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -286,6 +333,8 @@ jobs:
   # unit-tests the Worker, then runs the whole local stack (Postgres, the pipeline service,
   # veraPDF, moto for evidence, the Worker under wrangler dev) and the end-to-end test.
   pipeline-worker:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.pipeline_worker == 'true' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -387,6 +436,8 @@ jobs:
 
   # JavaScript/TypeScript tests
   javascript-tests:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.javascript == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -423,6 +474,8 @@ jobs:
 
   # Dashboard authentication tests
   dashboard-auth-tests:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.dashboard == 'true' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -491,6 +544,8 @@ jobs:
 
   # Build verification
   build-verification:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.build == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -546,77 +601,41 @@ jobs:
 
   # Marketing site (apps/marketing): build, banned-phrase check, unit tests and axe.
   # marketing-site.yml runs the same checks but is path-filtered and not required, so this job
-  # is the merge gate. It never skips as a job (a skipped job fails All Required Checks): when no
-  # marketing file changed, the 'changes' step sets run=false and the later steps are skipped.
+  # is the merge gate.
   marketing-checks:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.marketing == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with:
-          # On pull_request the checkout is GitHub's merge commit; HEAD^1 is the current base.
-          fetch-depth: 2
 
-      - name: Detect marketing changes
-        id: changes
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-        run: |
-          # Fail closed: run the checks unless this is a pull_request whose diff against the base
-          # was read and touches nothing the marketing app depends on.
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            echo "Event is $EVENT_NAME: running the marketing checks."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if ! changed=$(git diff --name-only HEAD^1 HEAD); then
-            echo "::warning::Could not diff HEAD^1..HEAD; running the marketing checks."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          pattern='^(apps/marketing/|\.github/workflows/(marketing-site|required-checks)\.yml$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$)'
-          if grep -Eq "$pattern" <<< "$changed"; then
-            echo "Marketing-related files changed: running the marketing checks."
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No marketing file changed: skipping the marketing checks."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "No marketing file changed; the marketing build, copy, unit and axe checks were not run." >> "$GITHUB_STEP_SUMMARY"
-          fi
+      - uses: pnpm/action-setup@v6
 
-      - if: steps.changes.outputs.run == 'true'
-        uses: pnpm/action-setup@v6
-
-      - if: steps.changes.outputs.run == 'true'
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
       - name: Install dependencies
-        if: steps.changes.outputs.run == 'true'
         run: pnpm install --frozen-lockfile --filter mpa-marketing...
 
       - name: Build static export
-        if: steps.changes.outputs.run == 'true'
         run: pnpm --filter mpa-marketing build
 
       # After the build, so check:copy also scans out/. Runs check:copy, scripts/*.test.mjs and
       # test:unit.
       - name: Banned-phrase check, scripts tests and unit tests
-        if: steps.changes.outputs.run == 'true'
         run: pnpm --filter mpa-marketing test
 
       - name: Install Playwright Chromium
-        if: steps.changes.outputs.run == 'true'
         run: pnpm --filter mpa-marketing exec playwright install --with-deps chromium
 
       - name: Accessibility tests (axe on every route)
-        if: steps.changes.outputs.run == 'true'
         run: pnpm --filter mpa-marketing test:a11y
 
       - name: Upload accessibility report
-        if: failure() && steps.changes.outputs.run == 'true'
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: required-marketing-a11y-report-${{ github.run_id }}
@@ -645,87 +664,48 @@ jobs:
       - name: Verify all checks passed
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
-          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          QUICK_CHECKS: ${{ needs.quick-checks.result }}
+          SECURITY_SCAN: ${{ needs.security-scan.result }}
+          # "job result area-flag" for each job that runs only when its area changed.
+          GATED: |-
+            python-tests ${{ needs.python-tests.result }} ${{ needs.changes.outputs.python }}
+            pipeline-tests ${{ needs.pipeline-tests.result }} ${{ needs.changes.outputs.pipeline }}
+            db-tests ${{ needs.db-tests.result }} ${{ needs.changes.outputs.db }}
+            pipeline-containers ${{ needs.pipeline-containers.result }} ${{ needs.changes.outputs.pipeline_containers }}
+            pipeline-worker ${{ needs.pipeline-worker.result }} ${{ needs.changes.outputs.pipeline_worker }}
+            javascript-tests ${{ needs.javascript-tests.result }} ${{ needs.changes.outputs.javascript }}
+            dashboard-auth-tests ${{ needs.dashboard-auth-tests.result }} ${{ needs.changes.outputs.dashboard }}
+            build-verification ${{ needs.build-verification.result }} ${{ needs.changes.outputs.build }}
+            marketing-checks ${{ needs.marketing-checks.result }} ${{ needs.changes.outputs.marketing }}
         run: |
-          echo "Checking status of all required jobs..."
-
+          failed=0
           if [ "$CHANGES_RESULT" != "success" ]; then
-            echo "❌ Markdown-only check failed or was skipped"
+            echo "❌ changes: $CHANGES_RESULT (the changed-area check must succeed)"
+            failed=1
+          fi
+          for check in "quick-checks $QUICK_CHECKS" "security-scan $SECURITY_SCAN"; do
+            set -- $check
+            if [ "$2" = "success" ]; then
+              echo "✅ $1"
+            else
+              echo "❌ $1: $2"
+              failed=1
+            fi
+          done
+          # A gated job passes when it succeeded, or when it was skipped and the changes job
+          # said its area was untouched (flag exactly "false"; a missing flag fails).
+          while read -r job result flag; do
+            if [ "$result" = "success" ]; then
+              echo "✅ $job"
+            elif [ "$result" = "skipped" ] && [ "$flag" = "false" ]; then
+              echo "⏭️ $job: skipped, nothing it checks changed"
+            else
+              echo "❌ $job: ${result:-unknown} (area changed: ${flag:-unknown})"
+              failed=1
+            fi
+          done <<< "$GATED"
+          if [ "$failed" -ne 0 ]; then
+            echo "Required checks failed."
             exit 1
           fi
-
-          # A Python job passes when it succeeded, or when it was skipped because the change
-          # touched only Markdown files.
-          python_job_ok() {
-            [ "$1" = "success" ] || { [ "$DOCS_ONLY" = "true" ] && [ "$1" = "skipped" ]; }
-          }
-
-          # Check each job result
-          if [ "${{ needs.quick-checks.result }}" != "success" ]; then
-            echo "❌ Quick checks failed or were skipped"
-            exit 1
-          fi
-
-          if ! python_job_ok "${{ needs.python-tests.result }}"; then
-            echo "❌ Python tests failed or were skipped"
-            exit 1
-          fi
-
-          if ! python_job_ok "${{ needs.pipeline-tests.result }}"; then
-            echo "❌ Pipeline package tests failed or were skipped"
-            exit 1
-          fi
-
-          if [ "${{ needs.pipeline-containers.result }}" != "success" ]; then
-            echo "❌ Pipeline container checks failed or were skipped"
-            exit 1
-          fi
-
-          if [ "${{ needs.pipeline-worker.result }}" != "success" ]; then
-            echo "❌ Pipeline Worker checks failed or were skipped"
-            exit 1
-          fi
-
-          if ! python_job_ok "${{ needs.db-tests.result }}"; then
-            echo "❌ Database package tests failed or were skipped"
-            exit 1
-          fi
-
-          if [ "${{ needs.javascript-tests.result }}" != "success" ]; then
-            echo "❌ JavaScript tests failed or were skipped"
-            exit 1
-          fi
-
-          if [ "${{ needs.dashboard-auth-tests.result }}" != "success" ]; then
-            echo "❌ Dashboard authentication tests failed or were skipped"
-            exit 1
-          fi
-
-          if [ "${{ needs.build-verification.result }}" != "success" ]; then
-            echo "❌ Build verification failed or were skipped"
-            exit 1
-          fi
-
-          if [ "${{ needs.security-scan.result }}" != "success" ]; then
-            echo "❌ Security scan failed or were skipped"
-            exit 1
-          fi
-
-          if [ "${{ needs.marketing-checks.result }}" != "success" ]; then
-            echo "❌ Marketing checks failed or were skipped"
-            exit 1
-          fi
-
-          echo "✅ All required checks passed successfully!"
-          echo ""
-          echo "Summary:"
-          echo "- Quick checks: ✅"
-          echo "- Python tests: ✅"
-          echo "- Pipeline package: ✅"
-          echo "- JavaScript tests: ✅"
-          echo "- Dashboard auth tests: ✅"
-          echo "- Build verification: ✅"
-          echo "- Security scan: ✅"
-          echo "- Marketing checks: ✅"
-          echo ""
-          echo "This PR is ready for review!"
+          echo "All required checks passed."
