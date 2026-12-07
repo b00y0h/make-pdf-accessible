@@ -1,14 +1,14 @@
 name: Marketing Site
 
 # Builds the static marketing site (apps/marketing), checks copy and accessibility, and on main
-# deploys the export to the S3 bucket served by CloudFront (infra/alchemy/stacks/platform.ts).
-# Deploy targets come from repository variables MARKETING_S3_BUCKET and
-# MARKETING_CLOUDFRONT_DISTRIBUTION_ID (from the Alchemy stack outputs), with tag-based discovery as a fallback.
-# Until AWS_WEB_DEPLOY_ROLE_ARN is set for the target environment, pushes to main skip the deploy
+# deploys the export as a Cloudflare Worker with static assets (ADR-0013, Deployment Spec 11),
+# through infra/alchemy/stacks/marketing.ts. The deploy needs CLOUDFLARE_API_TOKEN,
+# CLOUDFLARE_ACCOUNT_ID and AWS_WEB_DEPLOY_ROLE_ARN (a role that reaches only the stack's Alchemy
+# state table) on the <env>-web environment. Until they are set, pushes to main skip the deploy
 # with a notice; a manual run fails instead. (GitHub rejects secret names that start with GITHUB_,
 # so the role secret cannot use that prefix.)
-# Production deploys only from main. A manual run may deploy any branch to dev or staging, for
-# example the preview hosted by infra/alchemy/stacks/marketing-preview.ts.
+# Production deploys only from main. A manual run may deploy any branch to dev or staging, which
+# serve on workers.dev.
 
 on:
   push:
@@ -16,11 +16,17 @@ on:
     paths:
       - 'apps/marketing/**'
       - 'pnpm-lock.yaml'
+      - 'infra/alchemy/stacks/marketing.ts'
+      - 'infra/alchemy/src/platform/marketing.ts'
+      - 'infra/alchemy/src/constructs/security-headers.ts'
       - '.github/workflows/marketing-site.yml'
   pull_request:
     paths:
       - 'apps/marketing/**'
       - 'pnpm-lock.yaml'
+      - 'infra/alchemy/stacks/marketing.ts'
+      - 'infra/alchemy/src/platform/marketing.ts'
+      - 'infra/alchemy/src/constructs/security-headers.ts'
       - '.github/workflows/marketing-site.yml'
   workflow_dispatch:
     inputs:
@@ -215,7 +221,7 @@ jobs:
         run: npx --yes @lhci/cli@0.14.x autorun --config=lighthouserc.json
 
   deploy:
-    name: Deploy to S3 and CloudFront
+    name: Deploy the Cloudflare Worker
     runs-on: ubuntu-latest
     needs: [build, lighthouse]
     # !cancelled() lets deploy run after the skipped non-prod Lighthouse job; prod still needs it
@@ -232,22 +238,31 @@ jobs:
       name: ${{ needs.build.outputs.environment }}-web
       url: ${{ steps.publish.outputs.site_url }}
     steps:
-      # Until the AWS setup in docs/AWS-DEPLOYMENT-SPECS.md (Spec 4) is done there is no deploy role
-      # to assume. A push to main then skips the deploy with a notice instead of failing. A manual run
-      # still fails, because someone asked for a deploy. The check runs inside the job so it also sees
+      # The site is a Cloudflare Worker with static assets (ADR-0013, Deployment Spec 11), deployed
+      # by infra/alchemy/stacks/marketing.ts. The deploy needs the environment's Cloudflare token
+      # and account id, and an AWS role that can reach only the stack's Alchemy state table
+      # (githubWebDeployRoleArn from the platform stack). Until all three are set on <env>-web, a
+      # push to main skips the deploy with a notice instead of failing. A manual run still fails,
+      # because someone asked for a deploy. The check runs inside the job so it also sees
       # environment-scoped secrets.
       - name: Check deploy configuration
         id: preflight
         env:
           DEPLOY_ROLE_ARN: ${{ secrets.AWS_WEB_DEPLOY_ROLE_ARN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TARGET_ENVIRONMENT: ${{ needs.build.outputs.environment }}-web
         run: |
-          if [ -n "$DEPLOY_ROLE_ARN" ]; then
+          MISSING=""
+          [ -n "$DEPLOY_ROLE_ARN" ] || MISSING="$MISSING AWS_WEB_DEPLOY_ROLE_ARN"
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || MISSING="$MISSING CLOUDFLARE_API_TOKEN"
+          [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || MISSING="$MISSING CLOUDFLARE_ACCOUNT_ID"
+          if [ -z "$MISSING" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           echo "enabled=false" >> "$GITHUB_OUTPUT"
-          MESSAGE="The marketing site was not deployed: AWS_WEB_DEPLOY_ROLE_ARN is not set for the $TARGET_ENVIRONMENT environment. Finish the AWS setup in docs/AWS-DEPLOYMENT-SPECS.md (Spec 4), then re-run this workflow."
+          MESSAGE="The marketing site was not deployed: these secrets are not set on the $TARGET_ENVIRONMENT environment:$MISSING. Finish the setup in docs/AWS-DEPLOYMENT-SPECS.md (Spec 11) and infra/alchemy/README.md, then re-run this workflow."
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             echo "::error::$MESSAGE"
             exit 1
@@ -259,20 +274,28 @@ jobs:
             echo "$MESSAGE"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Only the smoke script. Checkout runs first, because it cleans the workspace and would
-      # delete the downloaded out/.
+      # The Alchemy project and the smoke script only. Checkout runs first, because it cleans the
+      # workspace and would delete the downloaded out/.
       - uses: actions/checkout@v7
         if: steps.preflight.outputs.enabled == 'true'
         with:
           sparse-checkout: |
+            infra/alchemy/
             apps/marketing/scripts/smoke-test.mjs
           sparse-checkout-cone-mode: false
           persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+        if: steps.preflight.outputs.enabled == 'true'
+        with:
+          package_json_file: infra/alchemy/package.json
 
       - uses: actions/setup-node@v7
         if: steps.preflight.outputs.enabled == 'true'
         with:
           node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: infra/alchemy/pnpm-lock.yaml
 
       - uses: actions/download-artifact@v8
         if: steps.preflight.outputs.enabled == 'true'
@@ -280,6 +303,7 @@ jobs:
           name: marketing-site-${{ github.sha }}
           path: out
 
+      # The state table only: the role has no other AWS permission.
       - name: Configure AWS credentials
         if: steps.preflight.outputs.enabled == 'true'
         uses: aws-actions/configure-aws-credentials@v6
@@ -288,55 +312,46 @@ jobs:
           aws-region: ${{ secrets.AWS_REGION || 'us-east-1' }}
           role-session-name: GitHubActions-MarketingDeploy-${{ github.run_id }}
 
-      - name: Resolve deploy targets
-        id: targets
+      - name: Install Alchemy
         if: steps.preflight.outputs.enabled == 'true'
-        env:
-          BUCKET: ${{ vars.MARKETING_S3_BUCKET }}
-          DISTRIBUTION: ${{ vars.MARKETING_CLOUDFRONT_DISTRIBUTION_ID }}
-          PREFIX: pdf-accessibility-${{ needs.build.outputs.environment }}-marketing
-        run: |
-          set -euo pipefail
-          if [ -z "$BUCKET" ]; then
-            BUCKET=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, '${PREFIX}-site-')].Name | [0]" --output text)
-          fi
-          if [ -z "$DISTRIBUTION" ] || [ "$DISTRIBUTION" = "None" ]; then
-            DISTRIBUTION=$(aws cloudfront list-distributions --query "DistributionList.Items[?Comment != null && starts_with(Comment, 'Marketing site')].Id | [0]" --output text)
-          fi
-          if [ -z "$BUCKET" ] || [ "$BUCKET" = "None" ] || [ -z "$DISTRIBUTION" ] || [ "$DISTRIBUTION" = "None" ]; then
-            echo "::error::Could not resolve the marketing bucket or distribution; set MARKETING_S3_BUCKET and MARKETING_CLOUDFRONT_DISTRIBUTION_ID repository variables from terraform output."
-            exit 1
-          fi
-          echo "bucket=$BUCKET" >> "$GITHUB_OUTPUT"
-          echo "distribution=$DISTRIBUTION" >> "$GITHUB_OUTPUT"
+        working-directory: infra/alchemy
+        run: pnpm install --ignore-workspace --frozen-lockfile
 
-      - name: Publish to S3
+      - name: Deploy the Worker
         id: publish
         if: steps.preflight.outputs.enabled == 'true'
+        working-directory: infra/alchemy
         env:
-          BUCKET: ${{ steps.targets.outputs.bucket }}
-          DISTRIBUTION: ${{ steps.targets.outputs.distribution }}
+          CI: 'true'
+          STAGE: ${{ needs.build.outputs.environment }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          MPA_MARKETING_SITE_DIR: ${{ github.workspace }}/out
         run: |
           set -euo pipefail
-          # Hashed assets: cache for a year. Everything else: revalidate every request.
-          aws s3 sync out/ "s3://$BUCKET/" --delete --exclude "*" --include "_next/static/*" \
-            --cache-control "public, max-age=31536000, immutable"
-          aws s3 sync out/ "s3://$BUCKET/" --delete --exclude "_next/static/*" \
-            --cache-control "public, max-age=0, must-revalidate"
-          aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "/*" \
-            --query 'Invalidation.Id' --output text
-          DOMAIN=$(aws cloudfront get-distribution --id "$DISTRIBUTION" --query 'Distribution.DistributionConfig.Aliases.Items[0]' --output text)
-          if [ -z "$DOMAIN" ] || [ "$DOMAIN" = "None" ]; then
-            DOMAIN=$(aws cloudfront get-distribution --id "$DISTRIBUTION" --query 'Distribution.DomainName' --output text)
+          pnpm exec alchemy deploy --config stacks/marketing.ts --stage "$STAGE" --yes --no-input
+          # Prod serves the apex through its custom domain. Dev and staging serve on workers.dev
+          # (marketingDomain in src/platform/marketing.ts), under the account's subdomain.
+          WORKER="pdf-accessibility-$STAGE-marketing"
+          if [ "$STAGE" = prod ]; then
+            SITE_URL=https://makepdfaccessible.com
+          else
+            SUBDOMAIN=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain" \
+              | jq -r '.result.subdomain // empty')
+            if [ -z "$SUBDOMAIN" ]; then
+              echo "::error::Could not read the workers.dev subdomain of the Cloudflare account."
+              exit 1
+            fi
+            SITE_URL="https://$WORKER.$SUBDOMAIN.workers.dev"
           fi
-          echo "site_url=https://$DOMAIN" >> "$GITHUB_OUTPUT"
+          echo "site_url=$SITE_URL" >> "$GITHUB_OUTPUT"
           {
             echo "## Marketing site deployed"
             echo ""
-            echo "- Environment: ${{ needs.build.outputs.environment }}"
-            echo "- Bucket: $BUCKET"
-            echo "- Distribution: $DISTRIBUTION"
-            echo "- URL: https://$DOMAIN"
+            echo "- Environment: $STAGE"
+            echo "- Worker: $WORKER"
+            echo "- URL: $SITE_URL"
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Checks 200s, security headers, the 404 page and, for prod only, the www 301
@@ -348,13 +363,12 @@ jobs:
           EXPECT_WWW_REDIRECT: ${{ needs.build.outputs.environment == 'prod' && 'www.makepdfaccessible.com' || '' }}
         run: |
           set -euo pipefail
-          # Publish to S3 reports the first CloudFront alias, which on prod may be www. The checks
-          # need the apex: www only redirects.
+          # The checks need the apex: www only redirects.
           case "$PUBLISHED_URL" in
             https://www.*) SITE_URL="https://${PUBLISHED_URL#https://www.}" ;;
             *) SITE_URL="$PUBLISHED_URL" ;;
           esac
           export SITE_URL
-          # Give the CloudFront invalidation time to propagate.
+          # Give a new Worker version and a new workers.dev route time to reach every location.
           sleep 20
           node "$APP_DIR/scripts/smoke-test.mjs"
