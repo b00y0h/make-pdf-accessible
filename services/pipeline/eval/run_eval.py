@@ -95,6 +95,7 @@ def structure_checks(
         ("Figure", "figures"),
         ("L", "lists"),
         ("Link", "links"),
+        ("Form", "forms"),
     ):
         if key in expect:
             want = expect[key]
@@ -222,26 +223,37 @@ def markdown(results: dict[str, Any]) -> str:
         "",
         "## Summary",
         "",
-        "| Engine | Version | veraPDF compliant | Structure checks met |",
-        "| --- | --- | --- | --- |",
+        "Held out: documents added after the heuristics were tuned, with expectations written before the engine ran on them. Tuned: documents used while building the engine, so their scores flatter it.",
+        "",
+        "| Engine | Version | Set | Documents | veraPDF compliant | Structure checks met |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    sets = [
+        ("held out", [d for d in docs if d.get("held_out")]),
+        ("tuned", [d for d in docs if not d.get("held_out")]),
+        ("all", docs),
     ]
     for engine in engines:
-        runs = [d["runs"][engine] for d in docs if engine in d["runs"]]
-        compliant = sum(1 for r in runs if r.get("verapdf", {}).get("compliant"))
-        passed = sum(r["checks_passed"] for r in runs)
-        total = sum(r["checks_total"] for r in runs)
-        version = runs[0]["engine_version"] if runs else ""
-        has_vera = any("verapdf" in r for r in runs)
-        lines.append(
-            f"| {engine} | {version} | {f'{compliant} of {len(runs)}' if has_vera else 'not run'} | {passed} of {total} |"
-        )
+        for label, subset in sets:
+            runs = [d["runs"][engine] for d in subset if engine in d["runs"]]
+            if not runs:
+                continue
+            compliant = sum(1 for r in runs if r.get("verapdf", {}).get("compliant"))
+            passed = sum(r["checks_passed"] for r in runs)
+            total = sum(r["checks_total"] for r in runs)
+            version = runs[0]["engine_version"]
+            has_vera = any("verapdf" in r for r in runs)
+            share = f" ({round(100 * passed / total)}%)" if total else ""
+            lines.append(
+                f"| {engine} | {version} | {label} | {len(runs)} | {f'{compliant} of {len(runs)}' if has_vera else 'not run'} | {passed} of {total}{share} |"
+            )
     lines += ["", "## By document", ""]
-    header = "| Document | Category | Pages |" + "".join(
+    header = "| Document | Set | Category | Pages |" + "".join(
         f" {e}: veraPDF | {e}: checks |" for e in engines
     )
-    lines += [header, "| --- | --- | --- |" + " --- | --- |" * len(engines)]
+    lines += [header, "| --- | --- | --- | --- |" + " --- | --- |" * len(engines)]
     for doc in docs:
-        row = f"| {doc['file']} | {doc['category']} | {doc['pages']} |"
+        row = f"| {doc['file']} | {'held out' if doc.get('held_out') else 'tuned'} | {doc['category']} | {doc['pages']} |"
         for engine in engines:
             run = doc["runs"].get(engine)
             if run is None:
@@ -361,6 +373,7 @@ def main(argv: list[str] | None = None) -> int:
                 "file": entry["file"],
                 "category": entry["category"],
                 "pages": entry["pages"],
+                "held_out": bool(entry.get("held_out")),
                 "runs": runs,
             }
         )

@@ -50,38 +50,64 @@ PyMuPDF (AGPL) and no Ghostscript (AGPL) anywhere in the engine.
 
 ## How far it gets
 
-From `services/pipeline/eval/results/latest.md` (13 real-world PDFs, veraPDF 1.30 PDF/UA-1):
+From `services/pipeline/eval/results/latest.md` (26 real-world PDFs, veraPDF 1.30 PDF/UA-1).
+**Held out** means the expectations were written before the engine ran on the document and
+nothing was tuned on it; **tuned** documents were used while writing the heuristics.
 
-| Engine                          | veraPDF compliant | Structure checks met |
-| ------------------------------- | ----------------- | -------------------- |
-| fake                            | 0 of 13           | 5 of 62              |
-| inhouse (heuristic, no advisor) | 9 of 13           | 46 of 62             |
+| Engine                          | Set           | veraPDF compliant | Structure checks met |
+| ------------------------------- | ------------- | ----------------- | -------------------- |
+| fake                            | held out (15) | 0 of 15           | 4 of 96 (4%)         |
+| fake                            | tuned (11)    | 0 of 11           | 5 of 49 (10%)        |
+| inhouse (heuristic, no advisor) | held out (15) | 6 of 15           | 51 of 96 (53%)       |
+| inhouse (heuristic, no advisor) | tuned (11)    | 8 of 11           | 42 of 49 (86%)       |
 
 What that means, honestly:
 
-- **Simple born-digital documents work**: letters, reports, two- and three-column articles,
-  a large data table with grouped headers, links and tables of contents. The Federal Register
-  sample (15 pages, three columns, footnotes) meets all 10 of its checks.
-- **The scores are optimistic.** Eleven of the 13 documents were used while writing the
-  heuristics. On the two held-out documents it met 4 of 13 checks: it missed a wide data
-  table entirely (tagged as paragraphs, yet veraPDF passed it) and did not recognise vector
-  drawings as figures.
+- **The held-out score is the real one: about half the checks.** On the tuned documents it
+  meets 86%, which flatters it. The held-out set covers tables, multi-column articles, forms,
+  scans and slides exported to PDF.
+- **Works on held-out documents**: form fields tagged as Form elements (both forms meet every
+  check; they still fail veraPDF 7.18.1 for missing field descriptions), slide titles as
+  headings with footers left out, a two-column report and a court transcript in reading
+  order, the Census and NCES tables found with most of their header cells.
+- **Misses on held-out documents**: tables without ruling lines (the IRS notice's two small
+  tables tagged as paragraphs), a wide data table, figures that are vector drawings or small
+  logos, slide bullets drawn with a symbol-font glyph (one list per deck instead of one per
+  slide), reading order on a two-column magazine page with a drop cap and side notes and on
+  a three-column cheat sheet, and a table title above its table not recognised as a heading.
+- **Scanned documents score almost nothing** in the eval because it runs the engine without
+  the OCR step; four held-out documents are scans. In the pipeline the OCR step runs first.
 - **veraPDF passes wrong structure.** A reading-order mistake or a missed table is invisible
   to it, which is why the eval has hand-written structure checks.
 - **Scanned pages** become one Figure with placeholder alt text unless the OCR step ran first;
   with OCR the engine tags the recognised text and marks the image as background.
-- **Not handled yet**: form fields (no TU descriptions, so forms fail 7.18), vector graphics
+- **Not handled yet**: form field descriptions (no TU, so forms fail 7.18.1), vector graphics
   as figures, text inside form XObjects (tagged as one block), maths (no MathML), PDF/UA-2,
   fixing the source's own font problems (missing ToUnicode, CIDToGIDMap: veraPDF 7.21).
-- **Docling has not been run here**: the cloud sandbox cannot reach Hugging Face for its
-  models. The mapping from a Docling document to our regions is unit-tested with docling-core;
-  the first real Docling run should happen on a developer machine and be scored with the eval.
+- **Docling has not been run yet**: the cloud sandbox cannot reach Hugging Face for its
+  models (checked again 2026-12-07). The mapping from a Docling document to our regions is
+  unit-tested with docling-core. To score it on a Mac (about 1 GB of models download on the
+  first run; nothing is billed):
+
+  ```bash
+  cd services/pipeline
+  uv venv --python 3.12 .venv-docling && source .venv-docling/bin/activate
+  uv pip install -e ".[dev,layout]"
+  docker compose --profile pipeline up -d validator-verapdf   # from the repo root; port 8090
+  MPA_INHOUSE_LAYOUT=docling python eval/run_eval.py --engines inhouse \
+      --validator-url http://127.0.0.1:8090 --out /tmp/eval-docling
+  ```
+
+  Then compare `/tmp/eval-docling/latest.md` with `eval/results/latest.md`, held-out rows
+  first. Leave `MPA_INHOUSE_ADVISOR` unset (off) unless you mean to pay for Claude calls.
+
 - **Speed**: about 20 to 200 ms a page on the heuristic path.
 
 ## Next steps
 
-1. Grow the held-out set (forms, slides, scientific papers, government reports, tables
-   without rules) before tuning further; the held-out score is the one to trust.
+1. Run Docling on the held-out set (steps above) to see whether it beats the heuristic on
+   tables without rules and figures, before tuning the heuristics further. Once a held-out
+   document is used to fix the engine, mark it tuned and add new held-out documents.
 2. Run the Docling layout and the Claude advisor against the eval on a developer machine and
    compare them with the heuristic path page by page in the job view.
 3. Route by difficulty: our engine for pages it handles, PDFix (Spec 3) for forms, complex
