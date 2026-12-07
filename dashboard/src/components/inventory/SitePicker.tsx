@@ -5,7 +5,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { ApiError, inventoryApi, type Site } from '@/lib/inventory';
+import {
+  ApiError,
+  inventoryApi,
+  SCHEDULES,
+  type Schedule,
+  type Site,
+} from '@/lib/inventory';
 
 interface Props {
   sites: Site[];
@@ -20,6 +26,7 @@ const ACTIVE = new Set(['queued', 'running']);
 export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
   const selectId = useId();
   const urlId = useId();
+  const scheduleId = useId();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState('');
   const [message, setMessage] = useState('');
@@ -55,6 +62,25 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
       setMessage('Crawl started. This page updates as it runs.');
       await queryClient.invalidateQueries({ queryKey: ['site', siteId] });
     },
+  });
+
+  const schedule = useMutation({
+    mutationFn: (value: Schedule | null) =>
+      inventoryApi.updateSite(siteId!, { schedule: value }),
+    onSuccess: async (updated) => {
+      setMessage(
+        updated.schedule && updated.next_crawl_at
+          ? `Next crawl ${new Date(updated.next_crawl_at).toLocaleString()}.`
+          : 'Crawls only when you start one.'
+      );
+      await queryClient.invalidateQueries({ queryKey: ['site', siteId] });
+    },
+    onError: (error) =>
+      setMessage(
+        error instanceof ApiError
+          ? error.message
+          : 'Could not change the schedule.'
+      ),
   });
 
   const last = site.data?.last_crawl ?? null;
@@ -105,6 +131,25 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
 
       {showCrawl && siteId && (
         <div className="flex items-end gap-3">
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={scheduleId}>Re-crawl</Label>
+            <select
+              id={scheduleId}
+              className="h-10 rounded-md border bg-background px-3 text-sm"
+              value={site.data?.site.schedule ?? ''}
+              disabled={!site.data || schedule.isPending}
+              onChange={(event) =>
+                schedule.mutate((event.target.value || null) as Schedule | null)
+              }
+            >
+              <option value="">Only when I start one</option>
+              {Object.entries(SCHEDULES).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
           <Button
             onClick={() => crawl.mutate()}
             disabled={running || crawl.isPending}

@@ -86,7 +86,35 @@ async function startCrawl(
   principal: Principal,
   siteId: string
 ): Promise<Response> {
-  const { tenantId } = principal;
+  const started = await beginCrawl(
+    env,
+    principal.tenantId,
+    siteId,
+    principal.userId
+  );
+  if (started.existing) {
+    return json(
+      {
+        error_code: 'CRAWL_RUNNING',
+        message: 'this site already has a crawl in progress',
+        crawl: started.crawl,
+      },
+      409
+    );
+  }
+  return json({ crawl: started.crawl, max_pages: started.maxPages }, 202);
+}
+
+/**
+ * Start a crawl of a site, or find the one already queued or running. The API and the
+ * schedule cron (schedules.ts) both come through here.
+ */
+export async function beginCrawl(
+  env: Env,
+  tenantId: string,
+  siteId: string,
+  requestedBy: string | null
+): Promise<{ crawl: CrawlRow | null; existing: boolean; maxPages: number }> {
   const created = await withTenant(env, tenantId, async (tx) => {
     // Locks the site row, so two requests cannot both start a crawl.
     const sites = await tx.query<{ id: string; status: string; plan: string }>(
@@ -109,20 +137,16 @@ async function startCrawl(
     const rows = await tx.query<CrawlRow>(
       `INSERT INTO crawls (tenant_id, site_id, requested_by)
        VALUES (app_current_tenant_id(), $1, $2) RETURNING ${CRAWL_COLUMNS}`,
-      [siteId, principal.userId]
+      [siteId, requestedBy]
     );
     return { crawl: rows[0]!, existing: false, plan: site.plan };
   });
-  if (created.existing) {
-    return json(
-      {
-        error_code: 'CRAWL_RUNNING',
-        message: 'this site already has a crawl in progress',
-        crawl: created.crawl,
-      },
-      409
-    );
-  }
+  if (created.existing)
+    return {
+      crawl: created.crawl,
+      existing: true,
+      maxPages: crawlCap(created.plan),
+    };
   const crawl = created.crawl;
   const params: CrawlParams = {
     tenantId,
@@ -138,7 +162,7 @@ async function startCrawl(
       );
       return getCrawl(tx, crawl.id);
     });
-    return json({ crawl: updated, max_pages: params.maxPages }, 202);
+    return { crawl: updated, existing: false, maxPages: params.maxPages };
   } catch (error) {
     console.error('crawl Workflow did not start', error);
     await withTenant(env, tenantId, (tx) =>

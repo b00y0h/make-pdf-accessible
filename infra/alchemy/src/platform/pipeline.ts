@@ -16,18 +16,23 @@
 // Not yet here: sign-in (the auth Worker is not deployed, so callers use API keys), the
 // validator Container and the evidence step (validation and evidence are recorded as not_run),
 // and Bedrock alt text (ALT_TEXT_MODE stays "stub").
-import { fileURLToPath } from "node:url";
-import * as Cloudflare from "@alchemy.run/cloudflare";
-import * as Effect from "effect/Effect";
-import * as Redacted from "effect/Redacted";
-import { type EnvironmentConfig, namePrefix, r2BucketNames } from "../config.ts";
-import { COMPATIBILITY_DATE } from "./marketing.ts";
+import { fileURLToPath } from 'node:url';
+import * as Cloudflare from '@alchemy.run/cloudflare';
+import * as Effect from 'effect/Effect';
+import * as Redacted from 'effect/Redacted';
+import {
+  type EnvironmentConfig,
+  namePrefix,
+  r2BucketNames,
+} from '../config.ts';
+import { COMPATIBILITY_DATE } from './marketing.ts';
 
 const repoPath = (relative: string) =>
   fileURLToPath(new URL(`../../../../${relative}`, import.meta.url));
 
 /** What an offline plan uses when no database URL is in the environment. */
-const OFFLINE_DATABASE_URL = "postgresql://app_rw:offline-plan@db.invalid:5432/mpa";
+const OFFLINE_DATABASE_URL =
+  'postgresql://app_rw:offline-plan@db.invalid:5432/mpa';
 
 export interface DatabaseUrls {
   direct: string;
@@ -36,7 +41,7 @@ export interface DatabaseUrls {
 
 /** DATABASE_APP_URL and DATABASE_APP_POOLED_URL from the environment (see the header). */
 export const databaseUrlsFromEnv = (
-  environment: Record<string, string | undefined> = process.env,
+  environment: Record<string, string | undefined> = process.env
 ): DatabaseUrls => {
   const direct = environment.DATABASE_APP_URL?.trim();
   const pooled = environment.DATABASE_APP_POOLED_URL?.trim();
@@ -45,8 +50,8 @@ export const databaseUrlsFromEnv = (
     return { direct: OFFLINE_DATABASE_URL, pooled: OFFLINE_DATABASE_URL };
   }
   throw new Error(
-    "DATABASE_APP_URL and DATABASE_APP_POOLED_URL are not set: run `mpa-db app-env` first " +
-      "(services/db; the infrastructure workflow does) or export them",
+    'DATABASE_APP_URL and DATABASE_APP_POOLED_URL are not set: run `mpa-db app-env` first ' +
+      '(services/db; the infrastructure workflow does) or export them'
   );
 };
 
@@ -54,13 +59,13 @@ export const databaseUrlsFromEnv = (
 export const hyperdriveOrigin = (url: string) => {
   const parsed = new URL(url);
   if (!/^postgres(ql)?:$/.test(parsed.protocol)) {
-    throw new Error("the database URL must be postgresql://");
+    throw new Error('the database URL must be postgresql://');
   }
   return {
-    scheme: "postgres" as const,
+    scheme: 'postgres' as const,
     host: parsed.hostname,
     port: parsed.port ? Number(parsed.port) : 5432,
-    database: decodeURIComponent(parsed.pathname.replace(/^\//, "")),
+    database: decodeURIComponent(parsed.pathname.replace(/^\//, '')),
     user: decodeURIComponent(parsed.username),
     password: decodeURIComponent(parsed.password),
   };
@@ -69,30 +74,39 @@ export const hyperdriveOrigin = (url: string) => {
 /** Plain settings of the Worker (workers/pipeline/src/env.ts), per environment. */
 export const pipelineVars = (env: EnvironmentConfig) => ({
   ENVIRONMENT: env.name,
-  DEFAULT_TIER: "team",
-  ENGINE_NAME: "fake",
-  ENGINE_VERSION: "0.1.0",
-  COMPARE_ENGINES: "",
-  VALIDATOR_NAME: "veraPDF",
-  VALIDATOR_VERSION: "1.28.1",
-  EVIDENCE_ENABLED: "0",
-  OCR_ENGINE: "ocrmypdf-17",
-  OCR_REVIEW_CONFIDENCE: "0.85",
-  ALT_TEXT_MODE: "stub",
-  BEDROCK_MODEL_ALT_TEXT: "us.anthropic.claude-opus-5-5",
-  BEDROCK_MODEL_SEMANTIC_QA: "us.anthropic.claude-opus-5-5",
-  BEDROCK_MODEL_CLASSIFY: "us.anthropic.claude-haiku-5-5",
-  PROMPT_VERSIONS: JSON.stringify({ alt_text: "alt_text.v1", qa: "qa.v1" }),
+  DEFAULT_TIER: 'team',
+  ENGINE_NAME: 'fake',
+  ENGINE_VERSION: '0.1.0',
+  COMPARE_ENGINES: '',
+  VALIDATOR_NAME: 'veraPDF',
+  VALIDATOR_VERSION: '1.28.1',
+  EVIDENCE_ENABLED: '0',
+  OCR_ENGINE: 'ocrmypdf-17',
+  OCR_REVIEW_CONFIDENCE: '0.85',
+  ALT_TEXT_MODE: 'stub',
+  BEDROCK_MODEL_ALT_TEXT: 'us.anthropic.claude-opus-5-5',
+  BEDROCK_MODEL_SEMANTIC_QA: 'us.anthropic.claude-opus-5-5',
+  BEDROCK_MODEL_CLASSIFY: 'us.anthropic.claude-haiku-5-5',
+  PROMPT_VERSIONS: JSON.stringify({ alt_text: 'alt_text.v1', qa: 'qa.v1' }),
   PAGE_CONCURRENCY_BY_TIER: JSON.stringify(env.pageConcurrencyByTier),
   MAX_UPLOAD_BYTES: String(100 * 1024 * 1024),
 });
 
-export const PipelineWorker = (env: EnvironmentConfig, database: DatabaseUrls) =>
+/**
+ * Hourly cron for scheduled re-crawls (Inventory Spec 6): the Worker's `scheduled` handler
+ * starts the crawls that are due. Minute 17 keeps it off the top of the hour.
+ */
+export const SCHEDULE_CRONS = ['17 * * * *'];
+
+export const PipelineWorker = (
+  env: EnvironmentConfig,
+  database: DatabaseUrls
+) =>
   Effect.gen(function* () {
     const prefix = namePrefix(env);
     const buckets = r2BucketNames(env);
 
-    const hyperdrive = yield* Cloudflare.Hyperdrive.Connection("Database", {
+    const hyperdrive = yield* Cloudflare.Hyperdrive.Connection('Database', {
       name: `${prefix}-db`,
       origin: (() => {
         const origin = hyperdriveOrigin(database.direct);
@@ -100,14 +114,14 @@ export const PipelineWorker = (env: EnvironmentConfig, database: DatabaseUrls) =
       })(),
     });
 
-    const jobEvents = yield* Cloudflare.Queues.Queue("JobEvents", {
+    const jobEvents = yield* Cloudflare.Queues.Queue('JobEvents', {
       name: `${prefix}-job-events`,
     });
 
-    const worker = yield* Cloudflare.Worker("Pipeline", {
+    const worker = yield* Cloudflare.Worker('Pipeline', {
       name: `${prefix}-pipeline`,
-      main: repoPath("workers/pipeline/src/index.ts"),
-      compatibility: { date: COMPATIBILITY_DATE, flags: ["nodejs_compat"] },
+      main: repoPath('workers/pipeline/src/index.ts'),
+      compatibility: { date: COMPATIBILITY_DATE, flags: ['nodejs_compat'] },
       env: {
         INCOMING: Cloudflare.R2.Bucket.lookup({ name: buckets.incoming }),
         ORIGINALS: Cloudflare.R2.Bucket.lookup({ name: buckets.originals }),
@@ -115,27 +129,27 @@ export const PipelineWorker = (env: EnvironmentConfig, database: DatabaseUrls) =
         PAGES: Cloudflare.R2.Bucket.lookup({ name: buckets.pages }),
         JOB_EVENTS: jobEvents,
         HYPERDRIVE: hyperdrive,
-        REMEDIATE: Cloudflare.Workflow("Remediate", {
+        REMEDIATE: Cloudflare.Workflow('Remediate', {
           workflowName: `${prefix}-remediate`,
-          className: "RemediateWorkflow",
+          className: 'RemediateWorkflow',
         }),
-        CRAWL: Cloudflare.Workflow("Crawl", {
+        CRAWL: Cloudflare.Workflow('Crawl', {
           workflowName: `${prefix}-crawl`,
-          className: "CrawlWorkflow",
+          className: 'CrawlWorkflow',
         }),
-        PIPELINE: Cloudflare.Container("PipelineContainer", {
+        PIPELINE: Cloudflare.Container('PipelineContainer', {
           name: `${prefix}-pipeline`,
-          className: "PipelineContainer",
-          context: repoPath("services/pipeline"),
-          dockerfile: "Dockerfile.pipeline",
+          className: 'PipelineContainer',
+          context: repoPath('services/pipeline'),
+          dockerfile: 'Dockerfile.pipeline',
           instanceType: env.containers.pipeline.instanceType,
           maxInstances: env.containers.pipeline.maxInstances,
         }),
-        CRAWLER: Cloudflare.Container("CrawlerContainer", {
+        CRAWLER: Cloudflare.Container('CrawlerContainer', {
           name: `${prefix}-crawler`,
-          className: "CrawlerContainer",
-          context: repoPath("services"),
-          dockerfile: "crawler/Dockerfile",
+          className: 'CrawlerContainer',
+          context: repoPath('services'),
+          dockerfile: 'crawler/Dockerfile',
           instanceType: env.containers.crawler.instanceType,
           maxInstances: env.containers.crawler.maxInstances,
         }),
@@ -143,11 +157,15 @@ export const PipelineWorker = (env: EnvironmentConfig, database: DatabaseUrls) =
         CRAWLER_DATABASE_URL: Redacted.make(database.pooled),
         ...pipelineVars(env),
       },
-      workersDev: env.account !== "prod",
-      observability: { enabled: true, logs: { enabled: true, invocationLogs: true } },
+      workersDev: env.account !== 'prod',
+      crons: SCHEDULE_CRONS,
+      observability: {
+        enabled: true,
+        logs: { enabled: true, invocationLogs: true },
+      },
     });
 
-    yield* Cloudflare.Queues.Consumer("JobEventsConsumer", {
+    yield* Cloudflare.Queues.Consumer('JobEventsConsumer', {
       queueId: jobEvents.queueId,
       scriptName: worker.workerName,
       settings: { batchSize: 50, maxWaitTimeMs: 1000 },

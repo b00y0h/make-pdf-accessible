@@ -4,6 +4,7 @@ import {
   databaseUrlsFromEnv,
   hyperdriveOrigin,
   pipelineVars,
+  SCHEDULE_CRONS,
 } from '../src/platform/pipeline.ts';
 
 describe('pipeline database URLs', () => {
@@ -63,5 +64,11 @@ describe('pipeline vars', () => {
     expect(JSON.parse(vars.PAGE_CONCURRENCY_BY_TIER)).toEqual(
       ENVIRONMENTS.dev.pageConcurrencyByTier
     );
+  });
+});
+
+describe('pipeline schedules', () => {
+  it('runs the re-crawl cron once an hour, off the hour', () => {
+    expect(SCHEDULE_CRONS).toEqual(['17 * * * *']);
   });
 });

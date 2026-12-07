@@ -83,6 +83,9 @@ After a crawl the Workflow triages the site. The results are read from the same 
 | `GET /v1/inventory/items/<id>/decisions`                                               | an item's decision history                                                                                                                                                                                                        |
 | `POST /v1/inventory/items/<id>/decisions`                                              | a staff override, `{"decision": "archive", "note": "..."}` (scope `triage:write`)                                                                                                                                                 |
 | `POST /v1/sites/<id>/imports?kind=ga4\|server_log\|csv\|siteimprove\|dubbot\|popetech` | attach a GA4 or access-log view count, or a scanner's issue count, from the file in the body (up to 20 MB), then triage again (scope `inventory:write`); `url_column` and `value_column` name the columns when they are not found |
+| `PATCH /v1/sites/<id>`                                                                 | change a site's `name`, `status` (`active` or `paused`) or `schedule` (`daily`, `weekly`, `monthly` or `null`); the next scheduled crawl is one period away (scope `inventory:write`)                                             |
+
+Scheduled sites are crawled again by the Worker's hourly cron (minute 17; `SCHEDULE_CRONS` in infra/alchemy, `triggers` in wrangler.jsonc). Each run starts up to 50 due crawls and moves each site's `next_crawl_at` on. `make local` runs wrangler with `--test-scheduled`, so `curl http://localhost:8787/__scheduled` runs the cron once. Each crawl counts its new, changed and removed documents (drift), and the Inventory page shows them under the site.
 
 ### Tagging engines
 

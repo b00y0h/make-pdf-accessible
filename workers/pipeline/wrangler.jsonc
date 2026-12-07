@@ -9,6 +9,10 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
+  // Scheduled re-crawls (src/schedules.ts). `make local` runs wrangler dev with --test-scheduled,
+  // so `curl http://localhost:8787/__scheduled` runs the cron once.
+  // Alchemy sets the same cron when deployed (src/platform/pipeline.ts SCHEDULE_CRONS).
+  "triggers": { "crons": ["17 * * * *"] },
 
   "vars": {
     "ENVIRONMENT": "local",

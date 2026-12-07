@@ -37,8 +37,18 @@ export interface Site {
   name: string | null;
   base_url: string;
   status: string;
+  schedule: Schedule | null;
+  next_crawl_at: string | null;
   last_crawled_at: string | null;
 }
+
+/** Scheduled re-crawls: the pipeline crawls the site again on this cadence. */
+export const SCHEDULES = {
+  daily: 'Every day',
+  weekly: 'Every week',
+  monthly: 'Every month',
+} as const;
+export type Schedule = keyof typeof SCHEDULES;
 
 export interface Crawl {
   id: string;
@@ -159,6 +169,14 @@ export const inventoryApi = {
     call<{ site: Site }>('/v1/sites', {
       method: 'POST',
       body: JSON.stringify({ base_url: baseUrl, name }),
+    }).then((b) => b.site),
+  updateSite: (
+    siteId: string,
+    changes: { name?: string | null; schedule?: Schedule | null }
+  ) =>
+    call<{ site: Site }>(`/v1/sites/${siteId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(changes),
     }).then((b) => b.site),
   startCrawl: (siteId: string) =>
     call<{ crawl: Crawl }>(`/v1/sites/${siteId}/crawls`, { method: 'POST' }),
