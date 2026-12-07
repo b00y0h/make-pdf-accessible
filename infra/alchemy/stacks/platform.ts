@@ -1,8 +1,8 @@
 // Platform stack, deployed once per environment (dev, staging, prod), across AWS and Cloudflare
 // (ADR-0013).
 //
-//   - GitHub Actions roles: deploy (Alchemy deploy), plan (read-only, for pull requests) and web
-//     deploy (the marketing stack's state only)
+//   - GitHub Actions roles: deploy (Alchemy deploy), plan (read-only, for pull requests) and
+//     marketing deploy (the marketing stack's state only)
 //   - IAM Roles Anywhere roles and profiles for the Cloudflare workloads (pipeline, api, edge)
 //   - R2 buckets: incoming, originals, artifacts, pages
 //   - Evidence (ADR-0004): the KMS signing key and the Object Lock S3 bucket
@@ -29,6 +29,7 @@ import { EvidenceBucket } from "../src/platform/evidence.ts";
 import { EvidenceSigningKey } from "../src/platform/kms.ts";
 import { R2Buckets } from "../src/platform/r2.ts";
 import { RolesAnywhereWorkloads } from "../src/platform/roles-anywhere.ts";
+import { stateAccessPolicy } from "../src/state.ts";
 import {
   assertAccount,
   assertCloudflareAccount,
@@ -67,8 +68,6 @@ export default Alchemy.Stack(
         },
         { Project: PROJECT, ...extra },
       );
-    const stateTable = `alchemy-state-${PROJECT}-${env.name}`;
-    const stateTableArn = `arn:aws:dynamodb:${account.region}:${account.accountId}:table/${stateTable}`;
 
     // ---------------------------------------------------------------------------------------
     // GitHub Actions roles
@@ -86,39 +85,7 @@ export default Alchemy.Stack(
       tags: tags("iam", "security", { WorkflowType: "infrastructure-deploy" }),
     });
 
-    // What `alchemy plan` and `alchemy deploy` need from this environment's state: its own
-    // DynamoDB table (reads, writes and the stage's short lease) and the table's KMS key. It
-    // cannot reach another environment's state table.
-    const stateAccess = {
-      Version: "2012-10-17" as const,
-      Statement: [
-        {
-          Sid: "EnvironmentStateTable",
-          Effect: "Allow" as const,
-          Action: [
-            "dynamodb:DescribeTable",
-            "dynamodb:GetItem",
-            "dynamodb:BatchGetItem",
-            "dynamodb:Query",
-            "dynamodb:PutItem",
-            "dynamodb:UpdateItem",
-            "dynamodb:DeleteItem",
-          ],
-          Resource: [stateTableArn],
-        },
-        {
-          Sid: "EnvironmentStateKey",
-          Effect: "Allow" as const,
-          Action: ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:DescribeKey"],
-          Resource: ["*"],
-          Condition: {
-            "ForAnyValue:StringEquals": {
-              "kms:ResourceAliases": `alias/alchemy-state-${PROJECT}-${env.name}`,
-            },
-          },
-        },
-      ],
-    };
+    const stateAccess = stateAccessPolicy(env, account);
 
     // Plan: read-only everywhere, plus this environment's state.
     const planRole = yield* AWS.IAM.Role("GithubPlanRole", {
@@ -131,16 +98,16 @@ export default Alchemy.Stack(
       tags: tags("iam", "security", { WorkflowType: "infrastructure-plan" }),
     });
 
-    // Web deploy: marketing-site.yml deploys stacks/marketing.ts, whose resources are all on
+    // Marketing deploy: marketing-site.yml deploys stacks/marketing.ts, whose resources are all on
     // Cloudflare (ADR-0013). AWS holds only the stack's state, so this role can do nothing but
-    // read and write this environment's state table. Only jobs in <env>-web may assume it.
-    const webDeployRole = yield* AWS.IAM.Role("GithubWebDeployRole", {
-      roleName: `${prefix}-github-web-deploy-role`,
+    // read and write this environment's state. Only jobs in <env>-web may assume it.
+    const marketingDeployRole = yield* AWS.IAM.Role("GithubMarketingDeployRole", {
+      roleName: `${prefix}-github-marketing-deploy-role`,
       description: `GitHub Actions role that deploys the ${env.name} marketing Worker (state only)`,
       assumeRolePolicyDocument: githubTrustPolicy(account.accountId, subjects.webDeploy),
       maxSessionDuration: "1 hour",
       inlinePolicies: { "alchemy-state": stateAccess },
-      tags: tags("iam", "security", { WorkflowType: "web-deploy" }),
+      tags: tags("iam", "security", { WorkflowType: "marketing-deploy" }),
     });
 
     // ---------------------------------------------------------------------------------------
@@ -167,11 +134,11 @@ export default Alchemy.Stack(
 
     return {
       // GitHub secrets (see .github/workflows/SECRETS.md): AWS_INFRASTRUCTURE_CI_ROLE_ARN and
-      // AWS_INFRASTRUCTURE_PLAN_ROLE_ARN on <env>-infrastructure, AWS_WEB_DEPLOY_ROLE_ARN on
-      // <env>-web.
+      // AWS_INFRASTRUCTURE_PLAN_ROLE_ARN on <env>-infrastructure, AWS_MARKETING_DEPLOY_ROLE_ARN
+      // on <env>-web.
       githubDeployRoleArn: deployRole.roleArn,
       githubPlanRoleArn: planRole.roleArn,
-      githubWebDeployRoleArn: webDeployRole.roleArn,
+      githubMarketingDeployRoleArn: marketingDeployRole.roleArn,
       // The credential helpers need the profile and role (and the account's trust anchor).
       rolesAnywhere: {
         pipeline: {

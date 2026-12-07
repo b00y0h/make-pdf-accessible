@@ -3,7 +3,7 @@ name: Marketing Site
 # Builds the static marketing site (apps/marketing), checks copy and accessibility, and on main
 # deploys the export as a Cloudflare Worker with static assets (ADR-0013, Deployment Spec 11),
 # through infra/alchemy/stacks/marketing.ts. The deploy needs CLOUDFLARE_API_TOKEN,
-# CLOUDFLARE_ACCOUNT_ID and AWS_WEB_DEPLOY_ROLE_ARN (a role that reaches only the stack's Alchemy
+# CLOUDFLARE_ACCOUNT_ID and AWS_MARKETING_DEPLOY_ROLE_ARN (a role that reaches only the stack's Alchemy
 # state table) on the <env>-web environment. Until they are set, pushes to main skip the deploy
 # with a notice; a manual run fails instead. (GitHub rejects secret names that start with GITHUB_,
 # so the role secret cannot use that prefix.)
@@ -241,20 +241,20 @@ jobs:
       # The site is a Cloudflare Worker with static assets (ADR-0013, Deployment Spec 11), deployed
       # by infra/alchemy/stacks/marketing.ts. The deploy needs the environment's Cloudflare token
       # and account id, and an AWS role that can reach only the stack's Alchemy state table
-      # (githubWebDeployRoleArn from the platform stack). Until all three are set on <env>-web, a
+      # (githubMarketingDeployRoleArn from the platform stack). Until all three are set on <env>-web, a
       # push to main skips the deploy with a notice instead of failing. A manual run still fails,
       # because someone asked for a deploy. The check runs inside the job so it also sees
       # environment-scoped secrets.
       - name: Check deploy configuration
         id: preflight
         env:
-          DEPLOY_ROLE_ARN: ${{ secrets.AWS_WEB_DEPLOY_ROLE_ARN }}
+          DEPLOY_ROLE_ARN: ${{ secrets.AWS_MARKETING_DEPLOY_ROLE_ARN }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           TARGET_ENVIRONMENT: ${{ needs.build.outputs.environment }}-web
         run: |
           MISSING=""
-          [ -n "$DEPLOY_ROLE_ARN" ] || MISSING="$MISSING AWS_WEB_DEPLOY_ROLE_ARN"
+          [ -n "$DEPLOY_ROLE_ARN" ] || MISSING="$MISSING AWS_MARKETING_DEPLOY_ROLE_ARN"
           [ -n "$CLOUDFLARE_API_TOKEN" ] || MISSING="$MISSING CLOUDFLARE_API_TOKEN"
           [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || MISSING="$MISSING CLOUDFLARE_ACCOUNT_ID"
           if [ -z "$MISSING" ]; then
@@ -308,7 +308,7 @@ jobs:
         if: steps.preflight.outputs.enabled == 'true'
         uses: aws-actions/configure-aws-credentials@v6
         with:
-          role-to-assume: ${{ secrets.AWS_WEB_DEPLOY_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_MARKETING_DEPLOY_ROLE_ARN }}
           aws-region: ${{ secrets.AWS_REGION || 'us-east-1' }}
           role-session-name: GitHubActions-MarketingDeploy-${{ github.run_id }}
 

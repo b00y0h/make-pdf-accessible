@@ -382,7 +382,7 @@ describe('Cloudflare Worker deploy (Deployment Spec 11)', () => {
   const publish = step('Deploy the Worker');
   const ALL = {
     DEPLOY_ROLE_ARN:
-      'arn:aws:iam::403030570295:role/pdf-accessibility-dev-github-web-deploy-role',
+      'arn:aws:iam::403030570295:role/pdf-accessibility-dev-github-marketing-deploy-role',
     CLOUDFLARE_API_TOKEN: 'token',
     CLOUDFLARE_ACCOUNT_ID: 'account',
     TARGET_ENVIRONMENT: 'dev-web',
@@ -391,7 +391,7 @@ describe('Cloudflare Worker deploy (Deployment Spec 11)', () => {
   test('reads the three secrets from the <env>-web environment', () => {
     assert.equal(
       preflight.env.DEPLOY_ROLE_ARN,
-      '${{ secrets.AWS_WEB_DEPLOY_ROLE_ARN }}'
+      '${{ secrets.AWS_MARKETING_DEPLOY_ROLE_ARN }}'
     );
     assert.equal(
       preflight.env.CLOUDFLARE_API_TOKEN,
@@ -415,7 +415,7 @@ describe('Cloudflare Worker deploy (Deployment Spec 11)', () => {
   });
 
   for (const [secret, envName] of [
-    ['AWS_WEB_DEPLOY_ROLE_ARN', 'DEPLOY_ROLE_ARN'],
+    ['AWS_MARKETING_DEPLOY_ROLE_ARN', 'DEPLOY_ROLE_ARN'],
     ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN'],
     ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_ACCOUNT_ID'],
   ]) {
