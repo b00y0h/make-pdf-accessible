@@ -7,6 +7,7 @@ import shutil
 import threading
 import urllib.request
 from collections.abc import Iterator
+from typing import Any
 from http.server import ThreadingHTTPServer
 
 import pytest
@@ -17,7 +18,7 @@ from mpa_pipeline.validation.html import HtmlValidator, parse_report
 from mpa_pipeline.validation.models import ValidationError
 from mpa_pipeline.validation.server import make_handler
 
-RAW = {
+RAW: dict[str, Any] = {
     "axe": {
         "version": "4.14.1",
         "violations": [
@@ -125,7 +126,7 @@ class _NoVeraPdf:
 @pytest.fixture
 def base_url() -> Iterator[str]:
     class Stub(HtmlValidator):
-        available = True  # type: ignore[assignment]
+        available = True
 
         def validate_bytes(self, html: bytes, profile: Profile):  # type: ignore[no-untyped-def]
             return parse_report(RAW, duration_ms=1)
