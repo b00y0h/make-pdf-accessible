@@ -9,6 +9,7 @@ import { type Env, type JobEvent, isLocal } from './env.ts';
 import { handleInventory, isInventoryPath } from './inventory.ts';
 import { handleLink, isLinkPath } from './links.ts';
 import { runSchedules } from './schedules.ts';
+import { isSmokeSitePath, serveSmokeSite } from './smokesite.ts';
 import { handleJobEvents } from './events.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
@@ -30,6 +31,10 @@ export default {
         return new Response(page, {
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
+      }
+      if (isSmokeSitePath(pathname)) {
+        const smoke = serveSmokeSite(request, env);
+        if (smoke) return smoke;
       }
       // Public: the Accessible Link (links.ts) needs no key or session.
       if (isLinkPath(pathname)) return await handleLink(request, env);
