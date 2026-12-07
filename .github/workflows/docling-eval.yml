@@ -115,7 +115,8 @@ jobs:
       - name: Start it offline, limited to standard-1 (1/2 vCPU, 4 GiB)
         run: |
           docker run -d --name pipeline --cpus 0.5 --memory 4g -p 8080:8080 \
-            -e MPA_ENGINE=inhouse mpa-pipeline:ci
+            -e MPA_ENGINE=inhouse -e EVIDENCE_STORE=filesystem -e EVIDENCE_DIR=/tmp/evidence \
+            -e EVIDENCE_SIGNER=local -e EVIDENCE_LOCAL_KEY_PATH=/tmp/evidence-key.pem mpa-pipeline:ci
           for _ in $(seq 1 120); do
             curl -sf http://127.0.0.1:8080/healthz >/dev/null && exit 0
             sleep 1
