@@ -25,6 +25,37 @@ describe('pipeline proxy', () => {
     ).toBe(true);
   });
 
+  it('passes the webhook and connector routes', () => {
+    expect(isAllowedPipelinePath('GET', 'v1/webhooks/endpoints')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/webhooks/endpoints')).toBe(true);
+    expect(
+      isAllowedPipelinePath('PATCH', `v1/webhooks/endpoints/${SITE}`)
+    ).toBe(true);
+    expect(
+      isAllowedPipelinePath('DELETE', `v1/webhooks/endpoints/${SITE}`)
+    ).toBe(true);
+    expect(
+      isAllowedPipelinePath('POST', `v1/webhooks/endpoints/${SITE}/rotate`)
+    ).toBe(true);
+    expect(
+      isAllowedPipelinePath('POST', `v1/webhooks/endpoints/${SITE}/test`)
+    ).toBe(true);
+    expect(isAllowedPipelinePath('GET', 'v1/webhooks/deliveries')).toBe(true);
+    expect(
+      isAllowedPipelinePath('POST', `v1/webhooks/deliveries/${SITE}/replay`)
+    ).toBe(true);
+    expect(isAllowedPipelinePath('GET', 'v1/connectors')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/connectors')).toBe(true);
+    expect(isAllowedPipelinePath('POST', `v1/connectors/${SITE}/revoke`)).toBe(
+      true
+    );
+    expect(isAllowedPipelinePath('GET', 'v1/connectors/me')).toBe(false);
+    expect(isAllowedPipelinePath('POST', 'v1/publications')).toBe(false);
+    expect(isAllowedPipelinePath('DELETE', `v1/connectors/${SITE}`)).toBe(
+      false
+    );
+  });
+
   it('refuses everything else', () => {
     expect(isAllowedPipelinePath('GET', 'v1/jobs')).toBe(false);
     expect(isAllowedPipelinePath('DELETE', `v1/sites/${SITE}`)).toBe(false);

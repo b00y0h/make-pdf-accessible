@@ -140,7 +140,8 @@ export class ApiError extends Error {
 
 const BASE = '/api/pipeline';
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
+/** A JSON request to the pipeline Worker through the proxy; throws ApiError. */
+export async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${BASE}${path}`, {
     credentials: 'include',
     ...init,
