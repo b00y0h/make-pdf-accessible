@@ -8,7 +8,7 @@ import { handleCrawls, isCrawlPath } from './crawls.ts';
 import { type Env, type QueueBody, isLocal } from './env.ts';
 import { handleInventory, isInventoryPath } from './inventory.ts';
 import { handleLink, isLinkPath } from './links.ts';
-import { runSchedules } from './schedules.ts';
+import { purgeFrontier, runSchedules } from './schedules.ts';
 import { isSmokeSitePath, serveSmokeSite } from './smokesite.ts';
 import { handleJobEvents } from './events.ts';
 import { handleWebhooks, isWebhookPath } from './webhooks.ts';
@@ -61,12 +61,17 @@ export default {
   },
 
   // The hourly cron trigger (wrangler.jsonc triggers.crons, infra pipeline.ts): scheduled
-  // re-crawls (schedules.ts).
+  // re-crawls and the frontier purge (schedules.ts).
   async scheduled(
     _controller: ScheduledController,
     env: Env,
     ctx: ExecutionContext
   ): Promise<void> {
     ctx.waitUntil(runSchedules(env));
+    ctx.waitUntil(
+      purgeFrontier(env).catch((error) =>
+        console.error('frontier purge failed', error)
+      )
+    );
   },
 } satisfies ExportedHandler<Env, QueueBody>;
