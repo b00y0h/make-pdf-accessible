@@ -1459,10 +1459,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     await withTenant(env, p.tenantId, (tx) =>
       updateJob(tx, p.jobId, { status: 'evidence' })
     );
-    let validation: unknown = {
-      status: run.validation.status,
-      reason: run.validation.reason,
-    };
+    // The pack takes the validator's report or nothing: without one (no validator configured,
+    // or html_first before the HTML validator exists) it records validation as not run.
+    let validation: unknown = null;
     if (run.validation.report_key) {
       const report = await env.ARTIFACTS.get(run.validation.report_key);
       if (report) validation = await report.json();
