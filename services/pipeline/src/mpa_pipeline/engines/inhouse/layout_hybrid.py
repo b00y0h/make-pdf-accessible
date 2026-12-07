@@ -171,6 +171,19 @@ def combine(
     return PageLayout(regions=artifacts + rest + ordered, provider=name)
 
 
+#: A heuristic table with more cells than this skips Docling's TableFormer. On
+#: a 1,400-cell page (eval: NICS) TableFormer ran 6.5 minutes on half a vCPU and
+#: returned one cell, so the heuristic table won anyway; pages with tables up to
+#: about 340 cells take seconds.
+DENSE_TABLE_CELLS = 600
+
+
+def has_dense_table(layout: PageLayout) -> bool:
+    return any(
+        r.role == "Table" and len(r.cells) > DENSE_TABLE_CELLS for r in layout.regions
+    )
+
+
 class HybridLayout:
     """Runs Docling and the heuristic on a page and combines them."""
 
@@ -186,6 +199,8 @@ class HybridLayout:
         return self.NAME
 
     def analyse(self, page_pdf: bytes, content: PageContent) -> PageLayout:
-        docling = self._docling.analyse(page_pdf, content)
         heuristic = heuristic_layout(content)
+        docling = self._docling.analyse(
+            page_pdf, content, tables=not has_dense_table(heuristic)
+        )
         return combine(docling, heuristic, content)
