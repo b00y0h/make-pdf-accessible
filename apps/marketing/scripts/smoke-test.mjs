@@ -9,8 +9,10 @@
 // - /, /pricing/ and /free-report/ return 200;
 // - / sends strict-transport-security, content-security-policy and x-frame-options: DENY;
 // - a random /smoke-missing-<id>/ returns 404;
-// - when EXPECT_WWW_REDIRECT names a host, https://<host>/pricing returns 301 with location
-//   https://<apex>/pricing/, where <apex> is SITE_URL's host.
+// - when EXPECT_WWW_REDIRECT names a host, https://<host>/pricing/ returns 301 with location
+//   https://<apex>/pricing/, where <apex> is SITE_URL's host. The www redirect keeps the path as
+//   it is: Alchemy's Worker redirect rule (domain.redirects) has no trailing-slash option, so
+//   https://<host>/pricing goes to https://<apex>/pricing, whose own redirect adds the slash.
 // Exits 1 if any check fails, 2 if SITE_URL is missing. SMOKE_WWW_BASE_URL replaces
 // https://<host> for the redirect request; it exists for the unit tests, never set it in CI.
 import { randomUUID } from 'node:crypto';
@@ -86,10 +88,10 @@ export async function runSmokeChecks({
 
   if (expectWwwRedirect) {
     const apex = new URL(base).host;
-    const from = `${(wwwBaseUrl || `https://${expectWwwRedirect}`).replace(/\/+$/, '')}/pricing`;
+    const from = `${(wwwBaseUrl || `https://${expectWwwRedirect}`).replace(/\/+$/, '')}/pricing/`;
     const wanted = `https://${apex}/pricing/`;
     const response = await status(
-      `www redirect https://${expectWwwRedirect}/pricing`,
+      `www redirect https://${expectWwwRedirect}/pricing/`,
       from,
       301
     );
@@ -123,9 +125,9 @@ async function main() {
   if (failures.length > 0) {
     console.error(`\n${failures.length} smoke check(s) failed for ${siteUrl}`);
     console.error(
-      'Headers come from the CloudFront response headers policy; the 404 page and the www ' +
-        'redirect come from the distribution and its viewer-request function ' +
-        '(infra/alchemy/src/constructs/static-site.ts).'
+      'Headers come from the _headers file the Worker serves (src/constructs/security-headers.ts); ' +
+        'the 404 page comes from its 404-page handling, and the www redirect from the Alchemy ' +
+        'redirect rule (infra/alchemy/src/platform/marketing.ts).'
     );
     process.exit(1);
   }
