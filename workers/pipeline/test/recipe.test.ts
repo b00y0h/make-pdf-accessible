@@ -59,6 +59,21 @@ describe('recipe', () => {
     }
   );
 
+  it('matches the Python golden value with an OCR engine', async () => {
+    expect(
+      await computeRecipe({
+        ...BASE,
+        ocr_engine: 'ocrmypdf-17.15.1+tesseract-5.3.4',
+      })
+    ).toBe('6e19ea68b963c97d1c2ea6a16cf5aa43a78018459ef931aabf2d585ec03991b9');
+  });
+
+  it('leaves a null OCR engine out', async () => {
+    expect(await computeRecipe({ ...BASE, ocr_engine: null })).toBe(
+      await computeRecipe(BASE)
+    );
+  });
+
   it('ignores key order', async () => {
     const reordered = Object.fromEntries(
       Object.entries(BASE).reverse()

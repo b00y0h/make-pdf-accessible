@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   type TimelineEvent,
+  AI_ALT_TEXT_NOTICE,
   maxPagesInFlight,
+  pageAltText,
   pageInspections,
+  pageOcr,
   pageRuns,
+  reviewInspection,
   stepTimings,
   validationInspection,
 } from '../src/inspection.ts';
@@ -246,5 +250,139 @@ describe('validationInspection', () => {
       reason: 'no validator',
       failures: [],
     });
+  });
+});
+
+describe('OCR and alt text', () => {
+  const scanned: TimelineEvent[] = [
+    ev('page.ocr', 100, {
+      step: 'page 3 ocr',
+      page_number: 3,
+      attempt: 1,
+      duration_ms: 2400,
+      detail: {
+        confidence: 0.62,
+        words: 41,
+        engine: 'ocrmypdf',
+        engine_version: '17.15.1+tesseract-5.3.4',
+        lang: 'eng',
+        needs_review: true,
+      },
+    }),
+    page('page.attempt', 2600, 3, 1),
+    page('page.tagged', 2700, 3, 1, {
+      detail: { engine_version: '0.1.0', struct_elements: 2 },
+    }),
+    ev('page.described', 2900, {
+      step: 'page 3 describe',
+      page_number: 3,
+      attempt: 1,
+      duration_ms: 150,
+      detail: {
+        mode: 'stub',
+        model: 'stub',
+        prompt_version: 'alt_text.v1',
+        needs_review: 1,
+        figures: [
+          {
+            element_ref: 'page:3/figure:1',
+            status: 'described',
+            alt: 'Placeholder alt text',
+            decorative: false,
+            long_description: null,
+            confidence: 0,
+            needs_review: true,
+            source: 'stub',
+            model: 'stub',
+            crop: 'image',
+            note: null,
+          },
+        ],
+      },
+    }),
+    ev('page.ocr_skipped', 50, {
+      page_number: 4,
+      detail: { reason: 'tesseract is not installed' },
+    }),
+    ev('page.describe_failed', 60, {
+      page_number: 4,
+      error_code: 'DESCRIBER_MISMATCH',
+      detail: { message: 'expected stub' },
+    }),
+  ];
+
+  it('reads the OCR result of a page', () => {
+    expect(pageOcr(scanned, 3)).toEqual({
+      status: 'done',
+      confidence: 0.62,
+      words: 41,
+      engine_version: '17.15.1+tesseract-5.3.4',
+      lang: 'eng',
+      needs_review: true,
+      duration_ms: 2400,
+      reason: null,
+    });
+    expect(pageOcr(scanned, 4)).toMatchObject({
+      status: 'skipped',
+      reason: 'tesseract is not installed',
+    });
+    expect(pageOcr(scanned, 5)).toBeNull();
+  });
+
+  it('reads the figures the describe step wrote', () => {
+    const alt = pageAltText(scanned, 3);
+    expect(alt?.status).toBe('done');
+    expect(alt?.mode).toBe('stub');
+    expect(alt?.figures).toHaveLength(1);
+    expect(alt?.figures[0]).toMatchObject({
+      element_ref: 'page:3/figure:1',
+      needs_review: true,
+      confidence: 0,
+    });
+    expect(pageAltText(scanned, 4)).toMatchObject({
+      status: 'failed',
+      error_code: 'DESCRIBER_MISMATCH',
+      figures: [],
+    });
+  });
+
+  it('keeps OCR and describe events out of the engine runs', () => {
+    const runs = pageRuns(scanned, 3);
+    expect(runs.map((r) => r.engine)).toEqual(['fake']);
+    expect(runs[0]?.attempts).toHaveLength(1);
+  });
+
+  it('counts open review items and flags machine alt text', () => {
+    const review = reviewInspection([
+      {
+        id: 'a',
+        kind: 'alt_text',
+        element_ref: 'page:3/figure:1',
+        status: 'open',
+        confidence: '0.0000',
+        proposed: { source: 'stub', alt: 'x' },
+      },
+      {
+        id: 'b',
+        kind: 'ocr_page',
+        element_ref: 'page:3',
+        status: 'open',
+        confidence: '0.6200',
+        proposed: {},
+      },
+      {
+        id: 'c',
+        kind: 'alt_text',
+        element_ref: 'page:9/figure:1',
+        status: 'approved',
+        confidence: null,
+        proposed: { source: 'bedrock' },
+      },
+    ]);
+    expect(review.open).toBe(2);
+    expect(review.by_kind).toEqual({ alt_text: 1, ocr_page: 1 });
+    expect(review.items[1]?.confidence).toBe(0.62);
+    expect(review.notice).toBe(AI_ALT_TEXT_NOTICE);
+    expect(reviewInspection([]).notice).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 # Start the whole remediation pipeline locally with one command (docs/LOCAL-PIPELINE.md):
 #
 #   Postgres 17 (Docker Compose, migrated and seeded by services/db)
-#   the Python pipeline service (split, tag-page, merge, evidence) on :8080
+#   the Python pipeline service (split, OCR, tag-page, describe, merge, evidence) on :8080
 #   the validator and evidence store (Docker Compose "pipeline" profile), when present
 #   the pipeline Worker under `wrangler dev` on :8787: jobs API, remediate Workflow,
 #   R2 buckets and the job-events Queue on the real Workers runtime, state in .wrangler/
@@ -15,6 +15,10 @@
 #                    a local process, as deployed stages do
 #   --no-validation  skip the validator and evidence services even if they are available
 #   --reset          delete local R2, Workflow and Queue state first (.wrangler/state)
+#
+# OCR needs the tesseract binary (brew install tesseract); without it scanned pages are tagged
+# without OCR. Alt text uses a canned stub; ALT_TEXT_MODE=bedrock make local calls Claude on
+# Bedrock with your AWS credentials (costs money), ALT_TEXT_MODE=off skips the step.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -176,6 +180,31 @@ if [ "$validation" = 1 ]; then
     say "No evidence store: evidence is recorded as not_run"
   fi
 fi
+
+# --- OCR and alt text -----------------------------------------------------------------------
+if command -v tesseract >/dev/null 2>&1; then
+  say "OCR on: $(tesseract --version 2>&1 | head -1)"
+else
+  say "tesseract is not installed: scanned pages are tagged without OCR (brew install tesseract)"
+  vars+=(--var "OCR_ENGINE:")
+fi
+alt_text_mode="${ALT_TEXT_MODE:-stub}"
+case "$alt_text_mode" in
+  stub | off) ;;
+  bedrock)
+    say "Alt text from Claude on Bedrock (${BEDROCK_MODEL_ALT_TEXT:-us.anthropic.claude-opus-5-5}, AWS profile ${BEDROCK_AWS_PROFILE:-${AWS_PROFILE:-default}}): this calls AWS and costs money"
+    pipeline_env+=(BEDROCK_AWS_PROFILE="${BEDROCK_AWS_PROFILE:-${AWS_PROFILE:-default}}")
+    ;;
+  *) fail "ALT_TEXT_MODE must be stub, bedrock or off" ;;
+esac
+vars+=(--var "ALT_TEXT_MODE:$alt_text_mode")
+pipeline_env+=(ALT_TEXT_MODE="$alt_text_mode")
+for name in BEDROCK_MODEL_ALT_TEXT BEDROCK_MODEL_ALT_TEXT_FALLBACK BEDROCK_REGION ALT_TEXT_GATEWAY_URL; do
+  if [ -n "${!name:-}" ]; then
+    pipeline_env+=("$name=${!name}")
+    [ "$name" = BEDROCK_MODEL_ALT_TEXT ] && vars+=(--var "$name:${!name}")
+  fi
+done
 
 # --- Run ------------------------------------------------------------------------------------
 pids=()

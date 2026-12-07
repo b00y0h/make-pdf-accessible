@@ -11,6 +11,7 @@ import {
   type TimelineEvent,
   maxPagesInFlight,
   pageInspections,
+  reviewInspection,
   stepTimings,
   validationInspection,
 } from './inspection.ts';
@@ -24,6 +25,7 @@ import {
   getEvidencePack,
   listJobEvents,
   listPageTasks,
+  listReviewItems,
 } from './store.ts';
 
 const iso = (value: unknown): string =>
@@ -147,7 +149,7 @@ export async function inspectJob(
   present: Record<string, unknown>,
   base: string
 ): Promise<JobInspection> {
-  const [document, rows, eventRows, pack] = await withTenant(
+  const [document, rows, eventRows, pack, reviewRows] = await withTenant(
     env,
     tenantId,
     async (tx) =>
@@ -156,6 +158,7 @@ export async function inspectJob(
         await listPageTasks(tx, job.id),
         await listJobEvents(tx, job.id),
         await getEvidencePack(tx, job.id),
+        await listReviewItems(tx, job.id),
       ] as const
   );
   const events = eventRows.map(toEvent);
@@ -168,7 +171,17 @@ export async function inspectJob(
       source: `${jobUrl}/pages/${page}/source`,
       tagged: tagged ? `${jobUrl}/pages/${page}/tagged` : null,
     })
-  );
+  ).map((p) => ({
+    ...p,
+    links: {
+      ...p.links,
+      ocr: p.ocr?.status === 'done' ? `${jobUrl}/pages/${p.page}/ocr` : null,
+      described:
+        p.alt_text?.status === 'done'
+          ? `${jobUrl}/pages/${p.page}/described`
+          : null,
+    },
+  }));
   const summary = job.validation as Record<string, unknown> | null;
   const report = await readJson(
     env.ARTIFACTS,
@@ -217,6 +230,7 @@ export async function inspectJob(
     events,
     validation: validationInspection(summary, report),
     evidence,
+    review: reviewInspection(reviewRows),
     links,
   };
 }

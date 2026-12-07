@@ -1,6 +1,7 @@
 // The `remediate` Workflow (ADR-0002 as amended by ADR-0013, Pipeline Spec 5): one instance
-// per job, started by the jobs API after ingest. Steps: split -> per-page tag (at most the
-// tier's page_concurrency in flight) -> merge -> validate -> evidence -> finish.
+// per job, started by the jobs API after ingest. Steps: split -> per page (at most the tier's
+// page_concurrency in flight): OCR when the page has no text layer, tag, describe (alt text)
+// -> merge -> validate -> evidence -> finish.
 //
 // Step results stay small (R2 keys, counts and flags), far under the 1 MiB step-result limit.
 // Page bytes live in R2; the Python steps receive and return bytes over HTTP.
@@ -12,9 +13,24 @@ import {
   type WorkflowStepConfig,
 } from 'cloudflare:workers';
 import { type Tx, withTenant } from './db.ts';
-import { type Env, type JobEvent, type Tier, pageConcurrency } from './env.ts';
+import {
+  type Env,
+  type JobEvent,
+  type Tier,
+  altTextMode,
+  ocrEnabled,
+  ocrReviewConfidence,
+  pageConcurrency,
+} from './env.ts';
 import { jobEvent } from './events.ts';
-import { artifactPrefix, originalKey, pageKey, taggedPageKey } from './keys.ts';
+import {
+  artifactPrefix,
+  describedPageKey,
+  ocrPageKey,
+  originalKey,
+  pageKey,
+  taggedPageKey,
+} from './keys.ts';
 import {
   StepError,
   callPipeline,
@@ -31,6 +47,9 @@ import {
   insertEvidencePack,
   insertPageTasks,
   recordArtifact,
+  replaceReviewItems,
+  setPageAltTextCount,
+  setPageOcr,
   updateDocumentAfterJob,
   updateJob,
   updatePageTask,
@@ -69,6 +88,58 @@ interface PageOutcome {
   page: number;
   ok: boolean;
   errorCode?: string;
+  /** The describe step wrote alt text, so merge reads the described page. */
+  described?: boolean;
+  /** Machine-written alt text, recorded in the evidence pack's qa/elements.jsonl. */
+  qa?: QaEntry[];
+}
+
+/** QAElement in services/pipeline (models.py). */
+interface QaEntry {
+  element_id: string;
+  page_number: number;
+  kind: 'figure';
+  confidence: number;
+  finding: string;
+  model: string;
+  prompt_version: string;
+}
+
+/** PageText in services/pipeline (models.py), as JSON. */
+interface PageTextJson {
+  page_number: number;
+  lang: string | null;
+  blocks: { text: string; kind: string; level: number | null }[];
+  source: 'text_layer' | 'ocr';
+  confidence: number | null;
+}
+
+/** The OCR step's result for one page; page_text goes to the tag step. */
+interface OcrSummary {
+  status: 'done' | 'skipped' | 'failed';
+  reason?: string;
+  confidence?: number | null;
+  words?: number;
+  engine_version?: string;
+  pageText?: PageTextJson;
+}
+
+/** One figure from POST /describe-page (FigureDescription in services/pipeline). */
+export interface FigureResult {
+  element_ref: string;
+  page_number: number;
+  index: number;
+  status: 'described' | 'refused' | 'kept' | 'skipped';
+  alt: string | null;
+  decorative: boolean;
+  long_description: string | null;
+  confidence: number | null;
+  needs_review: boolean;
+  source: 'stub' | 'bedrock' | 'document';
+  model: string | null;
+  prompt_version: string | null;
+  crop: 'bbox' | 'image' | 'page' | null;
+  note: string | null;
 }
 
 interface FileEntry {
@@ -216,10 +287,14 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       const lang = p.lang ?? split.lang ?? 'en';
       const numbers = Array.from({ length: split.pages }, (_, i) => i + 1);
       const outcomes = await mapPool(numbers, limit, (page) =>
-        this.tagPage(step, p, page, lang)
+        this.processPage(step, p, page, lang, !split.hasTextLayer[page - 1])
       );
       const failed = outcomes.filter((o) => !o.ok).map((o) => o.page);
       const succeeded = outcomes.filter((o) => o.ok).map((o) => o.page);
+      const described = new Set(
+        outcomes.filter((o) => o.described).map((o) => o.page)
+      );
+      const qa = outcomes.flatMap((o) => o.qa ?? []);
       const pagesDone = now();
 
       // 5C. Merge whatever succeeded; a job with failed pages is `partial`, not failed.
@@ -245,7 +320,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             const pages = await Promise.all(
               succeeded.map(async (page) => {
                 const object = await env.PAGES.get(
-                  taggedPageKey(p.tenantId, p.jobId, page)
+                  described.has(page)
+                    ? describedPageKey(p.tenantId, p.jobId, page)
+                    : taggedPageKey(p.tenantId, p.jobId, page)
                 );
                 if (!object)
                   throw new StepError(
@@ -309,6 +386,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               ...(validation.file ? [validation.file] : []),
             ],
             validation,
+            qa,
             timeline: [
               { at: started, step: 'start', status: 'done' },
               {
@@ -453,12 +531,344 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     };
   }
 
-  /** One page: tag it, or record it failed once its retries run out. */
-  private async tagPage(
+  /**
+   * One page: OCR when it has no text layer, then tag, then describe its figures. OCR and
+   * describe failures do not fail the page: it is tagged without OCR text, or merged without
+   * machine alt text, and the failure is on the timeline.
+   */
+  private async processPage(
+    step: WorkflowStep,
+    p: RemediateParams,
+    page: number,
+    lang: string,
+    scanned: boolean
+  ): Promise<PageOutcome> {
+    const ocr =
+      scanned && ocrEnabled(this.env)
+        ? await this.ocrPage(step, p, page, lang)
+        : null;
+    const tagged = await this.tagPage(step, p, page, lang, ocr);
+    if (!tagged.ok || altTextMode(this.env) === 'off') return tagged;
+    return { ...tagged, ...(await this.describePage(step, p, page, lang)) };
+  }
+
+  /** OCRmyPDF and Tesseract on a page with no text layer (Spec 5B). */
+  private async ocrPage(
     step: WorkflowStep,
     p: RemediateParams,
     page: number,
     lang: string
+  ): Promise<OcrSummary> {
+    const env = this.env;
+    const db = <T>(fn: Parameters<typeof withTenant<T>>[2]) =>
+      withTenant(env, p.tenantId, fn);
+    const name = `page ${page} ocr`;
+    try {
+      return await step.do(
+        name,
+        { retries: PAGE_RETRIES, timeout: '10 minutes' },
+        async (ctx): Promise<OcrSummary> => {
+          const base = {
+            job_id: p.jobId,
+            tenant_id: p.tenantId,
+            step: name,
+            page,
+            attempt: ctx.attempt,
+          };
+          const began = Date.now();
+          await db((tx) =>
+            updatePageTask(tx, p.jobId, page, {
+              status: 'running',
+              stage: 'ocr',
+              attempts: ctx.attempt,
+            })
+          );
+          const source = await env.PAGES.get(
+            pageKey(p.tenantId, p.jobId, page)
+          );
+          if (!source)
+            throw permanent('PAGE_MISSING', `page ${page} is not in R2`);
+          const query = new URLSearchParams({ page: String(page), lang });
+          const response = await callPipeline(env, `/ocr-page?${query}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/pdf' },
+            body: await source.arrayBuffer(),
+          });
+          if (response.status === 422) {
+            const body = (await response.json().catch(() => ({}))) as {
+              error_code?: string;
+              message?: string;
+            };
+            if (body.error_code === 'OCR_UNAVAILABLE') {
+              // Not installed where the pipeline service runs (e.g. no tesseract on a laptop).
+              await this.send(
+                jobEvent({
+                  type: 'page.ocr_skipped',
+                  ...base,
+                  detail: { reason: body.message ?? 'OCR is not installed' },
+                })
+              );
+              return { status: 'skipped', reason: body.error_code };
+            }
+            throw permanent(
+              body.error_code ?? 'OCR_REJECTED',
+              body.message ?? `OCR rejected page ${page}`
+            );
+          }
+          await ensureOk(response, `ocr page ${page}`);
+          const result = (await response.json()) as {
+            pdf_b64: string;
+            page_text: PageTextJson;
+            confidence: number | null;
+            words: number;
+            engine: string;
+            engine_version: string;
+            lang: string;
+          };
+          await env.PAGES.put(
+            ocrPageKey(p.tenantId, p.jobId, page),
+            Buffer.from(result.pdf_b64, 'base64'),
+            { httpMetadata: { contentType: 'application/pdf' } }
+          );
+          const low =
+            result.confidence === null ||
+            result.confidence < ocrReviewConfidence(env);
+          await db(async (tx) => {
+            await setPageOcr(tx, p.jobId, page, result.confidence);
+            await replaceReviewItems(
+              tx,
+              {
+                tenantId: p.tenantId,
+                documentId: p.documentId,
+                jobId: p.jobId,
+              },
+              'ocr_page',
+              page,
+              low
+                ? [
+                    {
+                      elementRef: `page:${page}`,
+                      confidence: result.confidence,
+                      proposed: {
+                        words: result.words,
+                        engine: result.engine,
+                        engine_version: result.engine_version,
+                        lang: result.lang,
+                        reason:
+                          result.words === 0
+                            ? 'OCR found no words on a page without a text layer'
+                            : `mean word confidence below ${ocrReviewConfidence(env)}`,
+                      },
+                    },
+                  ]
+                : []
+            );
+          });
+          await this.send(
+            jobEvent({
+              type: 'page.ocr',
+              ...base,
+              duration_ms: Date.now() - began,
+              detail: {
+                confidence: result.confidence,
+                words: result.words,
+                engine: result.engine,
+                engine_version: result.engine_version,
+                lang: result.lang,
+                needs_review: low,
+              },
+            })
+          );
+          return {
+            status: 'done',
+            confidence: result.confidence,
+            words: result.words,
+            engine_version: result.engine_version,
+            pageText: result.page_text,
+          };
+        }
+      );
+    } catch (error) {
+      const code = errorCodeOf(error);
+      const message = errorMessageOf(error);
+      return step.do(
+        `${name} failed`,
+        STEP_RETRIES,
+        async (): Promise<OcrSummary> => {
+          await this.send(
+            jobEvent({
+              type: 'page.ocr_failed',
+              job_id: p.jobId,
+              tenant_id: p.tenantId,
+              step: name,
+              page,
+              error_code: code,
+              detail: { message },
+            })
+          );
+          return { status: 'failed', reason: code };
+        }
+      );
+    }
+  }
+
+  /** Alt text for the page's figures (Spec 6), written to /Alt and to review_items. */
+  private async describePage(
+    step: WorkflowStep,
+    p: RemediateParams,
+    page: number,
+    lang: string
+  ): Promise<Pick<PageOutcome, 'described' | 'qa'>> {
+    const env = this.env;
+    const mode = altTextMode(env);
+    const name = `page ${page} describe`;
+    try {
+      return await step.do(
+        name,
+        { retries: PAGE_RETRIES, timeout: '10 minutes' },
+        async (ctx): Promise<Pick<PageOutcome, 'described' | 'qa'>> => {
+          const base = {
+            job_id: p.jobId,
+            tenant_id: p.tenantId,
+            step: name,
+            page,
+            attempt: ctx.attempt,
+          };
+          const began = Date.now();
+          const tagged = await env.PAGES.get(
+            taggedPageKey(p.tenantId, p.jobId, page)
+          );
+          if (!tagged)
+            throw permanent('TAGGED_PAGE_MISSING', `page ${page} is not in R2`);
+          const query = new URLSearchParams({ page: String(page), lang });
+          const response = await ensureOk(
+            await callPipeline(env, `/describe-page?${query}`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/pdf' },
+              body: await tagged.arrayBuffer(),
+            }),
+            `describe page ${page}`
+          );
+          const result = (await response.json()) as {
+            pdf_b64: string;
+            figures: FigureResult[];
+            describer: {
+              mode: string;
+              model?: string;
+              prompt_version?: string;
+            };
+          };
+          if (result.describer.mode !== mode) {
+            // The recipe names the alt text model; output from another one must not be cached.
+            throw permanent(
+              'DESCRIBER_MISMATCH',
+              `expected ALT_TEXT_MODE ${mode}, the pipeline service runs ${result.describer.mode}`
+            );
+          }
+          await env.PAGES.put(
+            describedPageKey(p.tenantId, p.jobId, page),
+            Buffer.from(result.pdf_b64, 'base64'),
+            { httpMetadata: { contentType: 'application/pdf' } }
+          );
+          const review = result.figures.filter((f) => f.needs_review);
+          await withTenant(env, p.tenantId, async (tx) => {
+            await setPageAltTextCount(
+              tx,
+              p.jobId,
+              page,
+              result.figures.filter((f) => f.status === 'described').length
+            );
+            await replaceReviewItems(
+              tx,
+              {
+                tenantId: p.tenantId,
+                documentId: p.documentId,
+                jobId: p.jobId,
+              },
+              'alt_text',
+              page,
+              review.map((f) => ({
+                elementRef: f.element_ref,
+                confidence: f.confidence,
+                proposed: {
+                  status: f.status,
+                  alt: f.alt,
+                  decorative: f.decorative,
+                  long_description: f.long_description,
+                  source: f.source,
+                  model: f.model,
+                  prompt_version: f.prompt_version,
+                  crop: f.crop,
+                  note: f.note,
+                },
+              }))
+            );
+          });
+          await this.send(
+            jobEvent({
+              type: 'page.described',
+              ...base,
+              duration_ms: Date.now() - began,
+              detail: {
+                ...result.describer,
+                needs_review: review.length,
+                figures: result.figures.map((f) => ({
+                  ...f,
+                  long_description: f.long_description?.slice(0, 500) ?? null,
+                })),
+              },
+            })
+          );
+          return {
+            described: true,
+            qa: result.figures
+              .filter((f) => f.status === 'described' && f.confidence !== null)
+              .map((f) => ({
+                element_id: f.element_ref,
+                page_number: page,
+                kind: 'figure' as const,
+                confidence: f.confidence as number,
+                finding: `alt text written by ${f.source}; pending human review`,
+                model: f.model ?? result.describer.model ?? 'unknown',
+                prompt_version:
+                  f.prompt_version ??
+                  result.describer.prompt_version ??
+                  'unknown',
+              })),
+          };
+        }
+      );
+    } catch (error) {
+      const code = errorCodeOf(error);
+      const message = errorMessageOf(error);
+      return step.do(
+        `${name} failed`,
+        STEP_RETRIES,
+        async (): Promise<Pick<PageOutcome, 'described' | 'qa'>> => {
+          await this.send(
+            jobEvent({
+              type: 'page.describe_failed',
+              job_id: p.jobId,
+              tenant_id: p.tenantId,
+              step: name,
+              page,
+              error_code: code,
+              detail: { message },
+            })
+          );
+          return { described: false };
+        }
+      );
+    }
+  }
+
+  /** Tag one page (with the OCR text when OCR ran), or record it failed once its retries run out. */
+  private async tagPage(
+    step: WorkflowStep,
+    p: RemediateParams,
+    page: number,
+    lang: string,
+    ocr: OcrSummary | null = null
   ): Promise<PageOutcome> {
     const env = this.env;
     const db = <T>(fn: Parameters<typeof withTenant<T>>[2]) =>
@@ -486,8 +896,11 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
                 attempts: ctx.attempt,
               })
             );
+            const ocrDone = ocr?.status === 'done';
             const source = await env.PAGES.get(
-              pageKey(p.tenantId, p.jobId, page)
+              ocrDone
+                ? ocrPageKey(p.tenantId, p.jobId, page)
+                : pageKey(p.tenantId, p.jobId, page)
             );
             if (!source)
               throw permanent('PAGE_MISSING', `page ${page} is not in R2`);
@@ -497,12 +910,25 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               lang,
             });
             if (p.debugFailPages?.includes(page)) query.set('fail', '1');
+            // With OCR text, the engine gets it beside the page (TagOptions' page_text).
+            const init: RequestInit = ocrDone
+              ? {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    pdf_b64: Buffer.from(await source.arrayBuffer()).toString(
+                      'base64'
+                    ),
+                    page_text: ocr.pageText,
+                  }),
+                }
+              : {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/pdf' },
+                  body: await source.arrayBuffer(),
+                };
             const response = await ensureOk(
-              await callPipeline(env, `/tag-page?${query}`, {
-                method: 'POST',
-                headers: { 'content-type': 'application/pdf' },
-                body: await source.arrayBuffer(),
-              }),
+              await callPipeline(env, `/tag-page?${query}`, init),
               `tag page ${page}`
             );
             const engine = response.headers.get('x-engine');
@@ -666,6 +1092,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       pages: { total: number; succeeded: number; failed: number[] };
       files: FileEntry[];
       validation: ValidationSummary;
+      qa: QaEntry[];
       timeline: TimelineEntry[];
     }
   ): Promise<EvidenceSummary> {
@@ -703,7 +1130,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
           pages: run.pages,
           files: run.files,
           validation,
-          qa: [],
+          qa: run.qa,
           timeline: run.timeline,
           started_at: run.started,
           completed_at: now(),

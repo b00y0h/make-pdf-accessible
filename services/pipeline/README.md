@@ -2,17 +2,17 @@
 
 The core of the remediation pipeline (`docs/REMEDIATION-PIPELINE-SPECS.md`, Specs 2 and 4). Every pipeline step imports it as `mpa_pipeline`.
 
-| Module                 | What it holds                                                                                                                                               |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mpa_pipeline.models`  | Frozen Pydantic v2 models: `JobStatus`, `Profile`, `PageText`, `TagOptions`, `TaggedPage`, `DocMeta`, `EngineCapabilities`, `QAElement`, `EvidenceManifest` |
-| `mpa_pipeline.engines` | The `EngineAdapter` protocol, `EngineError`, the engine registry and `FakeEngine`                                                                           |
-| `mpa_pipeline.recipe`  | The recipe fingerprint that keys the artifact cache (ADR-0001)                                                                                              |
-| `mpa_pipeline.storage` | The `{tenant_id}/{kind}/...` S3 key layout (ADR-0008)                                                                                                       |
-| `mpa_pipeline.validation` | veraPDF runner, report parser and the `validator-verapdf` HTTP service (Spec 4)                                                                         |
-| `mpa_pipeline.evidence` | Evidence pack v1: assemble, sign, store with Object Lock, verify offline (Spec 4, ADR-0004)                                                                |
-| `mpa_pipeline.signing` | Manifest signers: `KmsSigner` (prod, and moto locally) and `LocalKeySigner`                                                                                 |
-| `mpa_pipeline.tasks`   | The `pipeline` Container's HTTP server (`python -m mpa_pipeline.tasks.server`): split, tag-page, merge and evidence for the `remediate` Workflow (Spec 5) |
-| `mpa_pipeline.aws`     | boto3 sessions from IAM Roles Anywhere certificates (ADR-0013)                                                                                               |
+| Module                    | What it holds                                                                                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mpa_pipeline.models`     | Frozen Pydantic v2 models: `JobStatus`, `Profile`, `PageText`, `TagOptions`, `TaggedPage`, `DocMeta`, `EngineCapabilities`, `QAElement`, `EvidenceManifest` |
+| `mpa_pipeline.engines`    | The `EngineAdapter` protocol, `EngineError`, the engine registry and `FakeEngine`                                                                           |
+| `mpa_pipeline.recipe`     | The recipe fingerprint that keys the artifact cache (ADR-0001)                                                                                              |
+| `mpa_pipeline.storage`    | The `{tenant_id}/{kind}/...` S3 key layout (ADR-0008)                                                                                                       |
+| `mpa_pipeline.validation` | veraPDF runner, report parser and the `validator-verapdf` HTTP service (Spec 4)                                                                             |
+| `mpa_pipeline.evidence`   | Evidence pack v1: assemble, sign, store with Object Lock, verify offline (Spec 4, ADR-0004)                                                                 |
+| `mpa_pipeline.signing`    | Manifest signers: `KmsSigner` (prod, and moto locally) and `LocalKeySigner`                                                                                 |
+| `mpa_pipeline.tasks`      | The `pipeline` Container's HTTP server (`python -m mpa_pipeline.tasks.server`): split, tag-page, merge and evidence for the `remediate` Workflow (Spec 5)   |
+| `mpa_pipeline.aws`        | boto3 sessions from IAM Roles Anywhere certificates (ADR-0013)                                                                                              |
 
 ## The adapter contract
 
@@ -41,6 +41,19 @@ ruff check . && black --check . && mypy && pytest
 
 `tests/fixtures/generate.py` writes the committed fixtures (`born-digital-40p.pdf`, `scanned-3p.pdf`); `tests/test_fixtures.py` checks that they still match it.
 
+## OCR and alt text (Specs 5B and 6)
+
+- `mpa_pipeline.tasks.ocr`: OCRmyPDF and Tesseract on one page with no text layer
+  (`POST /ocr-page`). Needs the `ocr` extra and the `tesseract` binary; returns the page
+  with a text layer and a `PageText` (paragraphs, mean word confidence) for the engine.
+  Ghostscript is not used.
+- `mpa_pipeline.describe`: alt text for a tagged page's `/Figure` elements
+  (`POST /describe-page`). Figures are cropped with pypdfium2 (not PyMuPDF, which is AGPL).
+  `ALT_TEXT_MODE=stub` (default) writes a placeholder at zero confidence;
+  `ALT_TEXT_MODE=bedrock` asks Claude on Bedrock (`llm` extra, `BEDROCK_MODEL_ALT_TEXT`,
+  prompt `describe/prompts/alt_text.v1.md`); `off` disables the route. Every machine
+  description comes back with `needs_review`, and the Workflow files it as a review item.
+
 ## Validation and evidence (Spec 4)
 
 Two HTTP services sit after merge in the `remediate` Workflow. Both are stateless: the Workflow reads R2 and posts to them.
@@ -49,14 +62,14 @@ Two HTTP services sit after merge in the `remediate` Workflow. Both are stateles
 
 **Evidence** (`mpa_pipeline.evidence.service.handle_evidence`, mounted at `POST /evidence` by the pipeline Container; `Dockerfile.evidence` serves it alone for local use). It takes an `EvidenceRequest` (job, tenant, document hash, recipe, profile, engine, pages, the artifact files with their SHA-256, the validator's response, QA elements, timeline) and writes a pack under `{tenant}/evidence/{sha256}/{recipe}/{job_id}/`:
 
-| File | What it is |
-| --- | --- |
-| `evidence.json` | The record, schema `evidence.v1` (`src/mpa_pipeline/evidence/schema/evidence.v1.json`) |
-| `timeline.jsonl` | Stage events, one per line |
-| `validator/verapdf.json` | The validator's full response, raw report included |
-| `qa/elements.jsonl` | Per-element semantic QA scores (empty until Spec 6) |
-| `manifest.json` | Every file above and every artifact (`artifacts/<path>`) with its SHA-256 |
-| `manifest.sig` | RSASSA-PKCS1-v1_5 SHA-256 signature of `manifest.json` (KMS, RSA-3072) |
+| File                     | What it is                                                                             |
+| ------------------------ | -------------------------------------------------------------------------------------- |
+| `evidence.json`          | The record, schema `evidence.v1` (`src/mpa_pipeline/evidence/schema/evidence.v1.json`) |
+| `timeline.jsonl`         | Stage events, one per line                                                             |
+| `validator/verapdf.json` | The validator's full response, raw report included                                     |
+| `qa/elements.jsonl`      | Per-element semantic QA scores (empty until Spec 6)                                    |
+| `manifest.json`          | Every file above and every artifact (`artifacts/<path>`) with its SHA-256              |
+| `manifest.sig`           | RSASSA-PKCS1-v1_5 SHA-256 signature of `manifest.json` (KMS, RSA-3072)                 |
 
 Every object is written with an explicit Object Lock mode and retain-until date (`GOVERNANCE` in dev and staging, `COMPLIANCE` in prod, 1,095 days by default). `manifest.sig` is written last, so its presence marks a complete pack, and a retried step that finds one returns it instead of writing again. Configuration is by environment variable; see the docstring of `mpa_pipeline/evidence/service.py`.
 

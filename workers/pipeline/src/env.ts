@@ -25,6 +25,19 @@ export interface Env {
   VALIDATOR_URL?: string;
   /** "1" to run the evidence step (Pipeline Spec 4) in the pipeline service. */
   EVIDENCE_ENABLED?: string;
+  /**
+   * OCR for scanned pages (OCRmyPDF and Tesseract in the pipeline service), named in the
+   * recipe, e.g. "ocrmypdf-17". Empty: scanned pages are tagged without OCR.
+   */
+  OCR_ENGINE?: string;
+  /** Pages whose mean OCR word confidence is below this get an ocr_page review item. */
+  OCR_REVIEW_CONFIDENCE?: string;
+  /**
+   * Who writes figure alt text: "stub" (canned text, no cost; the default), "bedrock"
+   * (Claude through Bedrock, BEDROCK_MODEL_ALT_TEXT) or "off". The pipeline service must run
+   * with the same ALT_TEXT_MODE; a mismatch fails the page rather than mislabel the recipe.
+   */
+  ALT_TEXT_MODE?: string;
   /** Tenant used when a request carries no X-Tenant-Id (local only; auth is not built yet). */
   DEV_TENANT_ID?: string;
 
@@ -63,6 +76,11 @@ export interface JobEvent {
     | 'page.tagged'
     | 'page.attempt_failed'
     | 'page.failed'
+    | 'page.ocr'
+    | 'page.ocr_skipped'
+    | 'page.ocr_failed'
+    | 'page.described'
+    | 'page.describe_failed'
     | 'job.completed'
     | 'job.partial'
     | 'job.failed';
@@ -82,6 +100,30 @@ export interface JobEvent {
 }
 
 export const isLocal = (env: Env): boolean => env.ENVIRONMENT === 'local';
+
+export type AltTextMode = 'off' | 'stub' | 'bedrock';
+
+export function altTextMode(env: Env): AltTextMode {
+  const mode = env.ALT_TEXT_MODE || 'stub';
+  if (mode !== 'off' && mode !== 'stub' && mode !== 'bedrock') {
+    throw new Error(`ALT_TEXT_MODE must be off, stub or bedrock, got ${mode}`);
+  }
+  return mode;
+}
+
+/** The alt text model the recipe names: the Bedrock model id, "stub" or "none". */
+export function altTextModel(env: Env): string {
+  const mode = altTextMode(env);
+  if (mode === 'bedrock') return env.BEDROCK_MODEL_ALT_TEXT;
+  return mode === 'stub' ? 'stub' : 'none';
+}
+
+export const ocrEnabled = (env: Env): boolean => Boolean(env.OCR_ENGINE);
+
+export function ocrReviewConfidence(env: Env): number {
+  const value = Number(env.OCR_REVIEW_CONFIDENCE ?? '0.85');
+  return Number.isFinite(value) ? value : 0.85;
+}
 
 export function pageConcurrency(env: Env, tier: Tier): number {
   const table = JSON.parse(env.PAGE_CONCURRENCY_BY_TIER) as Partial<

@@ -38,7 +38,7 @@ def test_page_text_drives_structure_and_language(scanned_pages: list[bytes]) -> 
     text = PageText(
         page_number=1,
         lang="fr",
-        source="textract",
+        source="ocr",
         confidence=0.91,
         blocks=(
             TextBlock(text="Titre", kind="heading", level=2),

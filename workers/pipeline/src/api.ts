@@ -14,6 +14,8 @@
 //   GET  /v1/jobs/:id/original       the uploaded PDF
 //   GET  /v1/jobs/:id/pages/:n/source  one page as split
 //   GET  /v1/jobs/:id/pages/:n/tagged  one page after the tag step
+//   GET  /v1/jobs/:id/pages/:n/ocr     a scanned page after OCR (text layer added)
+//   GET  /v1/jobs/:id/pages/:n/described  one page after the describe step (alt text)
 //
 // Authentication is not built yet: the tenant comes from X-Tenant-Id, or DEV_TENANT_ID when
 // ENVIRONMENT is local. Do not route public traffic here until the edge Worker checks tokens.
@@ -22,7 +24,14 @@ import { withTenant } from './db.ts';
 import { type Env, type Tier, isLocal } from './env.ts';
 import { jobEvent } from './events.ts';
 import { inspectJob } from './inspect.ts';
-import { isUuid, originalKey, pageKey, taggedPageKey } from './keys.ts';
+import {
+  describedPageKey,
+  isUuid,
+  ocrPageKey,
+  originalKey,
+  pageKey,
+  taggedPageKey,
+} from './keys.ts';
 import {
   PROFILES,
   type Profile,
@@ -381,7 +390,7 @@ async function streamObject(
   return new Response(object.body, { headers });
 }
 
-/** One page of a job from the `pages` bucket, as split (`source`) or tagged (`tagged`). */
+/** One page of a job from the `pages` bucket: as split, after OCR, tagged or described. */
 function pageFile(
   env: Env,
   job: JobRow,
@@ -403,7 +412,19 @@ function pageFile(
       taggedPageKey(job.tenant_id, job.id, number),
       `page-${number}-tagged.pdf`
     );
-  throw new HttpError(404, 'NOT_FOUND', 'use source or tagged');
+  if (variant === 'ocr')
+    return streamObject(
+      env.PAGES,
+      ocrPageKey(job.tenant_id, job.id, number),
+      `page-${number}-ocr.pdf`
+    );
+  if (variant === 'described')
+    return streamObject(
+      env.PAGES,
+      describedPageKey(job.tenant_id, job.id, number),
+      `page-${number}-described.pdf`
+    );
+  throw new HttpError(404, 'NOT_FOUND', 'use source, ocr, tagged or described');
 }
 
 export async function handleApi(request: Request, env: Env): Promise<Response> {

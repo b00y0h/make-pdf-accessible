@@ -13,7 +13,8 @@ Then open **http://localhost:8787/**, choose **New job**, pick a PDF and press *
 The console's **Jobs** list links each job to its page (`http://localhost:8787/#/jobs/<id>`), which shows:
 
 - **Steps**: split, pages, merge, validate, evidence and finish, each with its status, number of attempts, start time, duration and a timeline bar. A step with more than one attempt was retried; a failed attempt shows its error code.
-- **Pages**: every page's status and attempts, with retried and failed pages marked. Open a failed page's result to see each attempt and its error. There is one group of columns per engine, so when a second engine runs the same page the two sit side by side. **source** and **tagged** download the page before and after tagging.
+- **Pages**: every page's status and attempts, with retried and failed pages marked. Open a failed page's result to see each attempt and its error. There is one group of columns per engine, so when a second engine runs the same page the two sit side by side. **source** and **tagged** download the page before and after tagging; **ocr** and **described** download it after OCR and after alt text. The **OCR** column shows a scanned page's mean word confidence and word count, and the **Figures** column how many figures got alt text and how many wait for review.
+- **Alt text and review**: every figure's alt text (or long description, or a decorative mark), its confidence, who wrote it (the stub or Claude) and the crop it was written from, plus the scanned pages whose OCR needs a check. Machine alt text is never final: each figure becomes an open `review_items` row, and the page says so.
 - **Validation**: whether veraPDF judged the output compliant, rules and checks passed and failed, and a table of the failed rules (clause, test, failed checks, description).
 - **Evidence pack**: the manifest, and a fresh check of it: the signature is verified against the signing key, every file in the pack is hashed again, and the artifacts it lists are compared with the copies in R2.
 - **Downloads**: the original, the output, the veraPDF report, and the whole view as JSON.
@@ -30,6 +31,7 @@ Stop everything with Ctrl-C. Postgres keeps running in Docker (`docker compose s
 | Node.js                    | 22.12+  | `wrangler dev`, which runs the Worker on the real Workers runtime                                                                                |
 | pnpm                       | 8+      | the Worker's dependencies (`corepack enable` installs it)                                                                                        |
 | Python                     | 3.11+   | the pipeline service; with [uv](https://docs.astral.sh/uv/) (`brew install uv`) the script fetches the pinned 3.12 itself, since macOS ships 3.9 |
+| Tesseract                  | 5+      | OCR for scanned pages (`brew install tesseract`); without it scanned pages are tagged without OCR and the console says so                        |
 
 The first run takes a few minutes: it builds the validator image (Java and veraPDF), creates `services/pipeline/.venv` and installs the Worker's packages. Later runs start in seconds.
 
@@ -43,12 +45,14 @@ pipeline Worker (wrangler dev, :8787) ── Postgres 17 (:5432, row-level secur
   jobs API: hash, cache lookup ──────── R2 buckets (local, .wrangler/state)
   remediate Workflow:
     split ─► page 1 … page N (at most page_concurrency at once) ─► merge
+             each page: OCR (no text layer only) ─► tag ─► describe (alt text)
           ─► validate ─► evidence ─► finish
      │                      │            │
      ▼                      ▼            ▼
 pipeline service (:8080)  validator   evidence step (in the pipeline service)
-split, tag-page, merge    veraPDF     signs with KMS, writes S3 Object Lock
-FakeEngine                (:8090)     moto (:5050)
+split, ocr-page, tag-page veraPDF     signs with KMS, writes S3 Object Lock
+describe-page, merge      (:8090)     moto (:5050)
+FakeEngine, Tesseract
 ```
 
 | Piece                 | Where                                                      | Deployed as (ADR-0013)                                   |
@@ -101,7 +105,19 @@ With `make local` running, in a second terminal:
 make local-e2e
 ```
 
-It checks Pipeline Spec 5's acceptance criteria against the running stack: a 40-page PDF completes with 40 succeeded pages, page concurrency stays within the tier's limit, a page that fails every attempt makes the job `partial`, a second upload of the same bytes is a cache hit with no Workflow, encrypted and non-PDF uploads are refused, and the job carries the veraPDF report and a signed evidence pack.
+It checks Pipeline Spec 5's acceptance criteria against the running stack: a 40-page PDF completes with 40 succeeded pages, page concurrency stays within the tier's limit, a page that fails every attempt makes the job `partial`, a second upload of the same bytes is a cache hit with no Workflow, encrypted and non-PDF uploads are refused, the job carries the veraPDF report and a signed evidence pack, and a scanned document gets OCR on its text page and review-flagged alt text on its picture page.
+
+## OCR and alt text
+
+Pages with no text layer go through OCRmyPDF and Tesseract first (no Ghostscript: plain PDF output, pdfium rasteriser). The recognised paragraphs go to the engine with the page, so a scanned page is tagged as text rather than as one image. Pages whose mean word confidence is under `OCR_REVIEW_CONFIDENCE` (0.85), or where OCR found no words, get an `ocr_page` review item.
+
+After tagging, the describe step crops each `/Figure` from the page and writes alt text to it. Locally it uses a **stub** that writes a fixed placeholder at 0% confidence, so nothing costs money. To try real descriptions from Claude on Bedrock:
+
+```bash
+ALT_TEXT_MODE=bedrock AWS_PROFILE=<your profile> make local
+```
+
+That calls `BEDROCK_MODEL_ALT_TEXT` (default `us.anthropic.claude-opus-5-5`) with your AWS credentials, so it costs money, and needs model access in that account (the AWS dev account's Bedrock quota case for Claude 5.x was still open on 2026-12-07). `ALT_TEXT_MODE=off` skips the step. The mode is part of the recipe, so stub output and Claude output never share a cache entry. Every description, stub or Claude, is an open review item until a person approves it (legal review register L10).
 
 ## Options
 

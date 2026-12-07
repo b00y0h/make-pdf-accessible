@@ -73,7 +73,7 @@ class PageText(Model):
     page_number: int = Field(ge=1)
     lang: str | None = None
     blocks: tuple[TextBlock, ...] = ()
-    source: Literal["text_layer", "textract"]
+    source: Literal["text_layer", "ocr"]
     confidence: float | None = Field(default=None, ge=0, le=1)
 
 

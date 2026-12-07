@@ -17,6 +17,9 @@ export class PipelineContainer extends Container<Env> {
       MPA_ENGINE: env.ENGINE_NAME,
       EVIDENCE_ENABLED: env.EVIDENCE_ENABLED ?? '0',
       MPA_DEBUG_FAULTS: env.ENVIRONMENT === 'local' ? '1' : '0',
+      // The describe step must run the mode the recipe names (remediate.ts checks it).
+      ALT_TEXT_MODE: env.ALT_TEXT_MODE || 'stub',
+      BEDROCK_MODEL_ALT_TEXT: env.BEDROCK_MODEL_ALT_TEXT,
     };
   }
 }
