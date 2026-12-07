@@ -12,11 +12,13 @@ on:
   pull_request:
     paths:
       - 'infra/alchemy/**'
+      - 'workers/edge/**'
       - '.github/workflows/infra-ci.yml'
   push:
     branches: [main]
     paths:
       - 'infra/alchemy/**'
+      - 'workers/edge/**'
       - '.github/workflows/infra-ci.yml'
   workflow_dispatch:
     inputs:
@@ -38,6 +40,7 @@ on:
           - platform
           - account
           - marketing
+          - api
           - marketing-preview
       action:
         description: 'plan reads the real account with the plan role; deploy changes it'
@@ -90,10 +93,15 @@ jobs:
       - name: Install
         run: |
           pnpm install --ignore-workspace --frozen-lockfile
+          (cd ../../workers/edge && pnpm install --ignore-workspace --frozen-lockfile)
           python -m pip install "moto[server]==${MOTO_VERSION}"
 
       - name: Typecheck
         run: pnpm typecheck
+
+      - name: Edge Worker typecheck and tests
+        working-directory: workers/edge
+        run: pnpm check
 
       - name: Unit tests
         run: pnpm test
@@ -168,6 +176,11 @@ jobs:
       - name: Install
         run: pnpm install --ignore-workspace --frozen-lockfile
 
+      - name: Install the edge Worker
+        if: inputs.stack == 'api'
+        working-directory: workers/edge
+        run: pnpm install --ignore-workspace --frozen-lockfile
+
       - name: Build the marketing site
         if: inputs.stack == 'marketing'
         working-directory: .
@@ -186,7 +199,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ "$STACK" = platform ] || [ "$STACK" = marketing ]; then
+          if [ "$STACK" = platform ] || [ "$STACK" = marketing ] || [ "$STACK" = api ]; then
             if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
               echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set on the ${{ inputs.environment }}-infrastructure environment (infra/alchemy/README.md, Cloudflare)."
               exit 1

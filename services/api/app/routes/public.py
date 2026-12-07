@@ -8,15 +8,17 @@ These routes need no API key or session. Each one:
    form can show, and never echoes what the visitor typed;
 3. returns 400 when ``CAPTCHA_PROVIDER`` is set and no ``captcha_token`` came;
 4. applies its rate limit, counting only requests that got this far;
-5. hands the request to the lead sink and returns 202.
+5. hands the request to the lead sink and returns 202, or 503 when the sink
+   could not store it.
 
-Rate limits live in memory, per process. On Lambda every warm instance keeps its
-own counts, so the limits are a courtesy for the scaffold, not a guarantee. A
-durable limiter is needed before these routes are enabled in production.
+Rate limits live in memory, per process. Deployed on Cloudflare, the edge
+Worker (``workers/edge``) sends every request to one Container instance, so the
+counts are exact while it runs and start again after it sleeps. A shared limiter
+is needed before the API scales past one instance.
 
 The client IP is the first ``X-Forwarded-For`` entry, falling back to the peer
-address. A client can set that header itself unless the edge overwrites it, so
-which hop to trust has to be settled before ``PUBLIC_LEADS_ENABLED`` goes on.
+address. The edge Worker replaces whatever the client sent with the IP
+Cloudflare saw (``CF-Connecting-IP``), so a visitor cannot choose their own key.
 
 The PDF check routes (``/pdf-check*``) follow steps 1, 2 and 4 but take no
 CAPTCHA (the check form sends no token) and return 200 with the check's data.
@@ -50,6 +52,7 @@ from ..services import pdf_check
 from ..services.public_intake import (
     IntakeRecord,
     LeadSink,
+    LeadSinkUnavailable,
     forward_to_crm,
     get_lead_sink,
     verify_captcha,
@@ -328,6 +331,19 @@ def _require_captcha(token: Optional[str], ip: str) -> None:
         )
 
 
+_SINK_DOWN = (
+    "We could not send your request just now. Please try again in a few minutes."
+)
+
+
+async def _forward(record: IntakeRecord, sink: LeadSink) -> None:
+    """Hand the record to the sink off the event loop; 503 when it was not stored."""
+    try:
+        await run_in_threadpool(forward_to_crm, record, sink)
+    except LeadSinkUnavailable:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, _SINK_DOWN) from None
+
+
 def _request_schema(model: type[BaseModel]) -> dict:
     return {
         "requestBody": {
@@ -370,7 +386,7 @@ async def request_site_report(
         )
 
     report_id = str(uuid.uuid4())
-    forward_to_crm(
+    await _forward(
         IntakeRecord(
             kind="site_report",
             record_id=report_id,
@@ -416,7 +432,7 @@ async def create_lead(
         )
 
     lead_id = str(uuid.uuid4())
-    forward_to_crm(
+    await _forward(
         IntakeRecord(
             kind="lead",
             record_id=lead_id,

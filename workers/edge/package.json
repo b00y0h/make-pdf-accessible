@@ -1,0 +1,25 @@
+{
+  "name": "@mpa/edge-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The API's edge Worker and the api Container class (ADR-0013); deployed by infra/alchemy/stacks/api.ts",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "pnpm@8.15.0",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "tsc --noEmit && vitest run"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "0.3.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@types/node": "24.19.4",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

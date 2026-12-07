@@ -145,7 +145,7 @@ describe('Resolve environment step (AC-1, AC-2)', () => {
       assert.deepEqual(r.githubEnv, {
         NEXT_PUBLIC_SITE_ENV: env,
         NEXT_PUBLIC_SITE_URL: `https://${env}.makepdfaccessible.com`,
-        NEXT_PUBLIC_API_BASE_URL: `https://api-${env}.makepdfaccessible.com`,
+        NEXT_PUBLIC_API_BASE_URL: `https://pdf-accessibility-${env}-api.pdf-accessible-nonprod.workers.dev`,
         NEXT_PUBLIC_APP_URL: `https://dashboard-${env}.makepdfaccessible.com`,
       });
       assert.equal(r.githubOutput.environment, env);
