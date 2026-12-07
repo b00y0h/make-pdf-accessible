@@ -150,3 +150,23 @@ def test_a_plaintext_password_still_logs_in(owner: Engine, app: Engine) -> None:
             assert conn.execute(text("SELECT current_user")).scalar() == "app_rw"
     finally:
         fresh.dispose()
+
+
+def test_a_key_from_before_per_hash_ids_is_kept(app: Engine) -> None:
+    """A key whose row has the old per-slug id is refreshed, not inserted again."""
+    slug = f"deploylegacy-{uuid.uuid4().hex[:6]}"
+    digest = hash_api_key(f"mpa_{uuid.uuid4().hex}")
+    first = deployed.provision_test_tenant(
+        app, slug=slug, name="t", plan="team", api_key_sha256=digest
+    )
+    with tenant_transaction(app, first.tenant_id) as conn:
+        conn.execute(
+            text("UPDATE api_keys SET id = :old, revoked_at = now()"),
+            {"old": uuid.uuid4()},
+        )
+    deployed.provision_test_tenant(
+        app, slug=slug, name="t", plan="team", api_key_sha256=digest
+    )
+    with tenant_transaction(app, first.tenant_id) as conn:
+        rows = conn.execute(text("SELECT revoked_at FROM api_keys")).all()
+    assert len(rows) == 1 and rows[0].revoked_at is None
