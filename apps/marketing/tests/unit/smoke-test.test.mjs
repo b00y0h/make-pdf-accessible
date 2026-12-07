@@ -19,8 +19,9 @@ const GOOD_HEADERS = {
   'x-frame-options': 'DENY',
 };
 
-// A server that behaves like the CloudFront distribution. `overrides` breaks one thing at a time.
-function startServer(overrides = {}) {
+// A server that behaves like the deployed site. `overrides` breaks one thing at a time. With
+// `wwwFor` set to the apex host, it plays the www host instead: every path 301s to the apex.
+function startServer(overrides = {}, wwwFor = null) {
   const config = {
     status: { '/': 200, '/pricing/': 200, '/free-report/': 200 },
     headers: { ...GOOD_HEADERS },
@@ -33,13 +34,13 @@ function startServer(overrides = {}) {
   const requests = [];
   const server = createServer((req, res) => {
     requests.push(req.url);
-    const apex = `127.0.0.1:${server.address().port}`;
-    if (req.url === '/pricing') {
+    const apex = wwwFor;
+    if (wwwFor) {
       const headers = {};
       const location =
         typeof config.wwwLocation === 'function'
           ? config.wwwLocation(apex)
-          : (config.wwwLocation ?? `https://${apex}/pricing/`);
+          : (config.wwwLocation ?? `https://${apex}${req.url}`);
       if (location !== false) headers.location = location;
       res.writeHead(config.wwwStatus, headers);
       res.end();
@@ -71,20 +72,24 @@ function startServer(overrides = {}) {
 
 async function check(overrides, options = {}) {
   const server = await startServer(overrides);
+  const apex = server.base.replace('http://', '');
+  const www = await startServer(overrides, apex);
   try {
     const result = await runSmokeChecks({
       siteUrl: server.base,
       expectWwwRedirect: WWW_HOST,
-      wwwBaseUrl: server.base,
+      wwwBaseUrl: www.base,
       ...options,
     });
     return {
       ...result,
       requests: server.requests,
-      apex: server.base.replace('http://', ''),
+      wwwRequests: www.requests,
+      apex,
     };
   } finally {
     await server.close();
+    await www.close();
   }
 }
 
@@ -104,13 +109,13 @@ describe('runSmokeChecks', () => {
     assert.ok(result.passes.length >= 8, JSON.stringify(result.passes));
   });
 
-  test('requests a random /smoke-missing-<id>/ path and the www /pricing path', async () => {
+  test('requests a random /smoke-missing-<id>/ path and the www /pricing/ path', async () => {
     const result = await check({});
     const missing = result.requests.filter((url) =>
       /^\/smoke-missing-[a-z0-9]+\/$/.test(url)
     );
     assert.equal(missing.length, 1, JSON.stringify(result.requests));
-    assert.ok(result.requests.includes('/pricing'));
+    assert.deepEqual(result.wwwRequests, ['/pricing/']);
   });
 
   test('a trailing slash on the site URL does not double the slash', async () => {
@@ -184,8 +189,8 @@ describe('runSmokeChecks', () => {
     assertOnlyFailure(result, /location/);
   });
 
-  test('fails when the www redirect drops the trailing slash (two hops)', async () => {
-    // Same server, same port: only the missing trailing slash differs.
+  test('fails when the www redirect drops the trailing slash', async () => {
+    // Same apex host: only the missing trailing slash differs.
     const result = await check({
       wwwLocation: (apex) => `https://${apex}/pricing`,
     });
@@ -205,7 +210,7 @@ describe('runSmokeChecks', () => {
     const result = await check({ wwwStatus: 200 }, { expectWwwRedirect: '' });
     assert.deepEqual(result.failures, []);
     assert.equal(result.passes.length, 7, JSON.stringify(result.passes));
-    assert.ok(!result.requests.includes('/pricing'));
+    assert.deepEqual(result.wwwRequests, []);
   });
 
   test('reports an unreachable site as a failure instead of throwing', async () => {
@@ -236,15 +241,18 @@ function runCli(env) {
 
 describe('smoke-test.mjs command line', () => {
   let good;
+  let goodWww;
   let bad;
   before(async () => {
     good = await startServer({});
+    goodWww = await startServer({}, good.base.replace('http://', ''));
     bad = await startServer({
       headers: { ...GOOD_HEADERS, 'x-frame-options': 'SAMEORIGIN' },
     });
   });
   after(async () => {
     await good.close();
+    await goodWww.close();
     await bad.close();
   });
 
@@ -252,7 +260,7 @@ describe('smoke-test.mjs command line', () => {
     const { code, output } = await runCli({
       SITE_URL: good.base,
       EXPECT_WWW_REDIRECT: WWW_HOST,
-      SMOKE_WWW_BASE_URL: good.base,
+      SMOKE_WWW_BASE_URL: goodWww.base,
     });
     assert.equal(code, 0, output);
     assert.match(output, /All 9 smoke checks passed/);
