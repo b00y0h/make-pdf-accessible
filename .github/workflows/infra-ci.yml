@@ -272,16 +272,23 @@ jobs:
           fi
           node scripts/smoke-api.mjs "$API" "$ORIGIN"
 
-      - name: Smoke-test the pipeline
+      - name: Prepare the pipeline smoke test
         if: inputs.stack == 'pipeline' && inputs.action == 'deploy' && inputs.environment != 'prod'
         working-directory: .
         env:
           STAGE: ${{ steps.target.outputs.stage }}
           DATABASE_MIGRATOR_URL: ${{ secrets.DATABASE_MIGRATOR_URL }}
         run: |
-          # A small crawl of this environment's marketing site and a one-page remediation, as
-          # the ci-smoke tenant (its API key is derived and masked; mpa_db.deployed).
-          SITE="https://pdf-accessibility-$STAGE-marketing.pdf-accessible-nonprod.workers.dev"
-          mpa-db smoke-env --site "$SITE"
+          # The ci-smoke tenant and its site, this environment's marketing site; the API key is
+          # derived and masked (mpa_db.deployed) and reaches the next step through $GITHUB_ENV.
+          mpa-db smoke-env --site "https://pdf-accessibility-$STAGE-marketing.pdf-accessible-nonprod.workers.dev"
+
+      - name: Smoke-test the pipeline
+        if: inputs.stack == 'pipeline' && inputs.action == 'deploy' && inputs.environment != 'prod'
+        working-directory: .
+        env:
+          STAGE: ${{ steps.target.outputs.stage }}
+        run: |
+          # A small crawl of the marketing site and a one-page remediation.
           node infra/alchemy/scripts/smoke-pipeline.mjs \
             "https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev"
