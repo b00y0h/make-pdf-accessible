@@ -8,10 +8,10 @@ mpa-db set-app-password   give app_rw LOGIN and the password in APP_RW_PASSWORD
 mpa-db seed               demo tenant, user and API key (local databases only)
 
 Deployed (the ``database`` workflow and the infrastructure deploy; mpa_db.deployed):
-mpa-db deploy             migrate, enable app_rw (password derived from the migrator
-                          URL unless APP_RW_PASSWORD is set), check RLS
-mpa-db app-env            put DATABASE_APP_URL and DATABASE_APP_POOLED_URL, masked, in
-                          $GITHUB_ENV for later steps
+mpa-db deploy             migrate, enable app_rw and auth_rw (passwords derived from
+                          the migrator URL unless APP_RW_PASSWORD is set), check RLS
+mpa-db app-env            put DATABASE_APP_URL, DATABASE_APP_POOLED_URL and
+                          DATABASE_AUTH_URL, masked, in $GITHUB_ENV for later steps
 mpa-db provision-test-tenant --slug S --plan P --api-key-sha256 H [--site URL]
                           a tenant and an API key (given by its hash) for trying a stage
 mpa-db smoke-env --site URL
@@ -120,7 +120,8 @@ def _deployed(args: argparse.Namespace) -> int:
     if args.command == "deploy":
         migrate()
         set_app_password(unquote(urlsplit(urls.direct).password or ""))
-        print("migrated; app_rw can log in")
+        set_app_password(unquote(urlsplit(urls.auth).password or ""), "auth_rw")
+        print("migrated; app_rw and auth_rw can log in")
         return check_rls()
     if args.command == "app-env":
         deployed.export_github_env(urls)

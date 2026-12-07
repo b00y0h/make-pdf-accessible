@@ -14,6 +14,7 @@ on:
       - 'infra/alchemy/**'
       - 'workers/edge/**'
       - 'workers/pipeline/**'
+      - 'workers/auth/**'
       - '.github/workflows/infra-ci.yml'
   push:
     branches: [main]
@@ -21,6 +22,7 @@ on:
       - 'infra/alchemy/**'
       - 'workers/edge/**'
       - 'workers/pipeline/**'
+      - 'workers/auth/**'
       - '.github/workflows/infra-ci.yml'
   workflow_dispatch:
     inputs:
@@ -103,6 +105,7 @@ jobs:
           pnpm install --ignore-workspace --frozen-lockfile
           (cd ../../workers/edge && pnpm install --ignore-workspace --frozen-lockfile)
           (cd ../../workers/pipeline && pnpm install --ignore-workspace --frozen-lockfile)
+          (cd ../../workers/auth && pnpm install --ignore-workspace --frozen-lockfile)
           python -m pip install "moto[server]==${MOTO_VERSION}"
 
       - name: Typecheck
@@ -193,6 +196,11 @@ jobs:
       - name: Install the pipeline Worker
         if: inputs.stack == 'pipeline'
         working-directory: workers/pipeline
+        run: pnpm install --ignore-workspace --frozen-lockfile
+
+      - name: Install the auth Worker
+        if: inputs.stack == 'pipeline'
+        working-directory: workers/auth
         run: pnpm install --ignore-workspace --frozen-lockfile
 
       - uses: actions/setup-python@v7
