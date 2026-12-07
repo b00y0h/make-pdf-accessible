@@ -220,14 +220,17 @@ def _check_imports(site_id: str) -> None:
 
     (url,) = _sql(
         "SELECT url FROM inventory_items WHERE site_id = :s AND removed_at IS NULL"
-        " AND NOT ('external' = ANY(source_flags)) ORDER BY url LIMIT 1",
+        " AND NOT ('external' = ANY(source_flags)) AND url NOT LIKE '%?%'"
+        " ORDER BY url LIMIT 1",
         s=site_id,
     )[0]
+    # GA4 page paths carry no query string, so pick a document without one.
     path = urlsplit(url).path
     ga4 = f'# GA4 export\n\nPage path and screen class,Views\n{path},"1,234"\n'
     status, body = _post_text(f"{API}/v1/sites/{site_id}/imports?kind=ga4", ga4)
     assert status == 201, body
-    assert body["import"]["matched"] >= 1 and body["import"]["triage"]["complete"]
+    assert body["import"]["matched"] >= 1, (url, body)
+    assert body["import"]["triage"]["complete"], body
     views = _sql("SELECT views_90d FROM inventory_items WHERE url = :u", u=url)
     assert views[0][0] == 1234
 
