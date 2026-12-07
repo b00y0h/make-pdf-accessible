@@ -1,4 +1,4 @@
-import { danger, fail, warn, message, markdown } from 'danger';
+import { danger, fail, warn, message, markdown, schedule } from 'danger';
 
 // ==============
 // Configuration
@@ -220,7 +220,44 @@ const checkSecurity = () => {
 // Dependency Checks
 // ======================
 
-const checkDependencies = () => {
+// Top-level package.json fields that a lockfile records. A change to any other
+// field (scripts, name, description, engines...) leaves the lockfile as it is.
+const LOCKED_PACKAGE_FIELDS = new Set([
+  'dependencies',
+  'devDependencies',
+  'peerDependencies',
+  'optionalDependencies',
+  'bundledDependencies',
+  'bundleDependencies',
+  'dependenciesMeta',
+  'peerDependenciesMeta',
+  'overrides',
+  'pnpm',
+  'resolutions',
+  'packageManager',
+]);
+
+// Whether a changed package.json alters a field its lockfile records. Anything
+// that can't be compared field by field (a created or deleted file, JSON that
+// won't parse, a root-level replacement) counts as a dependency change.
+const changesLockedFields = async (file: string): Promise<boolean> => {
+  if (!danger.git.modified_files.includes(file)) return true;
+  try {
+    const patch = await danger.git.JSONPatchForFile(file);
+    if (!patch) return true;
+    return patch.diff.some(({ path }) => {
+      const field = path.split('/')[1];
+      return (
+        !field ||
+        LOCKED_PACKAGE_FIELDS.has(field.replace(/~1/g, '/').replace(/~0/g, '~'))
+      );
+    });
+  } catch {
+    return true;
+  }
+};
+
+const checkDependencies = async () => {
   const packageJsonChanged = hasChangesInPath('package.json');
   const requirementsChanged = hasChangesInPath('requirements.txt');
   const pyprojectChanged = hasChangesInPath('pyproject.toml');
@@ -229,7 +266,7 @@ const checkDependencies = () => {
   // own lockfile beside package.json: package-lock.json for npm (the WordPress
   // plugin's e2e tests) or pnpm-lock.yaml for pnpm (infra/alchemy).
   const changedFiles = getChangedFiles();
-  const unlockedPackageJsons = changedFiles
+  const lockfileMissing = changedFiles
     .filter((file) => file.endsWith('package.json'))
     .filter(
       (file) =>
@@ -239,6 +276,12 @@ const checkDependencies = () => {
         ) &&
         !changedFiles.includes(file.replace(/package\.json$/, 'pnpm-lock.yaml'))
     );
+  // Only a dependency change needs a lockfile change: editing scripts alone
+  // doesn't touch the lockfile.
+  const unlockedPackageJsons: string[] = [];
+  for (const file of lockfileMissing) {
+    if (await changesLockedFields(file)) unlockedPackageJsons.push(file);
+  }
 
   if (unlockedPackageJsons.length > 0) {
     fail(
@@ -400,7 +443,7 @@ checkDocumentation();
 
 // Security and dependencies
 checkSecurity();
-checkDependencies();
+schedule(checkDependencies());
 
 // Infrastructure and deployment
 checkInfrastructure();
