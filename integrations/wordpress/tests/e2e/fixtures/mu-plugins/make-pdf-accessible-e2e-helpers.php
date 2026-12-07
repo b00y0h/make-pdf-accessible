@@ -34,3 +34,124 @@ add_action('init', function () {
         wp_send_json(['ok' => true]);
     }
 }, 1);
+
+/*
+ * Publish-back: a fake Make PDF Accessible API at https://api.e2e.test, answered in process
+ * through pre_http_request, so no request leaves the test site. Every call is logged in the
+ * option make_pdf_accessible_e2e_api_log.
+ */
+const MAKE_PDF_ACCESSIBLE_E2E_API = 'https://api.e2e.test';
+
+function make_pdf_accessible_e2e_reply($status, $body, $type = 'application/json') {
+    return [
+        'headers' => ['content-type' => $type],
+        'body' => is_string($body) ? $body : wp_json_encode($body),
+        'response' => ['code' => $status, 'message' => ''],
+        'cookies' => [],
+        'filename' => null,
+    ];
+}
+
+add_filter('pre_http_request', function ($pre, $args, $url) {
+    if (strpos($url, MAKE_PDF_ACCESSIBLE_E2E_API . '/') !== 0) {
+        return $pre;
+    }
+    $method = isset($args['method']) ? $args['method'] : 'GET';
+    $path = (string) wp_parse_url($url, PHP_URL_PATH);
+    $query = (string) wp_parse_url($url, PHP_URL_QUERY);
+    $log = get_option('make_pdf_accessible_e2e_api_log', []);
+    $auth = isset($args['headers']['Authorization']) ? $args['headers']['Authorization'] : '';
+    $log[] = [
+        'method' => $method,
+        'path' => $path,
+        'query' => $query,
+        'auth' => $auth,
+        'body' => $method === 'POST' && strpos($path, '/v1/jobs') === 0 ? strlen($args['body']) : $args['body'],
+    ];
+    update_option('make_pdf_accessible_e2e_api_log', $log, false);
+    if ($auth !== 'Bearer mpa_conn_e2e') {
+        return make_pdf_accessible_e2e_reply(401, ['error_code' => 'INVALID_API_KEY', 'message' => 'bad key']);
+    }
+
+    $job = function ($id, $status) {
+        return [
+            'id' => $id,
+            'document_id' => '00000000-0000-4000-8000-00000000d0c0',
+            'status' => $status,
+            'links' => $status === 'completed'
+                ? ['output' => MAKE_PDF_ACCESSIBLE_E2E_API . "/v1/jobs/$id/output"]
+                : [],
+        ];
+    };
+    $pdf_job = '00000000-0000-4000-8000-0000000000a1';
+    $html_job = '00000000-0000-4000-8000-0000000000b2';
+
+    if ($method === 'GET' && $path === '/v1/connectors/me') {
+        return make_pdf_accessible_e2e_reply(200, ['connector' => ['id' => 'c1', 'name' => 'E2E site']]);
+    }
+    if ($method === 'POST' && $path === '/v1/jobs') {
+        $html = strpos($query, 'profile=html_first') !== false;
+        return make_pdf_accessible_e2e_reply(202, $job($html ? $html_job : $pdf_job, 'queued'));
+    }
+    if ($method === 'GET' && preg_match('#^/v1/jobs/([0-9a-f-]+)$#', $path, $m)) {
+        return make_pdf_accessible_e2e_reply(200, $job($m[1], 'completed'));
+    }
+    if ($method === 'GET' && $path === "/v1/jobs/$pdf_job/output") {
+        return make_pdf_accessible_e2e_reply(200, "%PDF-1.7\n% E2E-TAGGED-PDF\n%%EOF\n", 'application/pdf');
+    }
+    if ($method === 'GET' && $path === "/v1/jobs/$html_job/output") {
+        return make_pdf_accessible_e2e_reply(
+            200,
+            '<!doctype html><html lang="en"><head><title>x</title><script>alert(1)</script></head>'
+            . '<body><main><h1>E2E Handbook</h1><p>E2E-HTML-BODY</p><script>alert(2)</script></main></body></html>',
+            'text/html; charset=utf-8'
+        );
+    }
+    if ($method === 'POST' && $path === '/v1/publications') {
+        return make_pdf_accessible_e2e_reply(201, ['publication' => json_decode($args['body'], true)]);
+    }
+    return make_pdf_accessible_e2e_reply(404, ['error_code' => 'NOT_FOUND', 'message' => $path]);
+}, 10, 3);
+
+add_action('init', function () {
+    // ?e2e_upload_pdf=name: a new PDF attachment; answers its id and URL.
+    if (isset($_GET['e2e_upload_pdf'])) {
+        require_once WP_PLUGIN_DIR . '/make-pdf-accessible/tests/fixtures/pdf-builder.php';
+        $name = sanitize_file_name(wp_unslash($_GET['e2e_upload_pdf']));
+        $upload = wp_upload_bits("$name.pdf", null, make_pdf_accessible_test_build_pdf(make_pdf_accessible_test_text_objects()));
+        $id = wp_insert_attachment(['post_mime_type' => 'application/pdf', 'post_title' => $name, 'post_status' => 'inherit'], $upload['file']);
+        wp_send_json(['id' => $id, 'url' => wp_get_attachment_url($id)]);
+    }
+    // ?e2e_complete=ID: what WP-Cron would run after the webhook or the poll.
+    if (isset($_GET['e2e_complete'])) {
+        do_action('make_pdf_accessible_complete', absint($_GET['e2e_complete']));
+        wp_send_json(['ok' => true]);
+    }
+    // ?e2e_attachment=ID: the attachment's publish-back state.
+    if (isset($_GET['e2e_attachment'])) {
+        $id = absint($_GET['e2e_attachment']);
+        $page = (int) get_post_meta($id, '_make_pdf_accessible_page_id', true);
+        wp_send_json([
+            'status' => get_post_meta($id, '_make_pdf_accessible_status', true),
+            'job' => get_post_meta($id, '_make_pdf_accessible_job_id', true),
+            'error' => get_post_meta($id, '_make_pdf_accessible_error', true),
+            'url' => wp_get_attachment_url($id),
+            'page' => $page,
+            'page_status' => $page ? get_post_status($page) : null,
+            'page_url' => $page ? get_permalink($page) : null,
+            'page_content' => $page ? get_post_field('post_content', $page) : null,
+        ]);
+    }
+    // ?e2e_publish=ID: publish a page, as an editor would.
+    if (isset($_GET['e2e_publish'])) {
+        wp_publish_post(absint($_GET['e2e_publish']));
+        wp_send_json(['ok' => true, 'url' => get_permalink(absint($_GET['e2e_publish']))]);
+    }
+    // ?e2e_api_log=1: the fake API's calls; ?e2e_api_log=clear forgets them.
+    if (isset($_GET['e2e_api_log'])) {
+        if ($_GET['e2e_api_log'] === 'clear') {
+            delete_option('make_pdf_accessible_e2e_api_log');
+        }
+        wp_send_json(get_option('make_pdf_accessible_e2e_api_log', []));
+    }
+}, 1);
