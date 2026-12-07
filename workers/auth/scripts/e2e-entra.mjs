@@ -66,7 +66,8 @@ async function signIn(browser, { user, providerId, label }) {
   const outcome = { consentPrompt: false, adminApproval: false };
   let passwordTries = 0;
   for (let i = 0; i < 20 && !page.url().startsWith(BASE); i++) {
-    await page.waitForLoadState('networkidle').catch(() => {});
+    await page.waitForLoadState('domcontentloaded').catch(() => {});
+    await page.waitForTimeout(1500); // Microsoft's pages slide in; never go network-idle
     const text = (
       await page
         .locator('body')
