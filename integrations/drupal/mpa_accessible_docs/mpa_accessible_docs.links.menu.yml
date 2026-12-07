@@ -1,0 +1,5 @@
+mpa_accessible_docs.settings:
+  title: 'Make PDF Accessible'
+  description: 'Connector key, publish policy and webhook.'
+  parent: system.admin_config_media
+  route_name: mpa_accessible_docs.settings

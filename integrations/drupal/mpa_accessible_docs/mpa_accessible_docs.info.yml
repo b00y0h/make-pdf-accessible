@@ -1,0 +1,11 @@
+name: 'Make PDF Accessible'
+type: module
+description: 'Makes PDF media accessible with Make PDF Accessible and publishes the result back: the tagged PDF in place, or a page with a 301 from the old address.'
+package: Media
+core_version_requirement: ^10.3 || ^11
+configure: mpa_accessible_docs.settings
+dependencies:
+  - drupal:file
+  - drupal:media
+  - drupal:node
+  - drupal:text

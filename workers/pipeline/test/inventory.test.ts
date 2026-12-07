@@ -8,6 +8,7 @@ import {
   matchInventoryRoute,
   normaliseBaseUrl,
   planCsvLine,
+  planPdfBody,
   summarise,
 } from '../src/inventory.ts';
 import { isCrawlPath } from '../src/crawls.ts';
@@ -39,6 +40,9 @@ describe('inventory routes', () => {
     expect(matchInventoryRoute('GET', `/v1/sites/${SITE}/plan.csv`)?.kind).toBe(
       'plan'
     );
+    expect(matchInventoryRoute('GET', `/v1/sites/${SITE}/plan.pdf`)?.kind).toBe(
+      'plan_pdf'
+    );
     expect(matchInventoryRoute('GET', `/v1/inventory/items/${ITEM}`)).toEqual({
       kind: 'item',
       itemId: ITEM,
@@ -53,6 +57,7 @@ describe('inventory routes', () => {
   it('leaves the crawl and jobs routes alone', () => {
     expect(isInventoryPath('/v1/sites')).toBe(true);
     expect(isInventoryPath(`/v1/sites/${SITE}/plan.csv`)).toBe(true);
+    expect(isInventoryPath(`/v1/sites/${SITE}/plan.pdf`)).toBe(true);
     expect(isInventoryPath(`/v1/sites/${SITE}/crawls`)).toBe(false);
     expect(isCrawlPath(`/v1/sites/${SITE}/crawls`)).toBe(true);
     expect(isInventoryPath('/v1/jobs')).toBe(false);
@@ -176,15 +181,15 @@ describe('summarise', () => {
     );
     expect(s.items).toBe(13);
     expect(s.pages).toBe(94);
-    expect(s.by_decision.remediate_pdf!.estimated_cost_cents).toBe(1800);
+    expect(s.by_decision.remediate_pdf!.estimated_cost_cents).toBe(1650);
     expect(s.by_decision.review).toMatchObject({
       items: 3,
       pages: 14,
-      estimated_cost_cents: 600,
+      estimated_cost_cents: 550,
     });
     expect(s.by_decision.delete!.estimated_cost_cents).toBe(0);
     expect(s.by_decision.none!.unknown_pages).toBe(2);
-    expect(s.estimated_cost_cents).toBe(2400);
+    expect(s.estimated_cost_cents).toBe(2200);
     expect(s.estimated_manual_cost_cents).toBe(40 * 500);
   });
 });
@@ -219,7 +224,66 @@ describe('plan CSV', () => {
       'team'
     );
     expect(line).toBe(
-      'https://example.edu/a.pdf,"Catalog, 2026",12,convert_html,,1,R-HTML-01,Long text,rules,11.40,,40,'
+      'https://example.edu/a.pdf,"Catalog, 2026",12,convert_html,,1,R-HTML-01,Long text,rules,10.80,,40,'
     );
+  });
+});
+
+describe('planPdfBody', () => {
+  it('sends the totals, the site and each row priced on the plan', () => {
+    const summary = summarise(
+      [
+        {
+          decision: 'remediate_pdf',
+          proposal: null,
+          items: 2,
+          pages: 10,
+          unknown_pages: 0,
+        },
+      ],
+      'team'
+    );
+    const body = planPdfBody(
+      { base_url: 'https://example.edu', name: null, id: SITE },
+      'team',
+      '2027-04-26',
+      summary,
+      [
+        {
+          id: ITEM,
+          url: 'https://example.edu/a.pdf',
+          title: 'A',
+          page_count: 4,
+          decision: 'remediate_pdf',
+          proposal: null,
+          priority: 1,
+          rule_id: 'R-1',
+          rationale: 'why',
+          decided_by: 'rules',
+          owner: 'Registrar',
+          views_90d: 3,
+          last_seen_at: null,
+        },
+      ],
+      new Date('2026-12-07T00:00:00Z')
+    );
+    expect(body).toMatchObject({
+      site: { base_url: 'https://example.edu', name: null },
+      plan: 'team',
+      generated_at: '2026-12-07T00:00:00.000Z',
+      compliance_date: '2027-04-26',
+      totals: { items: 2, pages: 10 },
+      by_decision: { remediate_pdf: { items: 2, pages: 10 } },
+    });
+    const rows = body['rows'] as Record<string, unknown>[];
+    expect(rows[0]).toMatchObject({
+      url: 'https://example.edu/a.pdf',
+      pages: 4,
+      owner: 'Registrar',
+    });
+    expect(rows[0]!['estimated_cost_cents']).toBe(
+      (summary.estimated_cost_cents / 10) * 4
+    );
+    expect(body['totals']).not.toHaveProperty('by_decision');
   });
 });

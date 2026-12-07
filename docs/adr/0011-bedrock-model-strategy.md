@@ -45,3 +45,7 @@ These models are invoked only through inference profiles. We use the US geograph
 ## Amendments
 
 - 2026-12-06 (ADR-0013): Bedrock stays the only model path, but its callers run in Cloudflare Containers with IAM Roles Anywhere credentials. AI Gateway may front the calls with payload logging off. Calling Anthropic's API directly remains rejected for the reasons above.
+
+## Procurement status
+
+- 2026-12-07: AWS Support case 179665658000929 filed in the dev account (403030570295), us-east-1. The Bedrock playground returned "Error 403: anthropic.claude-sonnet-5-5 is not available for this account", so the account has a hold on Claude 5.x models, not only zero quotas. The case asks to lift the hold and set cross-Region tokens-per-minute quotas of 1M (Opus 5.5), 1M (Sonnet 5.5) and 500k (Haiku 5.5). The prod account (774697187580) needs its own case before go-live, at about 5M, 5M and 1M (one Campus job at 200 pages in parallel is about 3.2M tokens a minute, estimated).

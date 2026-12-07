@@ -225,8 +225,10 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Install Tesseract (the OCR step's tests run it)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng
+      - name: Install Tesseract (the OCR step's tests run it) and Pango (the plan PDF)
+        run: >-
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng
+          libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
 
       - name: Install the package
         run: |
@@ -429,10 +431,16 @@ jobs:
         run: docker compose --profile pipeline up -d --build --wait moto validator-verapdf evidence
 
       - name: Install the package
-        run: pip install "./services/pipeline[aws]"
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
+          pip install "./services/pipeline[aws,render]"
 
       - name: Validate, write and verify an evidence pack
         run: python services/pipeline/scripts/evidence_e2e.py
+
+      - name: The remediation plan PDF passes veraPDF PDF/UA-1
+        run: python services/pipeline/scripts/plan_pdf_check.py --validator-url http://127.0.0.1:8090
 
       - name: Tagging engine eval (no regressions against the committed baseline)
         run: >-
@@ -501,8 +509,10 @@ jobs:
         working-directory: workers/pipeline
         run: pnpm test
 
-      - name: Install Tesseract (OCR for the scanned page in the end-to-end test)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng
+      - name: Install Tesseract (OCR for the scanned page in the end-to-end test) and Pango (plan.pdf)
+        run: >-
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng
+          libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core
 
       - name: Install the Python packages
         run: |

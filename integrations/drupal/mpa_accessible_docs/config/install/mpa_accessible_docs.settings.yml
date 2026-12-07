@@ -1,0 +1,8 @@
+api_base: 'https://api.makepdfaccessible.com'
+connector_key: ''
+key_id: ''
+webhook_secret: ''
+publish_policy: replace_pdf
+redirect: true
+node_type: page
+text_format: full_html

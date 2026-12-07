@@ -151,3 +151,17 @@ def test_budget_resumes() -> None:
         while not crawler.run(budget=40).finished:
             pass
         assert len(sink.documents) == 50
+
+
+def test_deadline_ends_a_run_early_and_the_next_run_resumes() -> None:
+    with serve(build_site()) as site:
+        sink = MemorySink()
+        crawler = Crawler(CrawlConfig(base_url=site.base, rps=1000), sink=sink)
+        crawler.seed()
+        # a deadline already past: nothing is fetched, nothing is lost
+        stats = crawler.run(deadline=time.monotonic() - 1)
+        assert stats.pages_fetched == 0
+        assert not stats.finished and not stats.cancelled
+        while not crawler.run(budget=40, deadline=time.monotonic() + 60).finished:
+            pass
+        assert len(sink.documents) == 50

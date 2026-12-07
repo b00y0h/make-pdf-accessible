@@ -27,7 +27,8 @@ function PlanScreen() {
         <h1 className="text-2xl font-semibold">Plan</h1>
         <p className="text-muted-foreground">
           The remediation plan to share: download every document with its
-          decision as a spreadsheet, or print this summary.
+          decision as a spreadsheet, the plan as an accessible PDF, or print
+          this summary.
         </p>
       </header>
 
@@ -46,8 +47,13 @@ function PlanScreen() {
               Download the plan (CSV)
             </a>
           </Button>
+          <Button asChild variant="outline">
+            <a href={inventoryApi.planPdfUrl(siteId)} download>
+              Download the plan (accessible PDF)
+            </a>
+          </Button>
           <Button variant="outline" onClick={() => window.print()}>
-            Print or save as PDF
+            Print this summary
           </Button>
         </div>
       )}

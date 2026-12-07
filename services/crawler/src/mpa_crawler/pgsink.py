@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -86,6 +87,9 @@ class PgFrontier:
                 {"c": self._s.crawl_id, "n": limit},
             ).all()
         return [(r.url, r.depth) for r in rows]
+
+    def release(self, items: list[tuple[str, int]]) -> None:
+        """Nothing to do: taking a URL leaves it pending until :meth:`done`."""
 
     def referrers(self, url: str) -> list[Referrer]:
         with self._s.tx() as conn:
@@ -255,6 +259,11 @@ class PgSink:
             )
 
 
+#: Seconds a batch may run before it stops and reports (the Workflow step allows 15 min;
+#: one slow fetch can take two minutes with retries).
+DEFAULT_MAX_SECONDS = 240.0
+
+
 @dataclass(frozen=True)
 class BatchResult:
     crawl_id: UUID
@@ -269,14 +278,19 @@ def run_batch(
     *,
     budget: int = 200,
     max_pages: int | None = None,
+    max_seconds: float | None = DEFAULT_MAX_SECONDS,
     **crawler_kwargs: Any,
 ) -> BatchResult:
     """Run up to ``budget`` fetches of a crawl; call again while ``running``.
 
     ``max_pages`` is the plan's cap for the whole crawl; it wins over a larger
-    ``crawl_config.max_pages``.
+    ``crawl_config.max_pages``. ``max_seconds`` ends the batch early, between
+    fetches, so a slow site still reports progress (the counters on ``crawls``
+    move once per batch) well inside the Workflow step's timeout.
     """
     from mpa_db import tenant_transaction
+
+    deadline = None if max_seconds is None else time.monotonic() + max_seconds
 
     tenant, crawl = UUID(str(tenant_id)), UUID(str(crawl_id))
     with tenant_transaction(engine, tenant) as conn:
@@ -321,7 +335,9 @@ def run_batch(
             ).scalar()
         return bool(status == "cancelled")
 
-    stats: CrawlStats = crawler.run(budget=budget, should_stop=cancelled)
+    stats: CrawlStats = crawler.run(
+        budget=budget, should_stop=cancelled, deadline=deadline
+    )
     status = (
         "cancelled" if stats.cancelled else "completed" if stats.finished else "running"
     )
