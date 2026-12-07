@@ -7,7 +7,8 @@
 //                                        accepts the consent prompt) and over SAML
 //   node scripts/e2e-entra.mjs blocked   user consent blocked: grace's OIDC sign-in must stop
 //                                        at "Need admin approval"
-// HEADED=1 shows the browser. Screenshots go to /tmp/mpa-entra-e2e.
+// HEADED=1 shows the browser; HEADED=1 TYPE_PASSWORD_MYSELF=1 leaves the password for you to
+// type in it. Screenshots go to /tmp/mpa-entra-e2e.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -89,6 +90,14 @@ async function signIn(browser, { user, providerId, label }) {
         throw new Error(
           'Microsoft did not accept the password; check ENTRA_TEST_PASSWORD'
         );
+      }
+      if (process.env.TYPE_PASSWORD_MYSELF) {
+        console.log(`        type ${user}'s password in the browser window`);
+        await page
+          .locator('input[type=password]:visible')
+          .first()
+          .waitFor({ state: 'hidden', timeout: 180_000 });
+        continue;
       }
       await typeInto(
         page,
