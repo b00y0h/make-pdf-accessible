@@ -19,6 +19,11 @@ so requests and responses carry bytes and small JSON only.
                                   describer} with alt text written to its figures
                                   (ALT_TEXT_MODE: stub, bedrock or off)
     POST /merge?engine=           {doc_meta, pages: [{page_number, pdf_b64}]} -> PDF
+    POST /export-html?title=&lang=
+                                  tagged PDF body (the merged output) -> {html,
+                                  builder_version, title, lang, headings, tables,
+                                  figures, links, figures_without_alt}: the html_first
+                                  export (ADR-0005, mpa_pipeline.exports.html)
     POST /evidence                evidence pack request (Pipeline Spec 4), when the
                                   ``mpa_pipeline.evidence`` module is installed
     POST /evidence/inspect        {evidence_prefix} -> the stored manifest and the
@@ -49,16 +54,19 @@ import logging
 import os
 import threading
 from collections.abc import Callable
+from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
+import pikepdf
 from pydantic import ValidationError
 
 from mpa_pipeline import __version__
 from mpa_pipeline.engines.base import EngineAdapter, EngineError
 from mpa_pipeline.engines.registry import get_engine
+from mpa_pipeline.exports.html import HTML_BUILDER_VERSION, export_html
 from mpa_pipeline.models import (
     DocMeta,
     PageText,
@@ -191,6 +199,7 @@ class PipelineApp:
                 ),
             },
             "describer": self.describer_info(),
+            "html_builder_version": HTML_BUILDER_VERSION,
         }
 
     def describer_info(self) -> dict[str, str]:
@@ -329,6 +338,17 @@ class PipelineApp:
             raise RequestError("INVALID_INPUT", f"bad merge request: {exc}") from exc
         return engine.merge(pages, meta)
 
+    def export_html(self, body: bytes, query: dict[str, str]) -> dict[str, Any]:
+        if not body.startswith(b"%PDF-"):
+            raise RequestError("INVALID_INPUT", "the body is not a PDF")
+        try:
+            result = export_html(
+                body, title=query.get("title") or None, lang=query.get("lang") or None
+            )
+        except pikepdf.PdfError as exc:
+            raise RequestError("INVALID_INPUT", f"unreadable PDF: {exc}") from exc
+        return asdict(result)
+
     def run_evidence(self, body: bytes) -> dict[str, Any]:
         if self.evidence is None:
             raise RequestError("EVIDENCE_NOT_CONFIGURED", "evidence is not installed")
@@ -425,6 +445,8 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, app.describe_page(body, query))
                 elif parts.path == "/merge":
                     self._send(HTTPStatus.OK, app.merge(body, query), "application/pdf")
+                elif parts.path == "/export-html":
+                    self._send_json(HTTPStatus.OK, app.export_html(body, query))
                 elif parts.path == "/evidence":
                     self._send_json(HTTPStatus.OK, app.run_evidence(body))
                 elif parts.path == "/evidence/inspect":
