@@ -346,3 +346,35 @@ def test_triage_refuses_another_tenants_crawl(
         {"tenant_id": str(other.tenant_id), "crawl_id": str(crawl)}
     )
     assert code == 404, body
+
+
+def test_triage_by_site_after_an_import(
+    server_engine: Engine, tenant: Any, site_server: Any
+) -> None:
+    from factories import build_tenant
+
+    from mpa_crawler.server import BadRequest, handle_triage
+
+    site, _ = _new_crawl(server_engine, tenant.tenant_id, site_server.base)
+    code, page = handle_triage(
+        {"tenant_id": str(tenant.tenant_id), "site_id": str(site), "limit": 50}
+    )
+    assert code == 200, page
+    assert {"items", "decided", "next_after"} <= page.keys()
+
+    other = build_tenant(server_engine, f"tri{uuid.uuid4().hex[:6]}")
+    code, body = handle_triage(
+        {"tenant_id": str(other.tenant_id), "site_id": str(site)}
+    )
+    assert code == 404 and body["error_code"] == "SITE_NOT_FOUND", body
+
+    with pytest.raises(BadRequest):
+        handle_triage({"tenant_id": str(tenant.tenant_id)})
+    with pytest.raises(BadRequest):
+        handle_triage(
+            {
+                "tenant_id": str(tenant.tenant_id),
+                "site_id": str(site),
+                "crawl_id": str(site),
+            }
+        )

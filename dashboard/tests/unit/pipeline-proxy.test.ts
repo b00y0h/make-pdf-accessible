@@ -17,6 +17,9 @@ describe('pipeline proxy', () => {
       true
     );
     expect(isAllowedPipelinePath('POST', `v1/sites/${SITE}/crawls`)).toBe(true);
+    expect(isAllowedPipelinePath('POST', `v1/sites/${SITE}/imports`)).toBe(
+      true
+    );
     expect(
       isAllowedPipelinePath('POST', `v1/inventory/items/${SITE}/decisions`)
     ).toBe(true);

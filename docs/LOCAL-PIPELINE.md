@@ -74,14 +74,15 @@ An Accessible Link serves the remediated version of any inventoried PDF: `GET /v
 
 After a crawl the Workflow triages the site. The results are read from the same Worker (scope `inventory:read`):
 
-| Route                                                      | What it returns                                                                   |
-| ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `GET /v1/sites`, `GET /v1/sites/<id>`                      | the sites, or one with its last crawl                                             |
-| `GET /v1/sites/<id>/inventory?decision=&q=&cursor=&limit=` | the documents, priority 1 first and largest first, 50 a page (`next_cursor`)      |
-| `GET /v1/sites/<id>/triage`                                | items, pages and estimated cost by decision, priced on the tenant's plan          |
-| `GET /v1/sites/<id>/plan.csv`                              | the plan as a spreadsheet                                                         |
-| `GET /v1/inventory/items/<id>/decisions`                   | an item's decision history                                                        |
-| `POST /v1/inventory/items/<id>/decisions`                  | a staff override, `{"decision": "archive", "note": "..."}` (scope `triage:write`) |
+| Route                                                                                  | What it returns                                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /v1/sites`, `GET /v1/sites/<id>`                                                  | the sites, or one with its last crawl                                                                                                                                                                                             |
+| `GET /v1/sites/<id>/inventory?decision=&q=&cursor=&limit=`                             | the documents, priority 1 first and largest first, 50 a page (`next_cursor`)                                                                                                                                                      |
+| `GET /v1/sites/<id>/triage`                                                            | items, pages and estimated cost by decision, priced on the tenant's plan                                                                                                                                                          |
+| `GET /v1/sites/<id>/plan.csv`                                                          | the plan as a spreadsheet                                                                                                                                                                                                         |
+| `GET /v1/inventory/items/<id>/decisions`                                               | an item's decision history                                                                                                                                                                                                        |
+| `POST /v1/inventory/items/<id>/decisions`                                              | a staff override, `{"decision": "archive", "note": "..."}` (scope `triage:write`)                                                                                                                                                 |
+| `POST /v1/sites/<id>/imports?kind=ga4\|server_log\|csv\|siteimprove\|dubbot\|popetech` | attach a GA4 or access-log view count, or a scanner's issue count, from the file in the body (up to 20 MB), then triage again (scope `inventory:write`); `url_column` and `value_column` name the columns when they are not found |
 
 ### Tagging engines
 

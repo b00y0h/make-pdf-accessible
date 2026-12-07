@@ -14,6 +14,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { ImportForm } from '@/components/inventory/ImportForm';
 import { ItemDrawer } from '@/components/inventory/ItemDrawer';
 import { SitePicker } from '@/components/inventory/SitePicker';
 import { useSite } from '@/components/inventory/useSite';
@@ -81,6 +82,7 @@ function InventoryScreen() {
 
       {siteId && (
         <>
+          <ImportForm siteId={siteId} />
           <div className="flex flex-wrap items-end gap-4">
             <div className="flex flex-col gap-1">
               <Label htmlFor={decisionId}>Decision</Label>

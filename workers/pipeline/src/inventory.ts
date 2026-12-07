@@ -10,6 +10,8 @@
 //        ?decision=<d>|none&q=<text>&cursor=<c>&limit=<1..500>
 //   GET  /v1/sites/:id/triage                   totals and cost by decision  inventory:read
 //   GET  /v1/sites/:id/plan.csv                 the plan as CSV             inventory:read
+//   POST /v1/sites/:id/imports?kind=..          a scanner or analytics file inventory:write
+//        (imports.ts), then triage again
 //   GET  /v1/inventory/items/:id                one item                    inventory:read
 //   GET  /v1/inventory/items/:id/decisions      its decision history        inventory:read
 //   POST /v1/inventory/items/:id/decisions      a staff override            triage:write
@@ -20,6 +22,14 @@ import { type Tx, withTenant } from './db.ts';
 import type { Env } from './env.ts';
 import { isUuid } from './keys.ts';
 import { estimate } from './pricing.ts';
+import { callCrawler } from './crawl.ts';
+import {
+  type ImportResult,
+  MAX_IMPORT_BYTES,
+  applyImport,
+  isImportKind,
+  readImport,
+} from './imports.ts';
 
 export const DECISIONS = [
   'delete',
@@ -52,6 +62,7 @@ export type InventoryRoute =
   | { kind: 'items'; siteId: string }
   | { kind: 'triage'; siteId: string }
   | { kind: 'plan'; siteId: string }
+  | { kind: 'import'; siteId: string }
   | { kind: 'item'; itemId: string }
   | { kind: 'decisions'; itemId: string; method: 'GET' | 'POST' };
 
@@ -68,8 +79,10 @@ export function matchInventoryRoute(
         ? { kind: 'sites', method }
         : null;
     }
-    if (method !== 'GET') return null;
     const siteId = parts[2]!;
+    if (method === 'POST' && parts.length === 4 && parts[3] === 'imports')
+      return { kind: 'import', siteId };
+    if (method !== 'GET') return null;
     if (parts.length === 3) return { kind: 'site', siteId };
     if (parts.length !== 4) return null;
     if (parts[3] === 'inventory') return { kind: 'items', siteId };
@@ -90,7 +103,7 @@ export function matchInventoryRoute(
 
 /** True for the paths this module serves (the crawl routes are matched before it). */
 export const isInventoryPath = (pathname: string): boolean =>
-  /^\/v1\/(sites(\/[^/]+(\/(inventory|triage|plan\.csv))?)?|inventory\/items\/[^/]+(\/decisions)?)\/?$/.test(
+  /^\/v1\/(sites(\/[^/]+(\/(inventory|triage|plan\.csv|imports))?)?|inventory\/items\/[^/]+(\/decisions)?)\/?$/.test(
     pathname
   );
 
@@ -529,6 +542,82 @@ function planCsv(env: Env, tenantId: string, siteId: string): Response {
   });
 }
 
+/** Pages of triage run in the request after an import; a larger site finishes next crawl. */
+export const IMPORT_TRIAGE_PAGES = 25;
+
+interface TriagePage {
+  items: number;
+  decided: number;
+  next_after: string | null;
+}
+
+async function importFile(
+  env: Env,
+  principal: Principal,
+  siteId: string,
+  request: Request,
+  url: URL
+): Promise<Response> {
+  const kind = url.searchParams.get('kind');
+  if (!isImportKind(kind)) {
+    throw new HttpError(
+      400,
+      'INVALID_KIND',
+      'kind must be ga4, server_log, csv, siteimprove, dubbot or popetech'
+    );
+  }
+  const declared = Number(request.headers.get('content-length') ?? 0);
+  if (declared > MAX_IMPORT_BYTES)
+    throw new HttpError(413, 'TOO_LARGE', 'an import is at most 20 MB');
+  const text = await request.text();
+  if (text.length > MAX_IMPORT_BYTES)
+    throw new HttpError(413, 'TOO_LARGE', 'an import is at most 20 MB');
+
+  const result = await withTenant(env, principal.tenantId, async (tx) => {
+    const site = (await requireSite(tx, siteId)) as { base_url: string };
+    const read = readImport(kind, text, site.base_url, {
+      url: url.searchParams.get('url_column'),
+      value: url.searchParams.get('value_column'),
+    });
+    const applied = await applyImport(tx, siteId, kind, read, principal.userId);
+    return { kind, rows: read.rows, skipped: read.skipped, ...applied };
+  });
+
+  // Re-run the rules so views and issue counts change decisions; rows whose result is the
+  // same are skipped, so only the affected documents get a new decision.
+  let triage: ImportResult['triage'] = null;
+  if (result.matched + result.added > 0 && (env.CRAWLER || env.CRAWLER_URL)) {
+    triage = { items: 0, decided: 0, complete: false };
+    let after: string | null = null;
+    try {
+      for (let page = 0; page < IMPORT_TRIAGE_PAGES; page++) {
+        const response = await callCrawler(env, '/triage-batch', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            tenant_id: principal.tenantId,
+            site_id: siteId,
+            limit: 1000,
+            ...(after ? { after } : {}),
+          }),
+        });
+        if (!response.ok) throw new Error(`triage ${response.status}`);
+        const answer = (await response.json()) as TriagePage;
+        triage.items += answer.items;
+        triage.decided += answer.decided;
+        after = answer.next_after;
+        if (!after) {
+          triage.complete = true;
+          break;
+        }
+      }
+    } catch (error) {
+      console.error('triage after import failed', error);
+    }
+  }
+  return json({ import: { ...result, triage } }, 201);
+}
+
 export async function handleInventory(
   request: Request,
   env: Env
@@ -542,6 +631,7 @@ export async function handleInventory(
 
   const principal = await authenticate(request, env);
   const write =
+    route.kind === 'import' ||
     (route.kind === 'sites' && route.method === 'POST') ||
     (route.kind === 'decisions' && route.method === 'POST');
   requirePermission(
@@ -621,6 +711,8 @@ export async function handleInventory(
       });
       return json(body);
     }
+    case 'import':
+      return importFile(env, principal, route.siteId, request, url);
     case 'plan': {
       await withTenant(env, tenantId, (tx) => requireSite(tx, route.siteId));
       return planCsv(env, tenantId, route.siteId);
