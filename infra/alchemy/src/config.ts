@@ -170,6 +170,8 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     containers: containersFor(10),
     evidenceObjectLockMode: "COMPLIANCE",
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
+    // Sent from the Email Sending subdomain to the team inbox (Email Routing forwards hello@).
+    leadAlerts: { from: "leads@mail.makepdfaccessible.com", to: ["hello@makepdfaccessible.com"] },
   },
 };
 
