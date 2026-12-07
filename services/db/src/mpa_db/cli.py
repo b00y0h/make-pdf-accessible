@@ -70,10 +70,17 @@ def check_rls() -> int:
     return 0
 
 
+def needs_plaintext_password(url: str) -> bool:
+    """Neon takes role passwords only in plain text (over TLS); see enable_app_login."""
+    host = (make_url(url).host or "").lower()
+    return host.endswith(".neon.tech")
+
+
 def set_app_password(password: str, role: str = "app_rw") -> None:
-    engine = create_engine(migrator_url(), poolclass=pool.NullPool)
+    url = migrator_url()
+    engine = create_engine(url, poolclass=pool.NullPool)
     with engine.begin() as conn:
-        enable_app_login(conn, password, role)
+        enable_app_login(conn, password, role, plaintext=needs_plaintext_password(url))
     engine.dispose()
 
 
