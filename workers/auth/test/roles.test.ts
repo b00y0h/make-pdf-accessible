@@ -22,7 +22,15 @@ describe('roles', () => {
     ]);
   });
 
-  it('keeps SSO and members to owners and admins', () => {
+  it('keeps SSO, members and webhooks to owners and admins', () => {
+    expect(ROLES.filter((r) => can(r, 'webhooks:manage'))).toEqual([
+      'owner',
+      'admin',
+    ]);
+    expect(ROLES.filter((r) => can(r, 'connectors:manage'))).toEqual([
+      'owner',
+      'admin',
+    ]);
     expect(ROLES.filter((r) => can(r, 'sso:manage'))).toEqual([
       'owner',
       'admin',

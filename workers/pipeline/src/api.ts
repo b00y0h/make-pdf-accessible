@@ -286,9 +286,24 @@ export async function submitJob(
   );
 
   if (cacheHit) {
-    await env.JOB_EVENTS.send(
-      jobEvent({ type: 'job.cache_hit', job_id: jobId, tenant_id: tenantId })
-    );
+    // A cache hit is complete at once; job.completed tells webhook receivers too.
+    await env.JOB_EVENTS.sendBatch([
+      {
+        body: jobEvent({
+          type: 'job.cache_hit',
+          job_id: jobId,
+          tenant_id: tenantId,
+        }),
+      },
+      {
+        body: jobEvent({
+          type: 'job.completed',
+          job_id: jobId,
+          tenant_id: tenantId,
+          detail: { cache_hit: true },
+        }),
+      },
+    ]);
     return { job, cacheHit: true };
   }
 
@@ -353,15 +368,22 @@ async function createJob(
 }
 
 /** The public shape of a job. */
-function present(
+const present = (
   job: JobRow,
   request: Request,
   extra: Record<string, unknown> = {}
+) => presentJob(job, new URL(request.url).origin, extra);
+
+/** The public shape of a job, its links under `base` (also the webhook payload's job). */
+export function presentJob(
+  job: JobRow,
+  base: string,
+  extra: Record<string, unknown> = {}
 ) {
-  const base = new URL(request.url).origin;
   const done = TERMINAL.includes(job.status);
   return {
     id: job.id,
+    document_id: job.document_id,
     status: job.status,
     profile: job.profile,
     cache_hit: job.cache_hit,

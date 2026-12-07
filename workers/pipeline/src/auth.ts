@@ -19,7 +19,10 @@ export type Permission =
   | 'jobs:write'
   | 'inventory:read'
   | 'inventory:write'
-  | 'triage:write';
+  | 'triage:write'
+  | 'webhooks:manage'
+  | 'connectors:manage'
+  | 'connector';
 
 export interface Principal {
   kind: 'api_key' | 'session';

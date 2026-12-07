@@ -71,7 +71,8 @@ def seed_demo(engine: Engine) -> SeedResult:
                 " (id, tenant_id, name, key_hash, prefix, scopes, kind, created_by)"
                 " VALUES (:id, :t, 'Local demo key', :h, :p,"
                 " ARRAY['jobs:read','jobs:write','documents:read','evidence:read',"
-                " 'inventory:read','inventory:write','triage:write'],"
+                " 'inventory:read','inventory:write','triage:write','webhooks:manage',"
+                " 'connectors:manage'],"
                 " 'user', :u) ON CONFLICT (id) DO UPDATE SET scopes = EXCLUDED.scopes"
             ),
             {

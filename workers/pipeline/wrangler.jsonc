@@ -56,6 +56,10 @@
     // infra/alchemy/src/config.ts pageConcurrencyByTier; deployed stages get it from there.
     "PAGE_CONCURRENCY_BY_TIER": "{\"free\":10,\"team\":50,\"campus\":200,\"system\":500}",
     "MAX_UPLOAD_BYTES": "104857600",
+    // Webhooks (src/webhooks.ts): the key that encrypts signing secrets at rest. This value is
+    // for local runs only; deployed stages get a random one from Alchemy.
+    "WEBHOOK_KEK": "6c6f63616c2d6f6e6c792d776562686f6f6b2d6b656b2d6e6f742d7365637265",
+    "PUBLIC_URL": "http://localhost:8787",
   },
 
   // The auth Worker, reached through the local dev registry when both run under wrangler dev.

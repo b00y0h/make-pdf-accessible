@@ -5,19 +5,25 @@
 import { HttpError, handleApi, json } from './api.ts';
 import { consolePage } from './console.ts';
 import { handleCrawls, isCrawlPath } from './crawls.ts';
-import { type Env, type JobEvent, isLocal } from './env.ts';
+import { type Env, type QueueBody, isLocal } from './env.ts';
 import { handleInventory, isInventoryPath } from './inventory.ts';
 import { handleLink, isLinkPath } from './links.ts';
 import { runSchedules } from './schedules.ts';
 import { isSmokeSitePath, serveSmokeSite } from './smokesite.ts';
 import { handleJobEvents } from './events.ts';
+import { handleWebhooks, isWebhookPath } from './webhooks.ts';
+import { handleConnectors, isConnectorPath } from './connectors.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
 export { RemediateWorkflow } from './remediate.ts';
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: Env,
+    ctx: ExecutionContext
+  ): Promise<Response> {
     const { pathname } = new URL(request.url);
     try {
       if (pathname === '/healthz')
@@ -40,6 +46,9 @@ export default {
       if (isLinkPath(pathname)) return await handleLink(request, env);
       if (isCrawlPath(pathname)) return await handleCrawls(request, env);
       if (isInventoryPath(pathname)) return await handleInventory(request, env);
+      if (isWebhookPath(pathname)) return await handleWebhooks(request, env);
+      if (isConnectorPath(pathname))
+        return await handleConnectors(request, env, ctx);
       if (pathname.startsWith('/v1/')) return await handleApi(request, env);
       return json({ error_code: 'NOT_FOUND', message: 'no such route' }, 404);
     } catch (error) {
@@ -54,7 +63,7 @@ export default {
     }
   },
 
-  async queue(batch: MessageBatch<JobEvent>, env: Env): Promise<void> {
+  async queue(batch: MessageBatch<QueueBody>, env: Env): Promise<void> {
     await handleJobEvents(batch, env);
   },
 
@@ -67,4 +76,4 @@ export default {
   ): Promise<void> {
     ctx.waitUntil(runSchedules(env));
   },
-} satisfies ExportedHandler<Env, JobEvent>;
+} satisfies ExportedHandler<Env, QueueBody>;

@@ -136,6 +136,14 @@ Upload options, as form fields or query parameters:
 
 Uploading the same bytes with the same settings again is served from the content-hash cache: `cache_hit: true`, no Workflow runs. Change any byte, the profile, the engine or the validator and it runs again.
 
+## Webhooks
+
+A tenant registers endpoints with `POST /v1/webhooks/endpoints` (`{"url": ..., "events": ["job.completed", "job.failed"]}`, scope `webhooks:manage`, which the demo key has). The answer holds the signing secret once; `POST /v1/webhooks/endpoints/<id>/rotate` makes a new one. Each `job.completed`, `job.failed` or `job.partial` event an endpoint subscribes to becomes a delivery: a POST of `{id, type, created_at, tenant_id, data: {job}}` with `X-MPA-Event`, `X-MPA-Delivery` and `X-MPA-Signature: t=<unix seconds>, v1=<hex HMAC-SHA256 of "<t>.<body>">`. Reject a `t` more than five minutes old. A non-2xx answer is retried after 10 s, 1 min, 5 min, 30 min, 1 h, 3 h, 6 h and 12 h, then the delivery is failed. `GET /v1/webhooks/deliveries` lists them, `POST /v1/webhooks/deliveries/<id>/replay` sends one again and `POST /v1/webhooks/endpoints/<id>/test` sends a `webhook.test` event. Locally, plain `http://` endpoints are allowed; deployed stages want `https://` on a public host. Secrets are stored encrypted with `WEBHOOK_KEK` (a fixed value in `wrangler.jsonc` locally, a random one per stage from Alchemy).
+
+## Connectors and publish-back
+
+A CMS plugin acts through a connector key. `POST /v1/connectors` (`{"kind": "wordpress", "external_id": "https://site.example.edu", "config": {"publish": "draft_html", "redirect": true}}`, scope `connectors:manage`) answers the key once; it may run and read jobs, read the inventory and record publications, nothing else. `GET /v1/connectors/me` tells a plugin its key works. After publishing a finished job in the CMS, the plugin records it with `POST /v1/publications` (`{"job_id", "kind": "replace_pdf" | "html_page", "target_url", "redirect_from_url"?}`). The Worker then checks it is live, 5 s later and again after 30 s, 1, 2 and 5 minutes: a replaced PDF must hash the same as the tagged one, and an HTML page must answer 200 with HTML, its old address a 301 or 308 to it. A pass sets `verified_at` and sends `publication.verified` to webhook endpoints that want it; `POST /v1/publications/<id>/verify` checks again now. `POST /v1/connectors/<id>/revoke` stops the key.
+
 ## Check it end to end
 
 With `make local` running, in a second terminal:
