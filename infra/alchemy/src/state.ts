@@ -1,14 +1,23 @@
 // The Alchemy state store of one environment (ADR-0012): a DynamoDB table, an S3 overflow bucket
-// for large items, and a KMS key that encrypts both, all named by the store name that
-// src/runtime.ts passes to AWS.state(). The names below repeat the ones @alchemy.run/aws derives
-// (lib/StateStore), which it does not export; test/state.test.ts checks them against it.
+// for large items, and a KMS key that encrypts both. src/runtime.ts passes `stateStoreOptions` to
+// AWS.state(). Alchemy limits a store name to 20 characters, so the store is named `mpa-<env>`
+// while the table keeps the name the ADRs give it, `alchemy-state-pdf-accessibility-<env>`. The
+// derived names repeat the ones @alchemy.run/aws computes (lib/StateStore), which it does not
+// export; test/state.test.ts checks them against it.
 import { createHash } from "node:crypto";
 import type { AccountConfig, EnvironmentConfig } from "./config.ts";
 import { PROJECT } from "./config.ts";
 
 const MAX_BUCKET_NAME = 63;
 
-export const stateStoreName = (env: EnvironmentConfig) => `${PROJECT}-${env.name}`;
+/** `stateName` is an environment (`dev`, `staging`, `prod`) or `account`. */
+export const stateStoreName = (stateName: string) => `mpa-${stateName}`;
+export const stateTableName = (stateName: string) => `alchemy-state-${PROJECT}-${stateName}`;
+
+export const stateStoreOptions = (stateName: string) => ({
+  name: stateStoreName(stateName),
+  tableName: stateTableName(stateName),
+});
 
 /** Same rule as @alchemy.run/aws createOverflowBucketName: shortened with a hash past 63. */
 export const overflowBucketName = (accountId: string, region: string, name: string) => {
@@ -23,8 +32,8 @@ export const overflowBucketName = (accountId: string, region: string, name: stri
 };
 
 export const stateResources = (env: EnvironmentConfig, account: AccountConfig) => {
-  const name = stateStoreName(env);
-  const table = `alchemy-state-${name}`;
+  const name = stateStoreName(env.name);
+  const table = stateTableName(env.name);
   return {
     table,
     tableArn: `arn:aws:dynamodb:${account.region}:${account.accountId}:table/${table}`,
