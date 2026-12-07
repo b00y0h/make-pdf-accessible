@@ -7,8 +7,8 @@ import shutil
 import threading
 import urllib.request
 from collections.abc import Iterator
-from typing import Any
 from http.server import ThreadingHTTPServer
+from typing import Any
 
 import pytest
 
