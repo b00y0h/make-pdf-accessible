@@ -20,7 +20,9 @@ so requests and responses carry bytes and small JSON only.
                                   (ALT_TEXT_MODE: stub, bedrock or off)
     POST /merge?engine=           {doc_meta, pages: [{page_number, pdf_b64}]} -> PDF
                                   (headers X-Fonts-Substituted: original=substitute,
-                                  ...; X-Fonts-Unembedded: fonts still not embedded)
+                                  ...; X-Fonts-Fitted: the same for width-fitted
+                                  stand-ins; X-Fonts-Unembedded: fonts still not
+                                  embedded)
     POST /export-html?title=&lang=
                                   tagged PDF body (the merged output) -> {html,
                                   builder_version, title, lang, headings, tables,
@@ -362,6 +364,9 @@ class PipelineApp:
         return {
             "X-Fonts-Substituted": ",".join(
                 f"{clean(a)}={clean(b)}" for a, b in report.substituted
+            ),
+            "X-Fonts-Fitted": ",".join(
+                f"{clean(a)}={clean(b)}" for a, b in report.fitted
             ),
             "X-Fonts-Unembedded": ",".join(clean(n) for n in report.unembedded),
         }

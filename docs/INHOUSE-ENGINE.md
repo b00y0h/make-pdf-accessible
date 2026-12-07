@@ -57,10 +57,17 @@ One page at a time (the pipeline splits documents and tags pages in parallel):
    Times New Roman, Courier or Courier New, in any weight and slant, are replaced by an
    embedded subset of the Liberation font with the same glyph widths (bundled in
    `font_data/`, SIL OFL 1.1), so the page draws and flows as before; the widths and
-   encoding are rewritten to match the embedded program. Any other missing font (Calibri,
-   Symbol, a font only the author had) is left as it was and listed in the merge response
-   (`X-Fonts-Unembedded`) for a reviewer: guessing a substitute could change the layout or,
-   for a symbol font, the meaning. The job view shows both lists.
+   encoding are rewritten to match the embedded program. Any other missing text font
+   (Tahoma, a display face, a font only the author had) gets a *width-fitted stand-in*:
+   Liberation Sans, Serif or Mono, picked from the descriptor flags and the name, with each
+   glyph squeezed or stretched to the width the PDF already gives its code. Lines and
+   positions stay put and 7.21.5 holds; the letter shapes change, as they do when Acrobat
+   draws a missing font with its multiple-master fonts. A fitted font is a modified version,
+   so it is renamed `MPAFitted{Sans,Serif,Mono}` (the OFL reserves the names Liberation,
+   Arimo, Tinos and Cousine) and keeps its copyright and licence records. These are listed apart
+   (`X-Fonts-Fitted`) and shown in the job view for review. Symbol and dingbat fonts, CID
+   fonts and fonts without `/Widths` are left as they were and listed
+   (`X-Fonts-Unembedded`): a stand-in would change their meaning.
 
 **pikepdf over Apache PDFBox.** Both can write a structure tree. pikepdf (MPL-2.0, on qpdf)
 runs in the same Python process as the rest of the pipeline and the existing Container, with
@@ -104,17 +111,16 @@ What that means, honestly:
 - **veraPDF failures are now mostly the source file's.** Field descriptions (7.18.1), table
   column counts (7.2) and the repairable font entries (7.21.3.2, 7.21.4.2) are fixed in the
   engine, and the describe step writes figure alt text (7.3). Missing standard fonts are
-  embedded (7.21.4.1). Left: other missing fonts, fonts without a Unicode map (7.21.7), and
-  maths (7.7).
+  embedded (7.21.4.1), and other missing text fonts get width-fitted stand-ins. Left: missing
+  symbol and CID fonts, fonts without a Unicode map (7.21.7), and maths (7.7).
 - **Stub alt text is a placeholder.** A veraPDF pass on figures means alt text is present, not
   that it is good; real alt text needs `ALT_TEXT_MODE=bedrock` and review.
 - **Scanned documents score almost nothing** in the eval because it runs the engine without
   the OCR step. In the pipeline the OCR step runs first.
 - **veraPDF passes wrong structure.** A reading-order mistake or a missed table is invisible
   to it, which is why the eval has hand-written structure checks.
-- **Not handled yet**: vector graphics as figures on the heuristic path, text inside form
-  XObjects (tagged as one block), maths (no MathML), PDF/UA-2, missing fonts other than the
-  Arial, Helvetica, Times and Courier families, Unicode maps,
+- **Not handled yet**: vector graphics as figures on the heuristic path, maths (no MathML),
+  PDF/UA-2, missing symbol and CID fonts, Unicode maps,
   a radio group's own label (each group is named after its first button's label).
 - **Speed**: about 20 to 200 ms a page on the heuristic path; Docling adds roughly 0.5 to 4
   seconds a page on a laptop CPU.

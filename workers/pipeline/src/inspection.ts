@@ -270,6 +270,8 @@ export interface EngineSummary {
 
 export interface EngineFonts {
   substituted: { original: string; substitute: string }[];
+  /** Width-fitted stand-ins: same layout, different letter shapes; for review. */
+  fitted: { original: string; substitute: string }[];
   unembedded: string[];
 }
 
@@ -278,6 +280,7 @@ function engineFonts(value: unknown): EngineFonts | null {
   const v = value as Partial<EngineFonts>;
   return {
     substituted: Array.isArray(v.substituted) ? v.substituted : [],
+    fitted: Array.isArray(v.fitted) ? v.fitted : [],
     unembedded: Array.isArray(v.unembedded) ? v.unembedded : [],
   };
 }
