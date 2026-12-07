@@ -9,8 +9,7 @@ import pikepdf
 
 from mpa_pipeline.engines.base import EngineError
 from mpa_pipeline.forms import carry_acroform
-
-_TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
+from mpa_pipeline.xobjects import shows_text
 
 # Workflows allow 25,000 steps per instance; past this a job must be processed
 # as page ranges (Spec 5B), which is not built yet.
@@ -26,12 +25,8 @@ class SplitResult:
 
 
 def page_has_text(page: pikepdf.Page) -> bool:
-    """True when the page's content stream shows any text."""
-    try:
-        instructions = pikepdf.parse_content_stream(page)
-    except pikepdf.PdfError:
-        return False
-    return any(str(op.operator) in _TEXT_OPERATORS for op in instructions)
+    """True when the page shows any text, in its own stream or a form XObject."""
+    return shows_text(page)
 
 
 def _text(value: object) -> str | None:
