@@ -73,19 +73,31 @@ export function spMetadataXml(input: {
   entityId: string;
   acsUrl: string;
   certificatePem: string;
+  authnRequestsSigned?: boolean;
   organization?: string;
 }): string {
   const cert = pemBody(input.certificatePem);
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     `<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" xmlns:ds="http://www.w3.org/2000/09/xmldsig#" entityID="${xmlAttr(input.entityId)}">`,
-    '<md:SPSSODescriptor AuthnRequestsSigned="true" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">',
+    `<md:SPSSODescriptor AuthnRequestsSigned="${input.authnRequestsSigned === false ? 'false' : 'true'}" WantAssertionsSigned="true" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">`,
     `<md:KeyDescriptor use="signing"><ds:KeyInfo><ds:X509Data><ds:X509Certificate>${cert}</ds:X509Certificate></ds:X509Data></ds:KeyInfo></md:KeyDescriptor>`,
     `<md:NameIDFormat>${NAMEID_PERSISTENT}</md:NameIDFormat>`,
     `<md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="${xmlAttr(input.acsUrl)}" index="0" isDefault="true"/>`,
     '</md:SPSSODescriptor>',
     '</md:EntityDescriptor>',
   ].join('');
+}
+
+/**
+ * Whether the IdP asks for signed AuthnRequests. Shibboleth and Keycloak say so in their
+ * metadata; Entra ID doesn't (it accepts signed requests but never requires them). samlify
+ * refuses to build a request when our flag and the IdP's disagree, so we follow the IdP.
+ */
+export function idpWantsSignedRequests(metadata: string): boolean {
+  const descriptor =
+    metadata.match(/<(?:\w+:)?IDPSSODescriptor\b[^>]*>/)?.[0] ?? '';
+  return /\bWantAuthnRequestsSigned\s*=\s*["'](?:true|1)["']/.test(descriptor);
 }
 
 /** The IdP's metadata XML, given inline or fetched once from its URL. */

@@ -75,9 +75,20 @@ Other routes:
 
 ## What a campus needs to know
 
-- **SAML:** we are a separate SP per connection. We ask for a **persistent** NameID and for `mail`, `givenName`, `sn` and `eduPersonPrincipalName`. Assertions must be signed. Our AuthnRequests are signed with the certificate in our metadata. IdP-initiated sign-in is off; users start at our sign-in page.
-- **OIDC:** authorization code with PKCE; scopes `openid email profile`.
+- **SAML:** we are a separate SP per connection. We ask for a **persistent** NameID and for `mail`, `givenName`, `sn` and `eduPersonPrincipalName`. Assertions must be signed. Our AuthnRequests are signed with the certificate in our metadata when the IdP's metadata asks for signed requests (Shibboleth and Keycloak do; Entra ID doesn't). IdP-initiated sign-in is off; users start at our sign-in page.
+- **OIDC:** authorization code with PKCE; scopes `openid email profile`. We fetch the issuer's discovery document once, when the connection is added; its issuer must match and its endpoints must use https.
+- **Entra ID:** register an app (single tenant, Web redirect URI from the `sp` route) for OIDC, or a non-gallery enterprise app for SAML with the `entra` mapping. Users need an Email value for the `email` claim. Where user consent is blocked, an admin grants consent to the app once.
 - **Addresses:** a campus IdP can only sign in addresses at that campus's verified domains.
+
+## Test against a Microsoft Entra tenant
+
+A free Entra ID directory (from an Azure sign-up) is enough; creating extra tenants needs a paid license.
+
+1. In the directory: two test users with Email set; an app registration (single tenant, Web redirect `http://localhost:8788/api/auth/sso/callback/entra-open`, a client secret); a non-gallery enterprise app with SAML, Identifier `http://localhost:8788/api/auth/sso/saml2/sp/metadata?providerId=entra-saml`, Reply URL `http://localhost:8788/api/auth/sso/saml2/sp/acs/entra-saml`, both users assigned.
+2. Put `ENTRA_TENANT_ID`, `ENTRA_DOMAIN`, `ENTRA_CLIENT_ID`, `ENTRA_CLIENT_SECRET`, `ENTRA_SAML_METADATA_URL` and `ENTRA_TEST_PASSWORD` in `workers/auth/.entra.env` (git-ignored).
+3. With `make local-sso` running: `node scripts/seed-entra.mjs` in `workers/auth` (it adds the `*.onmicrosoft.com` domain to `LOCAL_VERIFIED_DOMAINS` in `.dev.vars` and asks for one restart), then `HEADED=1 node scripts/e2e-entra.mjs open`. With user consent set to "Do not allow", `node scripts/e2e-entra.mjs blocked` checks that a new user stops at "Need admin approval". `TYPE_PASSWORD_MYSELF=1` leaves the password for you to type.
+
+Microsoft's sign-in page needs its CDN hosts, so this runs on a developer machine, not in a locked-down cloud sandbox.
 
 ## Deployed stages
 

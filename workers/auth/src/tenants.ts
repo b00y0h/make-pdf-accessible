@@ -31,6 +31,7 @@ import {
 } from './domains.ts';
 import { type Env, isLocal, list } from './env.ts';
 import { HttpError, isUuid, json, readJson, str } from './http.ts';
+import { discoverOidc, type OidcEndpoints } from './oidc.ts';
 import { createTenant, ensureAppUser, membershipsOf } from './identity.ts';
 import {
   type Permission,
@@ -44,6 +45,7 @@ import {
   NAMEID_PERSISTENT,
   acsUrl,
   idpMetadata,
+  idpWantsSignedRequests,
   isMappingPreset,
   spEntityId,
   spMetadataXml,
@@ -418,11 +420,15 @@ async function claimDomain(deps: Deps, tenantId: string): Promise<Response> {
   );
 }
 
-/** Local only: reserved test domains listed in LOCAL_VERIFIED_DOMAINS need no DNS. */
+/**
+ * Local only: domains listed in LOCAL_VERIFIED_DOMAINS need no DNS. Only reserved test domains
+ * and Entra test tenants' *.onmicrosoft.com domains qualify, since no one can publish a TXT
+ * record under onmicrosoft.com.
+ */
 export function locallyVerified(env: Env, domain: string): boolean {
   return (
     isLocal(env) &&
-    isTestDomain(domain) &&
+    (isTestDomain(domain) || domain.endsWith('.onmicrosoft.com')) &&
     list(env.LOCAL_VERIFIED_DOMAINS).includes(domain)
   );
 }
@@ -716,6 +722,7 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
       );
     }
     const entityId = spEntityId(deps.env.AUTH_BASE_URL, providerId);
+    const signRequests = idpWantsSignedRequests(metadata);
     registration = {
       providerId,
       issuer: entityId,
@@ -729,11 +736,12 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
             entityId,
             acsUrl: acsUrl(deps.env.AUTH_BASE_URL, providerId),
             certificatePem,
+            authnRequestsSigned: signRequests,
           }),
           privateKey,
         },
         privateKey,
-        authnRequestsSigned: true,
+        authnRequestsSigned: signRequests,
         wantAssertionsSigned: true,
         signatureAlgorithm: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
         digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',
@@ -744,18 +752,29 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
   } else {
     const oidc = (body.oidc ?? {}) as Record<string, unknown>;
     const issuer = str(oidc, 'issuer', true);
+    const clientId = str(oidc, 'clientId', true);
+    const clientSecret = str(oidc, 'clientSecret', true);
+    let endpoints: OidcEndpoints;
+    try {
+      endpoints = await discoverOidc(
+        { issuer, discoveryEndpoint: str(oidc, 'discoveryEndpoint') },
+        allowPrivate(deps.env)
+      );
+    } catch (error) {
+      throw new HttpError(400, 'INVALID_DISCOVERY', (error as Error).message);
+    }
     registration = {
       providerId,
       issuer,
       domain: domains.join(','),
       oidcConfig: {
-        clientId: str(oidc, 'clientId', true),
-        clientSecret: str(oidc, 'clientSecret', true),
+        clientId,
+        clientSecret,
         pkce: true,
         scopes: ['openid', 'email', 'profile'],
-        ...(str(oidc, 'discoveryEndpoint')
-          ? { discoveryEndpoint: str(oidc, 'discoveryEndpoint') }
-          : {}),
+        // Discovered above: see src/oidc.ts for why BetterAuth doesn't do it.
+        skipDiscovery: true,
+        ...endpoints,
       },
     };
   }
