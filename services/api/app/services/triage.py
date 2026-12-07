@@ -11,8 +11,6 @@ import os
 from datetime import date
 from typing import Any
 
-from mpa_triage import TenantContext, load_rules, triage_item
-
 from services.shared.repositories import inventory as inv
 
 MAX_ITEMS_PER_RUN = 5000
@@ -29,6 +27,10 @@ def run_triage(
     today: date | None = None,
 ) -> dict[str, Any]:
     """Decide every matching item and append the decisions; returns totals."""
+    # Imported here, like mpa_db, so the API loads where only its own
+    # requirements are installed (the images install services/triage).
+    from mpa_triage import TenantContext, load_rules, triage_item
+
     rules = load_rules(rules_version())
     ctx = inv.triage_context()
     tenant = TenantContext.build(
