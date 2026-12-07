@@ -6,9 +6,10 @@
 // Container that it is not ready to serve.
 
 import type { LeadAlertEnv } from './alerts.ts';
+import type { CrmEnv } from './crm.ts';
 
 /** The bindings and variables infra/alchemy/stacks/api.ts gives the Worker. */
-export interface Env extends LeadAlertEnv {
+export interface Env extends LeadAlertEnv, CrmEnv {
   /** The `api` Container's Durable Object namespace. */
   API: DurableObjectNamespace;
   /** S3 credentials for the public bucket, as JSON (a secret; Cloudflare.R2.S3Credentials). */

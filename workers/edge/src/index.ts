@@ -3,6 +3,7 @@
 // as the ApiContainer Durable Object class below.
 import { Container, getContainer } from '@cloudflare/containers';
 import { ALERT_ROUTES, buildAlert, sendAlert } from './alerts.ts';
+import { sendToCrm } from './crm.ts';
 import {
   containerEnv,
   type Env,
@@ -38,7 +39,8 @@ export default {
       return errorResponse(request, env, 404, NOT_FOUND);
     }
     const alertRoute = request.method === 'POST' ? ALERT_ROUTES[url.pathname] : undefined;
-    const alertBody = alertRoute && env.LEAD_ALERTS ? request.clone().text() : undefined;
+    const alertBody =
+      alertRoute && (env.LEAD_ALERTS || env.ATTIO_API_KEY) ? request.clone().text() : undefined;
     try {
       const stub = getContainer(
         env.API as unknown as DurableObjectNamespace<ApiContainer>,
@@ -55,7 +57,17 @@ export default {
             ]);
             const id = String(result[alertRoute.idField] ?? 'unknown');
             const alert = buildAlert(alertRoute.kind, body, id, env.ENVIRONMENT);
-            if (alert) await sendAlert(env, alert);
+            // buildAlert returns null for non-objects and the smoke test's example.* addresses,
+            // which stay out of the CRM too.
+            if (!alert) return;
+            await Promise.all([
+              sendAlert(env, alert),
+              sendToCrm(env, {
+                kind: alertRoute.kind,
+                recordId: id,
+                body: body as Record<string, unknown>,
+              }),
+            ]);
           })().catch(() => console.error('lead alert skipped: unreadable request'))
         );
       }
