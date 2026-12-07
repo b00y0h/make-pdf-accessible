@@ -44,6 +44,13 @@ describe("Alchemy state store names", () => {
     expect(staging).not.toContain("*-");
   });
 
+  it("allows every item action of the state lease's TransactWriteItems", () => {
+    const table = stateAccessPolicy(ENVIRONMENTS.dev, ACCOUNTS.nonprod).Statement[0]!;
+    for (const action of ["PutItem", "UpdateItem", "DeleteItem", "ConditionCheckItem"]) {
+      expect(table.Action).toContain(`dynamodb:${action}`);
+    }
+  });
+
   it("grants nothing outside the store", () => {
     const policy = stateAccessPolicy(ENVIRONMENTS.prod, ACCOUNTS.prod);
     const s = stateResources(ENVIRONMENTS.prod, ACCOUNTS.prod);

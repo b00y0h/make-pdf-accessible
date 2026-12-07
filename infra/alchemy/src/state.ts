@@ -67,6 +67,8 @@ export const stateAccessPolicy = (env: EnvironmentConfig, account: AccountConfig
           "dynamodb:UpdateItem",
           "dynamodb:DeleteItem",
           "dynamodb:BatchWriteItem",
+          // Each item of the TransactWriteItems that takes a stage's lease.
+          "dynamodb:ConditionCheckItem",
         ],
         Resource: [s.tableArn],
       },
@@ -79,6 +81,7 @@ export const stateAccessPolicy = (env: EnvironmentConfig, account: AccountConfig
           "s3:GetBucketVersioning",
           "s3:GetBucketPublicAccessBlock",
           "s3:GetBucketOwnershipControls",
+          "s3:GetBucketPolicy",
         ],
         Resource: [`arn:aws:s3:::${s.overflowBucket}`],
       },
@@ -97,7 +100,13 @@ export const stateAccessPolicy = (env: EnvironmentConfig, account: AccountConfig
       {
         Sid: "EnvironmentStateKey",
         Effect: "Allow" as const,
-        Action: ["kms:Decrypt", "kms:Encrypt", "kms:GenerateDataKey", "kms:DescribeKey"],
+        Action: [
+          "kms:Decrypt",
+          "kms:Encrypt",
+          "kms:GenerateDataKey",
+          "kms:DescribeKey",
+          "kms:GetKeyRotationStatus",
+        ],
         Resource: ["*"],
         Condition: {
           "ForAnyValue:StringEquals": { "kms:ResourceAliases": s.keyAlias },
