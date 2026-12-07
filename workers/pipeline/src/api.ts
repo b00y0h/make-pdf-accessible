@@ -201,19 +201,30 @@ const titleFrom = (
 ): string | null =>
   fields.get('title') || (filename ? filename.replace(/\.pdf$/i, '') : null);
 
-/** POST /v1/jobs: ingest, then a cache hit or a new `remediate` instance. */
-async function createJob(
-  request: Request,
+export interface Submission {
+  tenantId: string;
+  bytes: Uint8Array;
+  title: string | null;
+  profile: Profile;
+  /** Upload fields: `tier` (local only), `lang`. */
+  fields: URLSearchParams;
+  requestedVia: 'dashboard' | 'api' | 'accessible_link';
+  requestedBy: string | null;
+  failPages?: number[];
+}
+
+/**
+ * Ingest PDF bytes for a tenant: store the original, then answer from the cache or start a
+ * `remediate` instance. Every entry point (jobs API, Accessible Link) comes through here.
+ */
+export async function submitJob(
   env: Env,
-  principal: Principal
-): Promise<Response> {
-  const { tenantId } = principal;
-  const upload = await readUpload(request, env);
-  const profile = profileOf(upload.fields);
-  const failPages = debugFailPages(upload.fields, env);
-  if (!isPdf(upload.bytes))
+  submission: Submission
+): Promise<{ job: JobRow; cacheHit: boolean }> {
+  const { tenantId, bytes, title, profile, fields, failPages } = submission;
+  if (!isPdf(bytes))
     throw new HttpError(422, 'NOT_A_PDF', 'the upload is not a PDF');
-  if (looksEncrypted(upload.bytes)) {
+  if (looksEncrypted(bytes)) {
     throw new HttpError(
       422,
       'ENCRYPTED_PDF',
@@ -221,10 +232,9 @@ async function createJob(
     );
   }
 
-  const sha256 = await sha256Hex(upload.bytes);
+  const sha256 = await sha256Hex(bytes);
   const inputs = recipeInputsFor(env, profile);
   const recipe = await computeRecipe(inputs);
-  const title = titleFrom(upload.fields, upload.filename);
   const jobId = crypto.randomUUID();
   const newJob = {
     id: jobId,
@@ -235,14 +245,14 @@ async function createJob(
     validatorVersion: `${inputs.validator_name} ${inputs.validator_version}`,
     sha256,
     recipe,
-    requestedVia: principal.kind === 'session' ? 'dashboard' : 'api',
-    requestedBy: principal.userId,
+    requestedVia: submission.requestedVia,
+    requestedBy: submission.requestedBy,
   };
 
   // Content-addressed original: identical bytes are stored once per tenant.
   const key = originalKey(tenantId, sha256);
   if (!(await env.ORIGINALS.head(key))) {
-    await env.ORIGINALS.put(key, upload.bytes, {
+    await env.ORIGINALS.put(key, bytes, {
       httpMetadata: { contentType: 'application/pdf' },
       sha256,
     });
@@ -252,11 +262,11 @@ async function createJob(
     env,
     tenantId,
     async (tx) => {
-      const tier = tierOf(upload.fields, env, await tenantPlan(tx, tenantId));
+      const tier = tierOf(fields, env, await tenantPlan(tx, tenantId));
       const documentId = await upsertDocument(tx, {
         tenantId,
         sha256,
-        byteSize: upload.bytes.byteLength,
+        byteSize: bytes.byteLength,
         title,
       });
       const cached = await findCachedArtifact(tx, tenantId, sha256, recipe);
@@ -282,7 +292,7 @@ async function createJob(
     await env.JOB_EVENTS.send(
       jobEvent({ type: 'job.cache_hit', job_id: jobId, tenant_id: tenantId })
     );
-    return json(present(job, request), 200);
+    return { job, cacheHit: true };
   }
 
   const params: RemediateParams = {
@@ -294,7 +304,7 @@ async function createJob(
     profile,
     tier,
     title,
-    lang: upload.fields.get('lang'),
+    lang: fields.get('lang'),
     ...(failPages ? { debugFailPages: failPages } : {}),
   };
   try {
@@ -317,8 +327,31 @@ async function createJob(
     jobEvent({ type: 'job.created', job_id: jobId, tenant_id: tenantId })
   );
   const created = await withTenant(env, tenantId, (tx) => getJob(tx, jobId));
-  return json(present(created!, request), 202, {
-    location: `/v1/jobs/${jobId}`,
+  return { job: created!, cacheHit: false };
+}
+
+/** POST /v1/jobs: ingest, then a cache hit or a new `remediate` instance. */
+async function createJob(
+  request: Request,
+  env: Env,
+  principal: Principal
+): Promise<Response> {
+  const upload = await readUpload(request, env);
+  const profile = profileOf(upload.fields);
+  const failPages = debugFailPages(upload.fields, env);
+  const { job, cacheHit } = await submitJob(env, {
+    tenantId: principal.tenantId,
+    bytes: upload.bytes,
+    title: titleFrom(upload.fields, upload.filename),
+    profile,
+    fields: upload.fields,
+    requestedVia: principal.kind === 'session' ? 'dashboard' : 'api',
+    requestedBy: principal.userId,
+    ...(failPages ? { failPages } : {}),
+  });
+  if (cacheHit) return json(present(job, request), 200);
+  return json(present(job, request), 202, {
+    location: `/v1/jobs/${job.id}`,
   });
 }
 
