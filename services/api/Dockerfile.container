@@ -24,6 +24,10 @@ RUN pip install -r /tmp/requirements.txt && rm /tmp/requirements.txt
 COPY db/ /tmp/mpa-db/
 RUN pip install /tmp/mpa-db && rm -rf /tmp/mpa-db
 
+# Triage rules engine (services/triage)
+COPY triage/ /tmp/mpa-triage/
+RUN pip install /tmp/mpa-triage && rm -rf /tmp/mpa-triage
+
 COPY api/app/ /srv/app/
 COPY shared/ /srv/services/shared/
 

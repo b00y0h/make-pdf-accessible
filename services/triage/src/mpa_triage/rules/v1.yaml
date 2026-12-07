@@ -1,0 +1,134 @@
+# Triage rules, version 1 (Inventory & Triage PRD, Feature 3; Inventory Spec 3).
+#
+# Rules are evaluated in this order. The first rule with a `decision` whose
+# `when` is true decides. Rules without a decision only adjust `priority`
+# (the lowest number of every matching rule wins; 1 is the highest).
+# Conditions use the language in mpa_triage/expr.py: missing features are
+# null, a comparison with null is unknown, and a rule fires only when its
+# condition is true, so each rule states what a missing value means.
+#
+# Decisions are recommendations: a person confirms them, and we never delete
+# or move a customer's file. Citations are for counsel to check, not advice.
+#
+# Order differs from the PRD table in two places, so every rule can fire:
+# R-ENC-01 (new) comes before anything that reads the text layer, and
+# R-STEM-01 comes before R-HTML-01 and R-PDF-01, which would otherwise catch
+# every STEM document that has a text layer.
+
+version: v1
+
+rules:
+  - id: R-3P-01
+    when: is_third_party is true
+    decision: exempt_third_party
+    priority: 5
+    rationale: >-
+      Hosted outside the institution's domains: third-party content is exempt
+      unless the third party posts it under a contract or other arrangement
+      with the institution. Verify who publishes it.
+    citation: 28 CFR 35.201(c)
+
+  - id: R-DEL-01
+    when: >-
+      inbound_page_count == 0 and views_90d == 0 and in_media_library is not true
+    decision: delete
+    priority: 5
+    rationale: >-
+      Orphaned and unused: no page links to it and nobody opened it in 90 days.
+      Removing it is cheaper than remediating it.
+    citation: null
+
+  - id: R-ARCH-01
+    when: pre_existing is true and views_90d == 0 and archive_pattern is true
+    decision: exempt_archived
+    priority: 5
+    rationale: >-
+      May meet the archived-content exception if moved to an area labelled as
+      archived and not updated: created before the compliance date, kept only
+      for reference, and unused. Confirm all four conditions.
+    citation: 28 CFR 35.201(a), 35.104 (archived web content)
+
+  - id: R-ENC-01
+    when: is_encrypted is true
+    decision: review
+    proposal: remediate_pdf
+    priority: 2
+    rationale: >-
+      Encrypted: the content cannot be read or tagged until the owner supplies
+      an unlocked copy.
+    citation: null
+
+  - id: R-FORM-01
+    when: is_form is true
+    decision: remediate_pdf
+    priority: 3
+    rationale: >-
+      Fillable forms stay PDF; fields need labels, tooltips and a logical tab
+      order.
+    citation: WCAG 2.1 SC 1.3.1, 3.3.2, 4.1.2
+
+  - id: R-LAYOUT-01
+    when: layout_heavy is true
+    decision: remediate_pdf
+    priority: 3
+    rationale: >-
+      Layout carries meaning (brochure, poster, flyer, infographic or
+      newsletter); converting to HTML would lose it (ADR-0005).
+    citation: WCAG 2.1 SC 1.3.2
+
+  - id: R-SCAN-01
+    when: has_text_layer is false
+    decision: review
+    proposal: remediate_pdf
+    priority: 2
+    rationale: >-
+      Scanned: no text layer. OCR quality must be checked before the document
+      is tagged.
+    citation: WCAG 2.1 SC 1.1.1
+
+  - id: R-STEM-01
+    when: doc_type in ['math', 'science_paper']
+    decision: review
+    proposal: remediate_pdf
+    priority: 2
+    rationale: >-
+      Mathematics or science content: equations need MathML and the PDF/UA-2
+      profile, which a person sets up.
+    citation: WCAG 2.1 SC 1.1.1, 1.3.1
+
+  - id: R-HTML-01
+    when: >-
+      has_text_layer is true and page_count <= 30 and is_form is not true and
+      doc_type in ['policy', 'syllabus', 'guide', 'notice', 'faq', 'catalog_page']
+    decision: convert_html
+    priority: 3
+    rationale: >-
+      Text-heavy web document of 30 pages or fewer: publish it as an accessible
+      web page (HTML-first policy, ADR-0005).
+    citation: WCAG 2.1 AA
+
+  - id: R-PDF-01
+    when: has_text_layer is true
+    decision: remediate_pdf
+    priority: 3
+    rationale: Print-fidelity document with a text layer; remediate the PDF.
+    citation: WCAG 2.1 AA
+
+  # Nothing above decided: the probe could not read the file.
+  - id: R-UNK-01
+    when: true
+    decision: review
+    priority: 3
+    rationale: >-
+      Not enough is known about this file to decide (it could not be read or
+      probed); a person should look at it.
+    citation: null
+
+  # Priority only.
+  - id: R-CUR-01
+    when: views_90d > 0 or program_path is true
+    priority: 1
+    rationale: >-
+      In current use, or linked from applications, aid, admissions or housing:
+      no exception applies and people need it now.
+    citation: 28 CFR 35.201(b)

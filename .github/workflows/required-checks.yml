@@ -54,6 +54,7 @@ jobs:
     outputs:
       python: ${{ steps.diff.outputs.python }}
       pipeline: ${{ steps.diff.outputs.pipeline }}
+      triage: ${{ steps.diff.outputs.triage }}
       db: ${{ steps.diff.outputs.db }}
       pipeline_containers: ${{ steps.diff.outputs.pipeline_containers }}
       pipeline_worker: ${{ steps.diff.outputs.pipeline_worker }}
@@ -84,8 +85,11 @@ jobs:
             # pytest for the API and worker.
             [python]='\.py$|\.pyi$|^services/|^packages/|^requirements[^/]*\.txt$|^pyproject\.toml$|^pytest\.ini$'
             [pipeline]='^services/pipeline/'
-            # db-tests also tests services/shared against the migrated database.
-            [db]='^services/(db|shared)/'
+            # triage-tests: the triage rules engine package (Inventory Spec 3).
+            [triage]='^services/triage/'
+            # db-tests also tests services/shared against the migrated database, including
+            # the API's triage service over the inventory tables.
+            [db]='^services/(db|shared|triage)/|^services/api/app/services/triage\.py$'
             # pipeline-containers builds services/pipeline images from docker-compose.yml.
             [pipeline_containers]='^services/pipeline/|^docker-compose\.yml$'
             # pipeline-worker: the Worker plus the db and pipeline packages it runs end to end.
@@ -182,6 +186,7 @@ jobs:
           pip install -r services/api/requirements.txt
           pip install -r services/worker/requirements.txt
           pip install -e services/db
+          pip install -e services/triage
 
       - name: Run Python linting
         run: |
@@ -219,6 +224,38 @@ jobs:
 
       - name: Install Tesseract (the OCR step's tests run it)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-eng
+
+      - name: Install the package
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[dev]"
+
+      - name: Lint
+        run: |
+          ruff check .
+          black --check .
+
+      - name: Type-check (mypy --strict)
+        run: mypy
+
+      - name: Test
+        run: pytest -q
+
+  # Triage rules engine: strict typing and tests on Python 3.11
+  triage-tests:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.triage == 'true' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/triage
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
 
       - name: Install the package
         run: |
@@ -302,7 +339,7 @@ jobs:
       - name: Test the shared repositories
         working-directory: .
         run: |
-          pip install "pydantic>=2.13.5" "pydantic-settings>=2.15.0"
+          pip install "pydantic>=2.13.5" "pydantic-settings>=2.15.0" ./services/triage
           pytest -q -p no:cacheprovider services/shared/tests
 
   # Pipeline Spec 4: build the veraPDF validator and evidence images and run the
@@ -776,6 +813,7 @@ jobs:
       - quick-checks
       - python-tests
       - pipeline-tests
+      - triage-tests
       - pipeline-containers
       - pipeline-worker
       - auth-worker
@@ -796,6 +834,7 @@ jobs:
           GATED: |-
             python-tests ${{ needs.python-tests.result }} ${{ needs.changes.outputs.python }}
             pipeline-tests ${{ needs.pipeline-tests.result }} ${{ needs.changes.outputs.pipeline }}
+            triage-tests ${{ needs.triage-tests.result }} ${{ needs.changes.outputs.triage }}
             db-tests ${{ needs.db-tests.result }} ${{ needs.changes.outputs.db }}
             pipeline-containers ${{ needs.pipeline-containers.result }} ${{ needs.changes.outputs.pipeline_containers }}
             pipeline-worker ${{ needs.pipeline-worker.result }} ${{ needs.changes.outputs.pipeline_worker }}
