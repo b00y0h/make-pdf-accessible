@@ -28,7 +28,7 @@ def _site(
     status: str = "active",
 ) -> uuid.UUID:
     with tenant_transaction(app, tenant_id) as conn:
-        return conn.execute(
+        site_id: uuid.UUID = conn.execute(
             text(
                 "INSERT INTO sites (tenant_id, base_url, schedule, status, next_crawl_at)"
                 " VALUES (:t, :url, :schedule, :status,"
@@ -42,6 +42,7 @@ def _site(
                 "due_in": due_in,
             },
         ).scalar_one()
+    return site_id
 
 
 def _due(app: Engine, setting: str | None = "on") -> set[uuid.UUID]:
