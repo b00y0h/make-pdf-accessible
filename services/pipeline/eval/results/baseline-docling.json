@@ -1,0 +1,412 @@
+{
+  "generated": "2026-12-07",
+  "source": "Docling layout eval workflow, PR 149 run on 217c414 (GitHub runner, veraPDF validator service); compact form: structure checks met and veraPDF result per document",
+  "engines": [
+    "inhouse"
+  ],
+  "documents": [
+    {
+      "file": "federal-register-2020-17221.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 8,
+          "checks_total": 10,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "nics-background-checks-2015-11.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 2,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "multicolumn.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 8,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "google-doc-document.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 6,
+          "checks_total": 8,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "pdflatex-outline.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 2,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "libreoffice-link.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 2,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "libre-office-writer.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 2,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "habibi.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 1,
+          "checks_total": 1,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "c03-29.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 0,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "multipage.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 0,
+          "checks_total": 1,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "linn.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 0,
+          "checks_total": 3,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "senate-expenditures.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 2,
+          "checks_total": 7,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "geotopo-excerpt.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 5,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": false
+          }
+        }
+      }
+    },
+    {
+      "file": "irs-notice-1036.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 12,
+          "checks_total": 13,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "census-statab-2012-table-324.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 9,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "epa-pesticides-sales.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 7,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "bls-monthly-labor-review.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 3,
+          "checks_total": 4,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "nces-pirls-2011-excerpt.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 5,
+          "checks_total": 7,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "scotus-transcript-p1.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 3,
+          "checks_total": 3,
+          "verapdf": {
+            "compliant": false
+          }
+        }
+      }
+    },
+    {
+      "file": "tidyverse-data-import-cheatsheet.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 6,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "pdflatex-forms.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 4,
+          "checks_total": 4,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "libreoffice-form.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 4,
+          "checks_total": 4,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "wikipedia-ocr-printout-scan.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 0,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "wikipedia-de-linux-scan.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 0,
+          "checks_total": 7,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "ecdl-paris-2001-slides.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 6,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "elib-oxford-1998-slides.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 5,
+          "checks_total": 5,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "fully-featured-layout.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 16,
+          "checks_total": 17,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "usenet-news-slides.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 6,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "wikipedia-vote-graph.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 2,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": true
+          }
+        }
+      }
+    },
+    {
+      "file": "text-field-appearances.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 3,
+          "checks_total": 3,
+          "verapdf": {
+            "compliant": false
+          }
+        }
+      }
+    },
+    {
+      "file": "dplyr-data-transformation-cheatsheet.pdf",
+      "runs": {
+        "inhouse": {
+          "engine_version": "0.2.0+docling",
+          "checks_passed": 6,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": false
+          }
+        }
+      }
+    }
+  ]
+}

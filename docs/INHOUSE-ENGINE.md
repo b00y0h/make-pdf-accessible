@@ -67,17 +67,22 @@ looked at when the scored change was made: the row to trust), **seen** (expectat
 blind, but results looked at while designing the hybrid layout) and **tuned** (used while
 writing the heuristics).
 
-| Engine, layout                   | Held out (5)       | Seen (15)         | Tuned (11)        |
-| -------------------------------- | ------------------ | ----------------- | ----------------- |
-| fake                             | 0 of 5, 12% checks | 0 of 15, 4%       | 0 of 11, 10%      |
-| inhouse 0.2, heuristic           | 4 of 5, 74% checks | 13 of 15, 53%     | 11 of 11, 86%     |
-| inhouse 0.1, docling (Bob's Mac) | not in that run    | 2 of 15, 74%      | 8 of 11, 63%      |
-| inhouse 0.2, docling and hybrid  | CI job, see below  | CI job, see below | CI job, see below |
+| Engine, layout            | Held out (5)    | Seen (15)     | Tuned (11)    | All (31)          |
+| ------------------------- | --------------- | ------------- | ------------- | ----------------- |
+| fake                      | 0 of 5, 12%     | 0 of 15, 4%   | 0 of 11, 10%  | 0 of 31, 7%       |
+| inhouse 0.2, heuristic    | 4 of 5, 74%     | 13 of 15, 53% | 11 of 11, 86% | 28 of 31, 66%     |
+| inhouse 0.2, docling (CI) | 3 of 5, **97%** | 13 of 15, 74% | 11 of 11, 63% | 27 of 31, 75%     |
+| inhouse 0.2, hybrid (CI)  | 3 of 5, 94%     | 13 of 15, 72% | 11 of 11, 86% | 27 of 31, **80%** |
 
 (veraPDF-compliant documents, then the share of structure checks met.)
 
 What that means, honestly:
 
+- **Hybrid is the best overall (80%), Docling alone the best on the five unseen documents
+  (97% against hybrid's 94% and the heuristic's 74%).** Five documents is a small sample;
+  the CI Docling run reproduced Bob's Mac run exactly on the other 26. One cause found on
+  the way: Docling returns the NICS table as a single cell, so the hybrid keeps the
+  heuristic's grid when Docling's table is not a grid or splits the text into fewer cells.
 - **Docling finds more structure, the heuristic keeps it tidier.** On the seen set Docling met
   74% of checks against the heuristic's 53%: headings, lists, figures, tables without ruling
   lines, the slide bullets. On the tuned set it fell from 86% to 63%, mostly the NICS table
