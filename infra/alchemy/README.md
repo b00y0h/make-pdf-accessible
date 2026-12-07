@@ -249,6 +249,20 @@ when the deploy replaces its certificate, so do the three steps together.
 To rotate the CA, add the new certificate next to the old one in the same `.pem` (a bundle),
 deploy the account stack, reissue the workload certificates, then remove the old one.
 
+### How workloads use the certificates
+
+The pipeline Worker binds its environment's `pipeline` certificate and key from the Secrets Store
+(`pipelineAwsBindings` in `src/platform/pipeline.ts`) and passes them, with the issuing trust
+anchor, profile and role ARNs, to the pipeline Container, where `aws_signing_helper` (baked into
+the image) trades them for one-hour credentials. Nothing else holds an AWS key. A Container
+picks up a renewed certificate when it next starts (it sleeps after 5 idle minutes).
+
+An environment gets these bindings only once its Roles Anywhere profile ids are in
+`ROLES_ANYWHERE_PROFILE_IDS` (`src/config.ts`): copy them from the `rolesAnywhere` output of its
+first `platform` deploy. Outside prod, `GET /v1/diag/aws` on the pipeline Worker (any API key
+with `jobs:read`) asks the Container for its AWS identity and should answer with the
+`<prefix>-pipeline-workload` role.
+
 ### GitHub secrets from stack outputs
 
 | Output (`platform` stack) | Secret or variable                 | Where                  |

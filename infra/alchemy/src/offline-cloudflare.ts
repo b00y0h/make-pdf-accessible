@@ -75,6 +75,27 @@ const bucketResult = (name: string, sub: string): unknown => {
   }
 };
 
+/**
+ * Secrets Store secrets a stack binds with `Secret.lookup` (the Roles Anywhere workload
+ * certificates, written by scripts/roles-anywhere-ca.sh): a search by name finds one active
+ * secret of that name, so offline plans bind them as they exist in the real accounts.
+ */
+const existingSecret = (url: URL) => {
+  const match = /\/secrets_store\/stores\/([^/]+)\/secrets$/.exec(url.pathname);
+  const name = url.searchParams.get("search");
+  if (!match || !name) return undefined;
+  return {
+    id: `offline${name.length.toString(16).padStart(4, "0")}`,
+    name,
+    store_id: decodeURIComponent(match[1] ?? ""),
+    status: "active",
+    comment: "",
+    scopes: ["workers"],
+    created: "2026-12-07T00:00:00.000Z",
+    modified: "2026-12-07T00:00:00.000Z",
+  };
+};
+
 /** The answer the fake gives one Cloudflare API request. */
 export const offlineCloudflareResponse = (method: string, url: URL): Response => {
   if (method !== "GET" && method !== "HEAD") {
@@ -97,6 +118,22 @@ export const offlineCloudflareResponse = (method: string, url: URL): Response =>
       errors: [],
       messages: [],
       result: bucketResult(bucket.name, bucket.sub),
+    });
+  }
+  const secret = method === "GET" ? existingSecret(url) : undefined;
+  if (secret) {
+    return json(200, {
+      success: true,
+      errors: [],
+      messages: [],
+      result: [secret],
+      result_info: {
+        page: 1,
+        per_page: 50,
+        count: 1,
+        total_count: 1,
+        total_pages: 1,
+      },
     });
   }
   if (isCollection(url)) {

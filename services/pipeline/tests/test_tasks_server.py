@@ -213,3 +213,21 @@ def test_compare_engine_is_chosen_per_request(born_digital_pdf: bytes) -> None:
     with pytest.raises(RequestError) as info:
         app.tag_page(page, {"page": "1", "engine": "pdfix"})
     assert info.value.error_code == "ENGINE_UNKNOWN"
+
+
+def test_aws_identity_route(server: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mpa_pipeline import aws
+
+    monkeypatch.setattr(
+        aws, "identity", lambda: {"arn": "arn:aws:sts::1:x", "account": "1"}
+    )
+    assert _get(f"{server}/aws/identity") == {"arn": "arn:aws:sts::1:x", "account": "1"}
+
+    def unavailable() -> dict[str, str]:
+        raise aws.AwsConfigError("aws_signing_helper failed: bad certificate")
+
+    monkeypatch.setattr(aws, "identity", unavailable)
+    with pytest.raises(urllib.error.HTTPError) as failure:
+        _get(f"{server}/aws/identity")
+    assert failure.value.code == 502
+    assert json.loads(failure.value.read())["error_code"] == "AWS_UNAVAILABLE"

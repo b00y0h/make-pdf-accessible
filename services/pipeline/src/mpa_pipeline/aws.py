@@ -14,6 +14,11 @@ Set all of these to use Roles Anywhere:
     AWS_ROLES_ANYWHERE_ROLE_ARN
     AWS_SIGNING_HELPER                  optional, default ``aws_signing_helper``
 
+On Cloudflare the Worker passes the certificate and key themselves, not paths
+(a Container has no secret mounts): ``AWS_ROLES_ANYWHERE_CERTIFICATE_PEM`` and
+``AWS_ROLES_ANYWHERE_PRIVATE_KEY_PEM``. They are written once to owner-only
+files, which then stand in for the two path variables.
+
 Otherwise boto3's default chain applies; locally that means the dummy keys the
 moto server accepts and ``AWS_ENDPOINT_URL`` pointing at it.
 """
@@ -23,6 +28,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import tempfile
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -39,8 +45,37 @@ ROLES_ANYWHERE_ENV = {
 }
 
 
+PEM_ENV = {
+    "AWS_ROLES_ANYWHERE_CERTIFICATE": "AWS_ROLES_ANYWHERE_CERTIFICATE_PEM",
+    "AWS_ROLES_ANYWHERE_PRIVATE_KEY": "AWS_ROLES_ANYWHERE_PRIVATE_KEY_PEM",
+}
+
+_pem_files: dict[tuple[str, str], str] = {}
+
+
 class AwsConfigError(Exception):
     pass
+
+
+def _pem_file(variable: str, pem: str) -> str:
+    """An owner-only file holding ``pem``, written once per value."""
+    key = (variable, pem)
+    if key not in _pem_files:
+        fd, path = tempfile.mkstemp(prefix="roles-anywhere-", suffix=".pem")
+        with os.fdopen(fd, "w") as handle:  # mkstemp creates the file 0600
+            handle.write(pem if pem.endswith("\n") else pem + "\n")
+        _pem_files[key] = path
+    return _pem_files[key]
+
+
+def with_pem_files(env: Mapping[str, str]) -> dict[str, str]:
+    """``env`` with each ``*_PEM`` value written to a file and its path variable set."""
+    resolved = dict(env)
+    for path_var, pem_var in PEM_ENV.items():
+        pem = env.get(pem_var, "")
+        if pem and not env.get(path_var):
+            resolved[path_var] = _pem_file(path_var, pem)
+    return resolved
 
 
 def roles_anywhere_command(env: Mapping[str, str]) -> list[str] | None:
@@ -91,7 +126,7 @@ def _process_fetcher(command: list[str]) -> Callable[[], dict[str, Any]]:
 
 def session(env: Mapping[str, str] | None = None) -> boto3.Session:
     """A boto3 session using Roles Anywhere when configured, else the default chain."""
-    env = os.environ if env is None else env
+    env = with_pem_files(os.environ if env is None else env)
     region = env.get("AWS_REGION") or env.get("AWS_DEFAULT_REGION") or "us-east-1"
     command = roles_anywhere_command(env)
     if command is None:
@@ -102,3 +137,15 @@ def session(env: Mapping[str, str] | None = None) -> boto3.Session:
         metadata=fetch(), refresh_using=fetch, method="roles-anywhere"
     )
     return boto3.Session(botocore_session=core, region_name=region)
+
+
+def identity(env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Who this process is to AWS (``sts:GetCallerIdentity``, which needs no permission)."""
+    resolved = os.environ if env is None else env
+    via = (
+        "roles-anywhere"
+        if roles_anywhere_command(with_pem_files(resolved))
+        else "default"
+    )
+    answer = session(resolved).client("sts").get_caller_identity()
+    return {"arn": answer["Arn"], "account": answer["Account"], "credentials": via}

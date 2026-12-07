@@ -25,6 +25,25 @@ describe("offline Cloudflare API", () => {
     expect(await response.json()).toMatchObject({ success: false });
   });
 
+  it("finds a Secrets Store secret searched for by name, so lookups bind offline", async () => {
+    const response = offlineCloudflareResponse(
+      "GET",
+      api(
+        "/accounts/abc/secrets_store/stores/s1/secrets?search=pdf-accessibility-dev-pipeline-roles-anywhere-cert&order=name",
+      ),
+    );
+    expect(await response.json()).toMatchObject({
+      success: true,
+      result: [
+        {
+          name: "pdf-accessibility-dev-pipeline-roles-anywhere-cert",
+          store_id: "s1",
+          status: "active",
+        },
+      ],
+    });
+  });
+
   it("refuses every write, so an offline run can never change anything", async () => {
     for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
       const response = offlineCloudflareResponse(method, api("/accounts/abc/r2/buckets"));
