@@ -63,7 +63,7 @@ export function serveSmokeSite(request: Request, env: Env): Response | null {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   const { pathname } = new URL(request.url);
   if (pathname === '/robots.txt') {
-    return new Response('User-agent: *\nAllow: /smoke-site/\nDisallow: /\n', {
+    return new Response('User-agent: *\nAllow: /smoke-site\nDisallow: /\n', {
       headers: { 'content-type': 'text/plain; charset=utf-8' },
     });
   }

@@ -9,7 +9,8 @@ const get = (path: string, e = env('dev')) =>
 describe('smoke site', () => {
   it('allows crawlers into /smoke-site/ only', async () => {
     const robots = await get('/robots.txt')!.text();
-    expect(robots).toContain('Allow: /smoke-site/');
+    // No trailing slash: sites are stored without one, so the crawl starts at /smoke-site.
+    expect(robots).toContain('Allow: /smoke-site\n');
     expect(robots).toContain('Disallow: /');
   });
 
