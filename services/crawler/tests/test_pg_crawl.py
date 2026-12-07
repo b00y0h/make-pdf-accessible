@@ -378,3 +378,21 @@ def test_triage_by_site_after_an_import(
                 "crawl_id": str(site),
             }
         )
+
+
+def test_a_time_boxed_batch_reports_and_the_next_one_resumes(
+    app: Engine, tenant: Any, site_server: Any
+) -> None:
+    from mpa_crawler.pgsink import run_batch
+
+    _, crawl = _new_crawl(app, tenant.tenant_id, site_server.base)
+    first = run_batch(
+        app, tenant.tenant_id, crawl, budget=500, max_seconds=0.0, clock=_fast_clock()
+    )
+    assert first.status == "running"
+    status = first.status
+    for _ in range(20):
+        if status != "running":
+            break
+        status = run_batch(app, tenant.tenant_id, crawl, clock=_fast_clock()).status
+    assert status == "completed"
