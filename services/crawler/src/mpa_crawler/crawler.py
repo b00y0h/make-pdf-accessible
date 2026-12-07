@@ -231,8 +231,13 @@ class Crawler:
         budget: int | None = None,
         should_stop: Callable[[], bool] = lambda: False,
         batch: int = 25,
+        deadline: float | None = None,
     ) -> CrawlStats:
-        """Fetch until done, ``budget`` fetches, or ``should_stop()``."""
+        """Fetch until done, ``budget`` fetches, ``should_stop()``, or ``deadline``.
+
+        ``deadline`` is a ``time.monotonic()`` value, checked before each fetch; past it
+        the run returns unfinished, and the next run takes up the frontier where it stands.
+        """
         fetched_here = 0
         while True:
             if should_stop():
@@ -249,7 +254,10 @@ class Crawler:
             if not work:
                 self.stats.finished = True
                 return self.stats
-            for url, depth in work:
+            for i, (url, depth) in enumerate(work):
+                if deadline is not None and time.monotonic() >= deadline:
+                    self.frontier.release(work[i:])  # the next run starts with these
+                    return self.stats
                 self._visit(url, depth)
                 fetched_here += 1
 

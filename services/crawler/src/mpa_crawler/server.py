@@ -5,7 +5,7 @@ The ``crawl`` Workflow calls it once per batch until the crawl is no longer
 ``crawls``), so any instance can serve any batch.
 
     GET  /healthz            liveness
-    POST /crawl-batch        {tenant_id, crawl_id, budget?, max_pages?}
+    POST /crawl-batch        {tenant_id, crawl_id, budget?, max_pages?, max_seconds?}
                              -> {crawl_id, status, stats}
 
     POST /triage-batch       {tenant_id, crawl_id | site_id, after?, limit?}
@@ -41,6 +41,8 @@ logger = logging.getLogger(__name__)
 
 MAX_BUDGET = 1000
 DEFAULT_BUDGET = 200
+#: A batch's time box (pgsink.DEFAULT_MAX_SECONDS by default); under the step's 15 minutes.
+MAX_SECONDS = 600
 
 
 @lru_cache(maxsize=1)
@@ -58,7 +60,7 @@ class BadRequest(ValueError):
 
 
 def handle_batch(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    from .pgsink import run_batch
+    from .pgsink import DEFAULT_MAX_SECONDS, run_batch
 
     try:
         tenant = UUID(str(body["tenant_id"]))
@@ -77,8 +79,22 @@ def handle_batch(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         not isinstance(max_pages, int) or isinstance(max_pages, bool) or max_pages < 1
     ):
         raise BadRequest("max_pages must be a positive integer")
+    max_seconds = body.get("max_seconds", DEFAULT_MAX_SECONDS)
+    if (
+        not isinstance(max_seconds, (int, float))
+        or isinstance(max_seconds, bool)
+        or not 1 <= max_seconds <= MAX_SECONDS
+    ):
+        raise BadRequest(f"max_seconds must be a number from 1 to {MAX_SECONDS}")
     try:
-        result = run_batch(_engine(), tenant, crawl, budget=budget, max_pages=max_pages)
+        result = run_batch(
+            _engine(),
+            tenant,
+            crawl,
+            budget=budget,
+            max_pages=max_pages,
+            max_seconds=float(max_seconds),
+        )
     except LookupError:
         return 404, {"error_code": "CRAWL_NOT_FOUND", "message": "no such crawl"}
     return 200, {
