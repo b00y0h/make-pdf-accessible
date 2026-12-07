@@ -1343,6 +1343,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       figures: number;
       links: number;
       figures_without_alt: number;
+      figures_with_image?: number;
     };
     // The recipe names the builder version; a different builder must not fill this cache entry.
     if (result.builder_version !== env.HTML_BUILDER_VERSION) {
@@ -1369,6 +1370,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         figures: result.figures,
         links: result.links,
         figures_without_alt: result.figures_without_alt,
+        figures_with_image: result.figures_with_image ?? 0,
       },
     };
   }

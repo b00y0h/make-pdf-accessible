@@ -84,7 +84,7 @@ export const pipelineVars = (env: EnvironmentConfig) => ({
   VALIDATOR_NAME: 'veraPDF',
   VALIDATOR_VERSION: '1.28.1',
   // Must equal HTML_BUILDER_VERSION in services/pipeline (mpa_pipeline/exports/html.py).
-  HTML_BUILDER_VERSION: '1.0.0',
+  HTML_BUILDER_VERSION: '1.1.0',
   // axe-core and vnu-jar pinned in services/pipeline/validator-html/package.json.
   HTML_VALIDATOR_NAME: 'axe-core+nu',
   HTML_VALIDATOR_VERSION: '4.14.1+26.11.28',

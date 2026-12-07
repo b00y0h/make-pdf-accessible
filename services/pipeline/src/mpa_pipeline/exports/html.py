@@ -9,7 +9,10 @@ text from the marked content it owns, and writes one semantic HTML document:
 - lists become ``ul`` (``ol`` for numbered ``/ListNumbering``), labels are dropped
   when the list type already draws them;
 - figures keep their alternative text, and figures without it are left out, as the
-  tagger marks those as decorative;
+  tagger marks those as decorative; a figure's picture is cropped from a rendering
+  of its page (the area its marked content paints, else its ``/BBox`` attribute) and
+  embedded as a ``data:`` image, so the page stands alone under a CSP that allows
+  only ``img-src data:``;
 - links take their address from the annotation the ``Link`` element refers to;
 - ``lang`` comes from the catalog's ``/Lang`` and the title from the metadata.
 
@@ -19,6 +22,7 @@ Its version, ``HTML_BUILDER_VERSION``, is part of the recipe for ``html_first`` 
 
 from __future__ import annotations
 
+import base64
 import ctypes
 import html
 import io
@@ -34,7 +38,7 @@ from pikepdf import Array, Dictionary, Pdf
 from mpa_pipeline.pdfium_lock import PDFIUM
 
 #: Recipe component for html_first; bump it whenever the output can change.
-HTML_BUILDER_VERSION = "1.0.0"
+HTML_BUILDER_VERSION = "1.1.0"
 
 #: Structure types that group blocks and add nothing of their own.
 _GROUPING = {"Document", "Part", "Div", "NonStruct", "Private", "Art", "Sect"}
@@ -57,6 +61,19 @@ _INLINE = {
 }
 _NUMBERED = {"Decimal", "UpperRoman", "LowerRoman", "UpperAlpha", "LowerAlpha"}
 
+Box = tuple[float, float, float, float]  # left, bottom, right, top in PDF points
+
+#: Long edge of an embedded figure, in pixels, and the most it is scaled up.
+MAX_FIGURE_PX = 1200
+MAX_FIGURE_SCALE = 2.0
+#: Embedded pictures stop at this many bytes in all; later figures keep only their
+#: text alternative (``role="img"``), so a picture-heavy file still makes a page.
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+#: A PNG over this size is tried as JPEG too, and the smaller one is kept.
+_PNG_SOFT_LIMIT = 150 * 1024
+#: Areas smaller than this (in points, either side) are not worth a picture.
+_MIN_FIGURE_PT = 4.0
+
 
 @dataclass
 class Element:
@@ -69,6 +86,10 @@ class Element:
     lang: str | None = None
     attributes: dict[str, str] = field(default_factory=dict)
     href: str | None = None
+    #: Marked content the element itself owns, as (page index, MCID).
+    marks: list[tuple[int, int]] = field(default_factory=list)
+    #: The ``/BBox`` attribute and the page it is on, when the element has one.
+    bbox: tuple[int, Box] | None = None
 
     def text(self) -> str:
         if self.actual_text is not None:
@@ -89,6 +110,9 @@ class HtmlExport:
     links: int
     #: Figures dropped because they had no alternative text.
     figures_without_alt: int
+    #: Figures shown with an embedded picture (the rest of ``figures`` carry only
+    #: their text alternative: no area found, or the image budget ran out).
+    figures_with_image: int = 0
 
 
 def _squash(text: str) -> str:
@@ -96,18 +120,31 @@ def _squash(text: str) -> str:
 
 
 def _text_by_mcid(data: bytes) -> list[dict[int, str]]:
-    """Per page, the text each marked-content id paints, in content order.
+    """Per page, the text each marked-content id paints, in content order."""
+    return _scan(data)[0]
+
+
+def _scan(data: bytes) -> tuple[list[dict[int, str]], list[dict[int, Box]]]:
+    """Per page, the text each marked-content id paints and the area it covers.
 
     pdfium decodes the fonts (ToUnicode, encodings) and reports each text object's
     marked-content id; runs on one line with no gap between them are joined without
-    a space, as a word split across text objects is.
+    a space, as a word split across text objects is. Areas are the union of the
+    bounds of the page's top-level objects (text, paths, images, forms) by id.
     """
     with PDFIUM:
         doc = pdfium.PdfDocument(data)
         try:
             out: list[dict[int, str]] = []
+            areas: list[dict[int, Box]] = []
             for index in range(len(doc)):
                 page = doc[index]
+                boxes: dict[int, Box] = {}
+                for obj in page.get_objects(max_depth=1):
+                    mcid = pdfium_c.FPDFPageObj_GetMarkedContentID(obj.raw)
+                    if mcid >= 0:
+                        boxes[mcid] = _union(boxes.get(mcid), obj.get_bounds())
+                areas.append(boxes)
                 textpage = page.get_textpage()
                 runs: dict[int, list[tuple[str, float, float, float, float]]] = {}
                 for obj in page.get_objects(
@@ -126,9 +163,16 @@ def _text_by_mcid(data: bytes) -> list[dict[int, str]]:
                 out.append({mcid: _join(parts) for mcid, parts in runs.items()})
                 textpage.close()
                 page.close()
-            return out
+            return out, areas
         finally:
             doc.close()
+
+
+def _union(a: Box | None, b: Sequence[float]) -> Box:
+    left, bottom, right, top = (float(v) for v in b)
+    if a is None:
+        return (left, bottom, right, top)
+    return (min(a[0], left), min(a[1], bottom), max(a[2], right), max(a[3], top))
 
 
 def _object_text(obj: pdfium.PdfObject, textpage: pdfium.PdfTextPage) -> str:
@@ -189,21 +233,28 @@ def read_document(pdf: Pdf, texts: Sequence[dict[int, str]]) -> list[Element]:
         return []
     page_index = {page.obj.objgen: n for n, page in enumerate(pdf.pages)}
 
-    def text_of(page: pikepdf.Object | None, mcid: int) -> str:
-        if page is None or page.objgen not in page_index:
+    def number(page: pikepdf.Object | None) -> int | None:
+        if page is None or not isinstance(page, Dictionary):
+            return None
+        return page_index.get(page.objgen)
+
+    def text_of(n: int | None, mcid: int) -> str:
+        if n is None:
             return ""
-        n = page_index[page.objgen]
         return texts[n].get(mcid, "") if n < len(texts) else ""
 
     def read(elem: pikepdf.Object, page: pikepdf.Object | None) -> Element:
         page = elem.get("/Pg", page)
         attributes: dict[str, str] = {}
+        bbox: Box | None = None
         a = elem.get("/A")
         for d in (list(a) if isinstance(a, Array) else [a]):
             if isinstance(d, Dictionary):
                 attributes.update(
                     {k.lstrip("/"): str(v).lstrip("/") for k, v in d.items()}
                 )
+                if bbox is None:
+                    bbox = _box(d.get("/BBox"))
         out = Element(
             type=str(elem.get("/S", "/Span")).lstrip("/"),
             alt=_opt(elem.get("/Alt")),
@@ -211,6 +262,9 @@ def read_document(pdf: Pdf, texts: Sequence[dict[int, str]]) -> list[Element]:
             lang=_opt(elem.get("/Lang")),
             attributes=attributes,
         )
+        here = number(page)
+        if bbox is not None and here is not None:
+            out.bbox = (here, bbox)
         kids = elem.get("/K")
         items = (
             list(kids) if isinstance(kids, Array) else ([] if kids is None else [kids])
@@ -220,11 +274,16 @@ def read_document(pdf: Pdf, texts: Sequence[dict[int, str]]) -> list[Element]:
                 isinstance(kid, pikepdf.Object)
                 and kid._type_code == pikepdf.ObjectType.integer
             ):
-                out.kids.append(text_of(page, int(kid)))
+                if here is not None:
+                    out.marks.append((here, int(kid)))
+                out.kids.append(text_of(here, int(kid)))
             elif isinstance(kid, Dictionary):
                 kind = str(kid.get("/Type", ""))
                 if kind == "/MCR":
-                    out.kids.append(text_of(kid.get("/Pg", page), int(kid.MCID)))
+                    on = number(kid.get("/Pg", page))
+                    if on is not None:
+                        out.marks.append((on, int(kid.MCID)))
+                    out.kids.append(text_of(on, int(kid.MCID)))
                 elif kind == "/OBJR":
                     href = _uri(kid.Obj)
                     if href and out.href is None:
@@ -238,6 +297,129 @@ def read_document(pdf: Pdf, texts: Sequence[dict[int, str]]) -> list[Element]:
     return [read(kid, None) for kid in items if isinstance(kid, Dictionary)]
 
 
+def _box(value: object) -> Box | None:
+    if not isinstance(value, Array) or len(value) != 4:
+        return None
+    try:
+        left, bottom, right, top = (float(v) for v in value)
+    except (TypeError, ValueError):
+        return None
+    return (left, bottom, right, top) if right > left and top > bottom else None
+
+
+def _figures(elements: Iterable[Element | str]) -> list[Element]:
+    found: list[Element] = []
+    stack = [e for e in reversed(list(elements)) if isinstance(e, Element)]
+    while stack:
+        node = stack.pop()
+        if node.type in ("Figure", "Formula") and node.alt:
+            found.append(node)
+            continue  # nested figures are drawn inside this one
+        stack.extend(k for k in reversed(node.kids) if isinstance(k, Element))
+    return found
+
+
+def _figure_images(
+    data: bytes, elements: Sequence[Element], areas: Sequence[dict[int, Box]]
+) -> dict[int, tuple[str, int, int]]:
+    """Embedded pictures for the figures that have alt text, by ``id(element)``.
+
+    Each is ``(data URI, width, height)``, the size in CSS pixels at 96 dpi.
+    """
+    plan: list[tuple[Element, int, Box, set[int] | None]] = []
+    for figure in _figures(elements):
+        marked = _marked_area(figure, areas)
+        if marked is not None:
+            plan.append((figure, *marked))
+        elif figure.bbox is not None:
+            plan.append((figure, *figure.bbox, None))
+    if not plan:
+        return {}
+    out: dict[int, tuple[str, int, int]] = {}
+    spent = 0
+    with PDFIUM:
+        doc = pdfium.PdfDocument(data)
+        try:
+            for figure, index, box, keep in plan:
+                if index >= len(doc):
+                    continue
+                page = doc[index]
+                try:
+                    if keep is not None:
+                        # Only what the figure itself paints: text or a background
+                        # that overlaps its area belongs to other elements.
+                        others = [
+                            obj
+                            for obj in page.get_objects(max_depth=1)
+                            if pdfium_c.FPDFPageObj_GetMarkedContentID(obj.raw)
+                            not in keep
+                        ]
+                        for obj in others:
+                            page.remove_obj(obj)
+                    picture = _crop(page, box)
+                finally:
+                    page.close()
+                if picture is None:
+                    continue
+                uri, width, height = picture
+                if spent + len(uri) > MAX_IMAGE_BYTES:
+                    break
+                spent += len(uri)
+                out[id(figure)] = (uri, width, height)
+        finally:
+            doc.close()
+    return out
+
+
+def _marked_area(
+    element: Element, areas: Sequence[dict[int, Box]]
+) -> tuple[int, Box, set[int]] | None:
+    """The union of what a figure's marked content paints, on its first page."""
+    marks: list[tuple[int, int]] = []
+    stack = [element]
+    while stack:
+        node = stack.pop()
+        marks.extend(node.marks)
+        stack.extend(
+            k for k in node.kids if isinstance(k, Element) and k.type != "Caption"
+        )
+    if not marks:
+        return None
+    first = min(n for n, _ in marks)
+    box: Box | None = None
+    keep: set[int] = set()
+    for n, mcid in marks:
+        if n == first and n < len(areas) and mcid in areas[n]:
+            box = _union(box, areas[n][mcid])
+            keep.add(mcid)
+    return (first, box, keep) if box is not None else None
+
+
+def _crop(page: pdfium.PdfPage, box: Box) -> tuple[str, int, int] | None:
+    width, height = page.get_size()
+    left, bottom = max(0.0, box[0]), max(0.0, box[1])
+    right, top = min(width, box[2]), min(height, box[3])
+    if right - left < _MIN_FIGURE_PT or top - bottom < _MIN_FIGURE_PT:
+        return None
+    scale = min(MAX_FIGURE_SCALE, MAX_FIGURE_PX / max(right - left, top - bottom))
+    image = (
+        page.render(scale=scale, crop=(left, bottom, width - right, height - top))
+        .to_pil()
+        .convert("RGB")
+    )
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    kind, encoded = "png", buffer.getvalue()
+    if len(encoded) > _PNG_SOFT_LIMIT:
+        jpeg = io.BytesIO()
+        image.save(jpeg, format="JPEG", quality=82, optimize=True)
+        if jpeg.tell() < len(encoded):
+            kind, encoded = "jpeg", jpeg.getvalue()
+    uri = f"data:image/{kind};base64,{base64.b64encode(encoded).decode('ascii')}"
+    # CSS pixels are 1/96 in, PDF points 1/72 in.
+    return uri, round((right - left) * 4 / 3), round((top - bottom) * 4 / 3)
+
+
 def _opt(value: object) -> str | None:
     if value is None:
         return None
@@ -246,11 +428,24 @@ def _opt(value: object) -> str | None:
 
 
 class _Writer:
-    def __init__(self) -> None:
+    def __init__(self, images: dict[int, tuple[str, int, int]] | None = None) -> None:
         self.out: list[str] = []
         self.level = 0
         self.headings = self.tables = self.figures = self.links = 0
-        self.figures_without_alt = 0
+        self.figures_without_alt = self.figures_with_image = 0
+        self.images = images or {}
+
+    def picture(self, element: Element, inline: bool) -> str:
+        """A figure with alt text: its embedded picture, or a labelled placeholder."""
+        self.figures += 1
+        alt = _attr(element.alt or "")
+        image = self.images.get(id(element))
+        if image is None:
+            tag = "span" if inline else "div"
+            return f'<{tag} role="img" aria-label="{alt}"></{tag}>'
+        self.figures_with_image += 1
+        uri, width, height = image
+        return f'<img src="{uri}" alt="{alt}" width="{width}" height="{height}">'
 
     def heading(self, element: Element) -> None:
         text = element.text()
@@ -323,10 +518,7 @@ class _Writer:
                 parts.append(self.link(kid))
             elif kid.type in ("Figure", "Formula"):
                 if kid.alt:
-                    self.figures += 1
-                    parts.append(
-                        f'<span role="img" aria-label="{_attr(kid.alt)}"></span>'
-                    )
+                    parts.append(self.picture(kid, inline=True))
             elif kid.type in _INLINE:
                 tag = _INLINE[kid.type]
                 inner = self.inline_of(kid)
@@ -454,9 +646,8 @@ class _Writer:
             if caption is not None:
                 self.block(caption)
             return
-        self.figures += 1
         self.out.append("<figure>")
-        self.out.append(f'<div role="img" aria-label="{_attr(element.alt)}"></div>')
+        self.out.append(self.picture(element, inline=False))
         if caption is not None:
             text = self.inline_of(caption)
             if text:
@@ -486,6 +677,7 @@ _STYLE = (
     "table{border-collapse:collapse;margin:1rem 0}"
     "th,td{border:1px solid #767676;padding:.25rem .5rem;text-align:left}"
     "caption{font-weight:600;text-align:left}"
+    "figure{margin:1rem 0}img{max-width:100%;height:auto}"
     "a{color:#0b57d0}a:focus{outline:2px solid #0b57d0;outline-offset:2px}"
 )
 
@@ -504,8 +696,9 @@ def export_html(
     with pikepdf.open(io.BytesIO(data)) as pdf:
         doc_lang = lang or _opt(pdf.Root.get("/Lang")) or "en"
         doc_title = title or _document_title(pdf) or "Document"
-        elements = read_document(pdf, _text_by_mcid(data))
-    writer = _Writer()
+        texts, areas = _scan(data)
+        elements = read_document(pdf, texts)
+    writer = _Writer(_figure_images(data, elements, areas))
     writer.blocks(elements)
     body = "\n".join(writer.out)
     page = (
@@ -526,6 +719,7 @@ def export_html(
         figures=writer.figures,
         links=writer.links,
         figures_without_alt=writer.figures_without_alt,
+        figures_with_image=writer.figures_with_image,
     )
 
 
