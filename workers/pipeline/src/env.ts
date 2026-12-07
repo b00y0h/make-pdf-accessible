@@ -43,6 +43,12 @@ export interface Env {
 
   ENGINE_NAME: string;
   ENGINE_VERSION: string;
+  /**
+   * More engines to run on every page beside ENGINE_NAME, comma-separated (e.g. "inhouse"),
+   * so the job view can put their results side by side. The pipeline service must load them
+   * (MPA_COMPARE_ENGINES). They never change the job's output, status or cache entry.
+   */
+  COMPARE_ENGINES?: string;
   VALIDATOR_NAME: string;
   VALIDATOR_VERSION: string;
   BEDROCK_MODEL_ALT_TEXT: string;
@@ -81,6 +87,8 @@ export interface JobEvent {
     | 'page.ocr_failed'
     | 'page.described'
     | 'page.describe_failed'
+    | 'engine.compared'
+    | 'engine.compare_failed'
     | 'job.completed'
     | 'job.partial'
     | 'job.failed';
@@ -116,6 +124,15 @@ export function altTextModel(env: Env): string {
   const mode = altTextMode(env);
   if (mode === 'bedrock') return env.BEDROCK_MODEL_ALT_TEXT;
   return mode === 'stub' ? 'stub' : 'none';
+}
+
+/** COMPARE_ENGINES as a list, without the main engine and duplicates. */
+export function compareEngines(env: Env): string[] {
+  const names = (env.COMPARE_ENGINES ?? '')
+    .split(',')
+    .map((name) => name.trim())
+    .filter((name) => name && name !== env.ENGINE_NAME);
+  return [...new Set(names)];
 }
 
 export const ocrEnabled = (env: Env): boolean => Boolean(env.OCR_ENGINE);

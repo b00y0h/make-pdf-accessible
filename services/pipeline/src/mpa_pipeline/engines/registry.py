@@ -6,9 +6,11 @@ from collections.abc import Callable
 
 from mpa_pipeline.engines.base import EngineAdapter, EngineError
 from mpa_pipeline.engines.fake import FakeEngine
+from mpa_pipeline.engines.inhouse import InhouseEngine
 
 _ENGINES: dict[str, Callable[[], EngineAdapter]] = {
     FakeEngine.NAME: FakeEngine,
+    InhouseEngine.NAME: InhouseEngine,
 }
 
 

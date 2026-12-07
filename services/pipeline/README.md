@@ -2,17 +2,18 @@
 
 The core of the remediation pipeline (`docs/REMEDIATION-PIPELINE-SPECS.md`, Specs 2 and 4). Every pipeline step imports it as `mpa_pipeline`.
 
-| Module                    | What it holds                                                                                                                                               |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mpa_pipeline.models`     | Frozen Pydantic v2 models: `JobStatus`, `Profile`, `PageText`, `TagOptions`, `TaggedPage`, `DocMeta`, `EngineCapabilities`, `QAElement`, `EvidenceManifest` |
-| `mpa_pipeline.engines`    | The `EngineAdapter` protocol, `EngineError`, the engine registry and `FakeEngine`                                                                           |
-| `mpa_pipeline.recipe`     | The recipe fingerprint that keys the artifact cache (ADR-0001)                                                                                              |
-| `mpa_pipeline.storage`    | The `{tenant_id}/{kind}/...` S3 key layout (ADR-0008)                                                                                                       |
-| `mpa_pipeline.validation` | veraPDF runner, report parser and the `validator-verapdf` HTTP service (Spec 4)                                                                             |
-| `mpa_pipeline.evidence`   | Evidence pack v1: assemble, sign, store with Object Lock, verify offline (Spec 4, ADR-0004)                                                                 |
-| `mpa_pipeline.signing`    | Manifest signers: `KmsSigner` (prod, and moto locally) and `LocalKeySigner`                                                                                 |
-| `mpa_pipeline.tasks`      | The `pipeline` Container's HTTP server (`python -m mpa_pipeline.tasks.server`): split, tag-page, merge and evidence for the `remediate` Workflow (Spec 5)   |
-| `mpa_pipeline.aws`        | boto3 sessions from IAM Roles Anywhere certificates (ADR-0013)                                                                                              |
+| Module                         | What it holds                                                                                                                                                      |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mpa_pipeline.models`          | Frozen Pydantic v2 models: `JobStatus`, `Profile`, `PageText`, `TagOptions`, `TaggedPage`, `DocMeta`, `EngineCapabilities`, `QAElement`, `EvidenceManifest`        |
+| `mpa_pipeline.engines`         | The `EngineAdapter` protocol, `EngineError`, the engine registry and `FakeEngine`                                                                                  |
+| `mpa_pipeline.engines.inhouse` | Prototype in-house engine: pikepdf content marking, heuristic or Docling layout, optional Claude reading-order advisor (docs/INHOUSE-ENGINE.md); scored by `eval/` |
+| `mpa_pipeline.recipe`          | The recipe fingerprint that keys the artifact cache (ADR-0001)                                                                                                     |
+| `mpa_pipeline.storage`         | The `{tenant_id}/{kind}/...` S3 key layout (ADR-0008)                                                                                                              |
+| `mpa_pipeline.validation`      | veraPDF runner, report parser and the `validator-verapdf` HTTP service (Spec 4)                                                                                    |
+| `mpa_pipeline.evidence`        | Evidence pack v1: assemble, sign, store with Object Lock, verify offline (Spec 4, ADR-0004)                                                                        |
+| `mpa_pipeline.signing`         | Manifest signers: `KmsSigner` (prod, and moto locally) and `LocalKeySigner`                                                                                        |
+| `mpa_pipeline.tasks`           | The `pipeline` Container's HTTP server (`python -m mpa_pipeline.tasks.server`): split, tag-page, merge and evidence for the `remediate` Workflow (Spec 5)          |
+| `mpa_pipeline.aws`             | boto3 sessions from IAM Roles Anywhere certificates (ADR-0013)                                                                                                     |
 
 ## The adapter contract
 

@@ -12,9 +12,10 @@ export class PipelineContainer extends Container<Env> {
   override sleepAfter = '5m';
 
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx as DurableObjectState<{}>, env);
+    super(ctx as DurableObjectState<Record<string, never>>, env);
     this.envVars = {
       MPA_ENGINE: env.ENGINE_NAME,
+      MPA_COMPARE_ENGINES: env.COMPARE_ENGINES ?? '',
       EVIDENCE_ENABLED: env.EVIDENCE_ENABLED ?? '0',
       MPA_DEBUG_FAULTS: env.ENVIRONMENT === 'local' ? '1' : '0',
       // The describe step must run the mode the recipe names (remediate.ts checks it).

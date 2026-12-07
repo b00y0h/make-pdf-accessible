@@ -32,7 +32,13 @@ ocr = [
 llm = [
     "anthropic[bedrock]>=2.17",
 ]
+# Docling layout model for the in-house engine (MPA_INHOUSE_LAYOUT=docling). MIT;
+# pulls torch and downloads its models from Hugging Face on first use.
+layout = [
+    "docling>=2.60",
+]
 dev = [
+    "docling-core>=2.50",
     "ocrmypdf>=17.15",
     "anthropic[bedrock]>=2.17",
     "boto3>=1.42",
@@ -77,6 +83,16 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 module = ["pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
+
+# Docling (the ``layout`` extra) is optional and not installed in CI.
+[[tool.mypy.overrides]]
+module = ["docling.*"]
+ignore_missing_imports = true
+
+# docling-core re-exports its public names without __all__.
+[[tool.mypy.overrides]]
+module = ["docling_core.*"]
+implicit_reexport = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

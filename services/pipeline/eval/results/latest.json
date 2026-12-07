@@ -1,0 +1,1414 @@
+{
+  "generated": "2026-12-07",
+  "validator": "veraPDF 1.30 (command line)",
+  "engines": [
+    "fake",
+    "inhouse"
+  ],
+  "documents": [
+    {
+      "file": "federal-register-2020-17221.pdf",
+      "category": "born-digital, three columns, footnotes, running heads",
+      "pages": 15,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 15,
+          "seconds": 0.05,
+          "struct_elements": 16,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: DEPARTMENT OF TRANSPORTATION",
+              "passed": false
+            },
+            {
+              "check": "heading: Federal Aviation Administration",
+              "passed": false
+            },
+            {
+              "check": "heading: Airworthiness Directives; The Boeing Company Airplanes",
+              "passed": false
+            },
+            {
+              "check": "heading: Background",
+              "passed": false
+            },
+            {
+              "check": "heading: Costs of Compliance",
+              "passed": false
+            },
+            {
+              "check": "heading: Regulatory Findings",
+              "passed": false
+            },
+            {
+              "check": "reading order: Airworthiness Directives; The  < AGENCY: < SUMMARY: < DATES: < ADDRESSES: < Examining the AD Docket < FOR FURTHER INFORMATION CONTAC < SUPPLEMENTARY INFORMATION < Background",
+              "passed": false
+            },
+            {
+              "check": "tables: want none, got 0",
+              "passed": true
+            },
+            {
+              "check": "artifact, not read: Federal Register / Vol. 85, No. 152 / Th",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: VerDate Sep<11>2014",
+              "passed": false
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 10,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 7,
+            "failed_checks": 1961,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 1849,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.18.1",
+                "test": 2,
+                "checks": 35,
+                "description": "An annotation (except Widget annotations or hidden annotations, or those having rectangle outside the crop-box) shall have either Contents key or an Alt entry in the enclosing structure element"
+              },
+              {
+                "clause": "7.18.1",
+                "test": 3,
+                "checks": 1,
+                "description": "A form field shall have a TU key present or all its Widget annotations shall have alternative descriptions (in the form of an Alt entry in the enclosing structure elements)"
+              },
+              {
+                "clause": "7.18.3",
+                "test": 1,
+                "checks": 5,
+                "description": "Every page on which there is an annotation shall contain in its page dictionary the key Tabs, and its value shall be S"
+              },
+              {
+                "clause": "7.18.4",
+                "test": 1,
+                "checks": 1,
+                "description": "A Widget annotation shall be nested within a Form tag per ISO 32000-1:2008, 14.8.4.5, Table 340"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 1,
+                "checks": 35,
+                "description": "Links shall be tagged according to ISO 32000-1:2008, 14.8.4.4.2, Link Element"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 2,
+                "checks": 35,
+                "description": "Links shall contain an alternate description via their Contents key as described in ISO 32000-1:2008, 14.9.3"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 15,
+          "seconds": 0.33,
+          "struct_elements": 413,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: DEPARTMENT OF TRANSPORTATION",
+              "passed": true
+            },
+            {
+              "check": "heading: Federal Aviation Administration",
+              "passed": true
+            },
+            {
+              "check": "heading: Airworthiness Directives; The Boeing Company Airplanes",
+              "passed": true
+            },
+            {
+              "check": "heading: Background",
+              "passed": true
+            },
+            {
+              "check": "heading: Costs of Compliance",
+              "passed": true
+            },
+            {
+              "check": "heading: Regulatory Findings",
+              "passed": true
+            },
+            {
+              "check": "reading order: Airworthiness Directives; The  < AGENCY: < SUMMARY: < DATES: < ADDRESSES: < Examining the AD Docket < FOR FURTHER INFORMATION CONTAC < SUPPLEMENTARY INFORMATION < Background",
+              "passed": true
+            },
+            {
+              "check": "tables: want none, got 0",
+              "passed": true
+            },
+            {
+              "check": "artifact, not read: Federal Register / Vol. 85, No. 152 / Th",
+              "passed": true
+            },
+            {
+              "check": "artifact, not read: VerDate Sep<11>2014",
+              "passed": true
+            }
+          ],
+          "checks_passed": 10,
+          "checks_total": 10,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 2,
+            "failed_checks": 12,
+            "failures": [
+              {
+                "clause": "7.18.1",
+                "test": 3,
+                "checks": 1,
+                "description": "A form field shall have a TU key present or all its Widget annotations shall have alternative descriptions (in the form of an Alt entry in the enclosing structure elements)"
+              },
+              {
+                "clause": "7.3",
+                "test": 1,
+                "checks": 11,
+                "description": "Figure tags shall include an alternative representation or replacement text that represents the contents marked with the Figure tag as noted in ISO 32000-1:2008, 14.7.2, Table 323"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "nics-background-checks-2015-11.pdf",
+      "category": "born-digital, large data table with grouped headers",
+      "pages": 1,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.01,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: NICS Firearm Background Checks",
+              "passed": false
+            },
+            {
+              "check": "tables: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: State / Territory",
+              "passed": false
+            },
+            {
+              "check": "TH: Handgun",
+              "passed": false
+            },
+            {
+              "check": "TH: Long Gun",
+              "passed": false
+            },
+            {
+              "check": "TH: Alabama",
+              "passed": false
+            },
+            {
+              "check": "TH: Wyoming",
+              "passed": false
+            },
+            {
+              "check": "TD: 18,870",
+              "passed": false
+            },
+            {
+              "check": "TD: 71,137",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 1544,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 1544,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.19,
+          "struct_elements": 1470,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: NICS Firearm Background Checks",
+              "passed": true
+            },
+            {
+              "check": "tables: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "TH: State / Territory",
+              "passed": true
+            },
+            {
+              "check": "TH: Handgun",
+              "passed": true
+            },
+            {
+              "check": "TH: Long Gun",
+              "passed": true
+            },
+            {
+              "check": "TH: Alabama",
+              "passed": true
+            },
+            {
+              "check": "TH: Wyoming",
+              "passed": true
+            },
+            {
+              "check": "TD: 18,870",
+              "passed": true
+            },
+            {
+              "check": "TD: 71,137",
+              "passed": true
+            }
+          ],
+          "checks_passed": 9,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "multicolumn.pdf",
+      "category": "born-digital (pdfTeX), two columns, table with caption",
+      "pages": 3,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 3,
+          "seconds": 0.01,
+          "struct_elements": 4,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Two-Column Document with Lorem Ipsum",
+              "passed": false
+            },
+            {
+              "check": "heading: Abstract",
+              "passed": false
+            },
+            {
+              "check": "not a heading: Your Name",
+              "passed": true
+            },
+            {
+              "check": "not a heading: January 3, 2024",
+              "passed": true
+            },
+            {
+              "check": "reading order: This is a sample document with < Nulla malesuada porttitor diam < pellentesque ante. Phasellus a < Quisque ullamcorper placerat i < Fusce mauris. Vestibulum luctu",
+              "passed": false
+            },
+            {
+              "check": "tables: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: Country",
+              "passed": false
+            },
+            {
+              "check": "TH: Capital",
+              "passed": false
+            },
+            {
+              "check": "Caption: Table 1: EU Countries Information",
+              "passed": false
+            }
+          ],
+          "checks_passed": 2,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 154,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 154,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 3,
+          "seconds": 0.04,
+          "struct_elements": 54,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Two-Column Document with Lorem Ipsum",
+              "passed": true
+            },
+            {
+              "check": "heading: Abstract",
+              "passed": true
+            },
+            {
+              "check": "not a heading: Your Name",
+              "passed": false
+            },
+            {
+              "check": "not a heading: January 3, 2024",
+              "passed": false
+            },
+            {
+              "check": "reading order: This is a sample document with < Nulla malesuada porttitor diam < pellentesque ante. Phasellus a < Quisque ullamcorper placerat i < Fusce mauris. Vestibulum luctu",
+              "passed": true
+            },
+            {
+              "check": "tables: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "TH: Country",
+              "passed": true
+            },
+            {
+              "check": "TH: Capital",
+              "passed": true
+            },
+            {
+              "check": "Caption: Table 1: EU Countries Information",
+              "passed": true
+            }
+          ],
+          "checks_passed": 7,
+          "checks_total": 9,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "google-doc-document.pdf",
+      "category": "born-digital (Google Docs), picture, ruled table with merged cells, footnotes",
+      "pages": 1,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.01,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Example document",
+              "passed": false
+            },
+            {
+              "check": "reading order: Beautiful is better than ugly < Namespaces are one honking gre < Indonesia < 2021 estimate",
+              "passed": false
+            },
+            {
+              "check": "tables: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "figures: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: Indonesia",
+              "passed": false
+            },
+            {
+              "check": "TH: Vatican",
+              "passed": false
+            },
+            {
+              "check": "TD: Jakarta",
+              "passed": false
+            },
+            {
+              "check": "TD: Vatican City",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 8,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 1066,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 1066,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.05,
+          "struct_elements": 42,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Example document",
+              "passed": true
+            },
+            {
+              "check": "reading order: Beautiful is better than ugly < Namespaces are one honking gre < Indonesia < 2021 estimate",
+              "passed": true
+            },
+            {
+              "check": "tables: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "figures: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "TH: Indonesia",
+              "passed": true
+            },
+            {
+              "check": "TH: Vatican",
+              "passed": true
+            },
+            {
+              "check": "TD: Jakarta",
+              "passed": true
+            },
+            {
+              "check": "TD: Vatican City",
+              "passed": true
+            }
+          ],
+          "checks_passed": 8,
+          "checks_total": 8,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 1,
+            "failures": [
+              {
+                "clause": "7.3",
+                "test": 1,
+                "checks": 1,
+                "description": "Figure tags shall include an alternative representation or replacement text that represents the contents marked with the Figure tag as noted in ISO 32000-1:2008, 14.7.2, Table 323"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "pdflatex-outline.pdf",
+      "category": "born-digital (pdfTeX), table of contents with internal links",
+      "pages": 4,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 4,
+          "seconds": 0.01,
+          "struct_elements": 5,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Contents",
+              "passed": false
+            },
+            {
+              "check": "links: want at least 9, got 0",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 5,
+            "failed_checks": 147,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 119,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.18.1",
+                "test": 2,
+                "checks": 9,
+                "description": "An annotation (except Widget annotations or hidden annotations, or those having rectangle outside the crop-box) shall have either Contents key or an Alt entry in the enclosing structure element"
+              },
+              {
+                "clause": "7.18.3",
+                "test": 1,
+                "checks": 1,
+                "description": "Every page on which there is an annotation shall contain in its page dictionary the key Tabs, and its value shall be S"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 1,
+                "checks": 9,
+                "description": "Links shall be tagged according to ISO 32000-1:2008, 14.8.4.4.2, Link Element"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 2,
+                "checks": 9,
+                "description": "Links shall contain an alternate description via their Contents key as described in ISO 32000-1:2008, 14.9.3"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 4,
+          "seconds": 0.04,
+          "struct_elements": 49,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: Contents",
+              "passed": true
+            },
+            {
+              "check": "links: want at least 9, got 9",
+              "passed": true
+            }
+          ],
+          "checks_passed": 2,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "libreoffice-link.pdf",
+      "category": "born-digital (LibreOffice), external link",
+      "pages": 1,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "links: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "text tagged: This is a link to an awesome blog.",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 5,
+            "failed_checks": 8,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 4,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.18.1",
+                "test": 2,
+                "checks": 1,
+                "description": "An annotation (except Widget annotations or hidden annotations, or those having rectangle outside the crop-box) shall have either Contents key or an Alt entry in the enclosing structure element"
+              },
+              {
+                "clause": "7.18.3",
+                "test": 1,
+                "checks": 1,
+                "description": "Every page on which there is an annotation shall contain in its page dictionary the key Tabs, and its value shall be S"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 1,
+                "checks": 1,
+                "description": "Links shall be tagged according to ISO 32000-1:2008, 14.8.4.4.2, Link Element"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 2,
+                "checks": 1,
+                "description": "Links shall contain an alternate description via their Contents key as described in ISO 32000-1:2008, 14.9.3"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 3,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "links: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "text tagged: This is a link to an awesome blog.",
+              "passed": true
+            }
+          ],
+          "checks_passed": 2,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "libre-office-writer.pdf",
+      "category": "born-digital (LibreOffice), plain paragraph",
+      "pages": 1,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "0 headings",
+              "passed": true
+            },
+            {
+              "check": "text tagged: Lorem ipsum dolor sit amet, consetetur s",
+              "passed": false
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 14,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 14,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.01,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "0 headings",
+              "passed": true
+            },
+            {
+              "check": "text tagged: Lorem ipsum dolor sit amet, consetetur s",
+              "passed": true
+            }
+          ],
+          "checks_passed": 2,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "habibi.pdf",
+      "category": "born-digital (WeasyPrint), Arabic right-to-left text",
+      "pages": 1,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "text tagged: habibi",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 1,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 2,
+            "failed_checks": 4,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 2,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.21.3.2",
+                "test": 1,
+                "checks": 2,
+                "description": "ISO 32000-1:2008, 9.7.4, Table 117 requires that all embedded Type 2 CIDFonts in the CIDFont dictionary shall contain a CIDToGIDMap entry that shall be a stream mapping from CIDs to glyph indices or the name Identity, as described in ISO 32000-1:2008, 9.7.4, Table 117"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "text tagged: habibi",
+              "passed": true
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 1,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 2,
+            "failures": [
+              {
+                "clause": "7.21.3.2",
+                "test": 1,
+                "checks": 2,
+                "description": "ISO 32000-1:2008, 9.7.4, Table 117 requires that all embedded Type 2 CIDFonts in the CIDFont dictionary shall contain a CIDToGIDMap entry that shall be a stream mapping from CIDs to glyph indices or the name Identity, as described in ISO 32000-1:2008, 9.7.4, Table 117"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "c03-29.pdf",
+      "category": "scanned book page with illustration (no text layer)",
+      "pages": 1,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 1,
+          "checks": [
+            {
+              "check": "figures: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "text tagged: Miss Watson",
+              "passed": false
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 1,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 1,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 1,
+          "checks": [
+            {
+              "check": "figures: want at least 1, got 1",
+              "passed": true
+            },
+            {
+              "check": "text tagged: Miss Watson",
+              "passed": false
+            }
+          ],
+          "checks_passed": 1,
+          "checks_total": 2,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "multipage.pdf",
+      "category": "scanned book pages (no text layer); first 3 of 6 pages",
+      "pages": 3,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 3,
+          "seconds": 0.01,
+          "struct_elements": 4,
+          "ocr_required": 3,
+          "checks": [
+            {
+              "check": "text tagged: Chapter",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 1,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 3,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 3,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 3,
+          "seconds": 0.01,
+          "struct_elements": 4,
+          "ocr_required": 3,
+          "checks": [
+            {
+              "check": "text tagged: Chapter",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 1,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "linn.pdf",
+      "category": "scanned product sheet, two columns and bullet lists (no text layer)",
+      "pages": 1,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 1,
+          "checks": [
+            {
+              "check": "heading: The LinnSequencer",
+              "passed": false
+            },
+            {
+              "check": "lists: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "text tagged: Recording a Sequence",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 3,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 1,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 1,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.0,
+          "struct_elements": 2,
+          "ocr_required": 1,
+          "checks": [
+            {
+              "check": "heading: The LinnSequencer",
+              "passed": false
+            },
+            {
+              "check": "lists: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "text tagged: Recording a Sequence",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 3,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "senate-expenditures.pdf",
+      "category": "born-digital, wide data table, rotated page number (held out)",
+      "pages": 1,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 1,
+          "seconds": 0.01,
+          "struct_elements": 2,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "tables: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: DOCUMENT NO.",
+              "passed": false
+            },
+            {
+              "check": "TH: PAYEE NAME",
+              "passed": false
+            },
+            {
+              "check": "TH: DESCRIPTION",
+              "passed": false
+            },
+            {
+              "check": "TH: AMOUNT ($)",
+              "passed": false
+            },
+            {
+              "check": "TD: CITIBANK - TRAVEL CBA CARD",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: B-1191",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 7,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 246,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 246,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 1,
+          "seconds": 0.09,
+          "struct_elements": 222,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "tables: want at least 1, got 0",
+              "passed": false
+            },
+            {
+              "check": "TH: DOCUMENT NO.",
+              "passed": false
+            },
+            {
+              "check": "TH: PAYEE NAME",
+              "passed": false
+            },
+            {
+              "check": "TH: DESCRIPTION",
+              "passed": false
+            },
+            {
+              "check": "TH: AMOUNT ($)",
+              "passed": false
+            },
+            {
+              "check": "TD: CITIBANK - TRAVEL CBA CARD",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: B-1191",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 7,
+          "verapdf": {
+            "compliant": true,
+            "failed_rules": 0,
+            "failed_checks": 0,
+            "failures": [],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    },
+    {
+      "file": "geotopo-excerpt.pdf",
+      "category": "born-digital (pdfTeX) lecture notes: maths, vector figures, run-in headings, running heads (held out); pages 9-14 of 117",
+      "pages": 6,
+      "runs": {
+        "fake": {
+          "engine": "fake",
+          "engine_version": "0.1.0",
+          "pages": 6,
+          "seconds": 0.05,
+          "struct_elements": 7,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: 1.2 Metrische Räume",
+              "passed": false
+            },
+            {
+              "check": "reading order: Abbildung 1.2: Zariski-Topolog < Definition 7 < Beispiel 5 < 1.2 Metrische Räume < Definition 8",
+              "passed": false
+            },
+            {
+              "check": "figures: want at least 3, got 0",
+              "passed": false
+            },
+            {
+              "check": "Caption: Abbildung 1.2: Zariski-Topologie",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: 1.1. TOPOLOGISCHE RÄUME",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: 1.2. METRISCHE RÄUME",
+              "passed": false
+            }
+          ],
+          "checks_passed": 0,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 6,
+            "failed_checks": 1659,
+            "failures": [
+              {
+                "clause": "7.1",
+                "test": 3,
+                "checks": 1612,
+                "description": "Content shall be marked as Artifact or tagged as real content"
+              },
+              {
+                "clause": "7.18.1",
+                "test": 2,
+                "checks": 7,
+                "description": "An annotation (except Widget annotations or hidden annotations, or those having rectangle outside the crop-box) shall have either Contents key or an Alt entry in the enclosing structure element"
+              },
+              {
+                "clause": "7.18.3",
+                "test": 1,
+                "checks": 4,
+                "description": "Every page on which there is an annotation shall contain in its page dictionary the key Tabs, and its value shall be S"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 1,
+                "checks": 7,
+                "description": "Links shall be tagged according to ISO 32000-1:2008, 14.8.4.4.2, Link Element"
+              },
+              {
+                "clause": "7.18.5",
+                "test": 2,
+                "checks": 7,
+                "description": "Links shall contain an alternate description via their Contents key as described in ISO 32000-1:2008, 14.9.3"
+              },
+              {
+                "clause": "7.21.7",
+                "test": 1,
+                "checks": 22,
+                "description": "The Font dictionary of all fonts shall define the map of all used character codes to Unicode values, either via a ToUnicode entry, or other mechanisms as defined in ISO 14289-1, 7.21.7"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        },
+        "inhouse": {
+          "engine": "inhouse",
+          "engine_version": "0.1.0+heuristic",
+          "pages": 6,
+          "seconds": 0.21,
+          "struct_elements": 305,
+          "ocr_required": 0,
+          "checks": [
+            {
+              "check": "heading: 1.2 Metrische Räume",
+              "passed": true
+            },
+            {
+              "check": "reading order: Abbildung 1.2: Zariski-Topolog < Definition 7 < Beispiel 5 < 1.2 Metrische Räume < Definition 8",
+              "passed": true
+            },
+            {
+              "check": "figures: want at least 3, got 0",
+              "passed": false
+            },
+            {
+              "check": "Caption: Abbildung 1.2: Zariski-Topologie",
+              "passed": false
+            },
+            {
+              "check": "artifact, not read: 1.1. TOPOLOGISCHE RÄUME",
+              "passed": true
+            },
+            {
+              "check": "artifact, not read: 1.2. METRISCHE RÄUME",
+              "passed": true
+            }
+          ],
+          "checks_passed": 4,
+          "checks_total": 6,
+          "verapdf": {
+            "compliant": false,
+            "failed_rules": 1,
+            "failed_checks": 33,
+            "failures": [
+              {
+                "clause": "7.21.7",
+                "test": 1,
+                "checks": 33,
+                "description": "The Font dictionary of all fonts shall define the map of all used character codes to Unicode values, either via a ToUnicode entry, or other mechanisms as defined in ISO 14289-1, 7.21.7"
+              }
+            ],
+            "validator": {
+              "name": "verapdf",
+              "version": "1.30.4"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

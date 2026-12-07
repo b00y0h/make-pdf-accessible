@@ -23,6 +23,9 @@
     "DEFAULT_TIER": "team",
     "ENGINE_NAME": "fake",
     "ENGINE_VERSION": "0.1.0",
+    // More engines that tag every page beside ENGINE_NAME for the job view, comma-separated;
+    // start.sh sets it (make local COMPARE=...). The pipeline service loads the same list.
+    "COMPARE_ENGINES": "",
     "VALIDATOR_NAME": "veraPDF",
     "VALIDATOR_VERSION": "1.28.1",
     "BEDROCK_MODEL_ALT_TEXT": "us.anthropic.claude-opus-5-5",

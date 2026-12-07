@@ -9,7 +9,7 @@ so requests and responses carry bytes and small JSON only.
     POST /ocr-page?page=&lang=    one-page PDF body -> {pdf_b64, page_text, confidence,
                                   words, engine, engine_version, lang} (OCRmyPDF and
                                   Tesseract; 422 OCR_UNAVAILABLE when not installed)
-    POST /tag-page?page=&profile=&lang=
+    POST /tag-page?page=&profile=&lang=&engine=
                                   one-page PDF body, or JSON {pdf_b64, page_text} to
                                   pass the OCR result to the engine -> tagged one-page
                                   PDF (headers X-Struct-Elements, X-Ocr-Required,
@@ -18,7 +18,7 @@ so requests and responses carry bytes and small JSON only.
                                   tagged one-page PDF body -> {pdf_b64, figures,
                                   describer} with alt text written to its figures
                                   (ALT_TEXT_MODE: stub, bedrock or off)
-    POST /merge                   {doc_meta, pages: [{page_number, pdf_b64}]} -> PDF
+    POST /merge?engine=           {doc_meta, pages: [{page_number, pdf_b64}]} -> PDF
     POST /evidence                evidence pack request (Pipeline Spec 4), when the
                                   ``mpa_pipeline.evidence`` module is installed
     POST /evidence/inspect        {evidence_prefix} -> the stored manifest and the
@@ -30,7 +30,10 @@ Errors are JSON ``{error_code, message}``: 422 for bad input (the Workflow does
 not retry those), 500 for anything else.
 
 Run locally with ``python -m mpa_pipeline.tasks.server --port 8080``.
-``MPA_ENGINE`` picks the engine (default ``fake``). ``MPA_DEBUG_FAULTS=1``
+``MPA_ENGINE`` picks the engine (default ``fake``). ``MPA_COMPARE_ENGINES`` (a
+comma-separated list) loads more engines that ``engine=`` on /tag-page and /merge
+can ask for, so a job can be tagged by two engines side by side.
+``MPA_DEBUG_FAULTS=1``
 lets a request ask for a failure with ``fail=1``, for testing partial jobs.
 ``ALT_TEXT_MODE`` picks the describer (``mpa_pipeline.describe.describers``).
 """
@@ -160,8 +163,10 @@ class PipelineApp:
         evidence: EvidenceHandler | None = None,
         evidence_inspector: EvidenceInspector | None = None,
         describer: Describer | None = None,
+        compare: list[EngineAdapter] | None = None,
     ) -> None:
         self.engine = engine
+        self.compare = {e.name: e for e in compare or [] if e.name != engine.name}
         self.describer = describer
         self.debug_faults = debug_faults
         self.evidence = evidence
@@ -173,6 +178,9 @@ class PipelineApp:
             "service": "pipeline",
             "version": __version__,
             "engine": {"name": self.engine.name, "version": self.engine.version},
+            "compare_engines": [
+                {"name": e.name, "version": e.version} for e in self.compare.values()
+            ],
             "capabilities": self.engine.capabilities().model_dump(mode="json"),
             "evidence": self.evidence is not None,
             "ocr": {
@@ -277,7 +285,7 @@ class PipelineApp:
         try:
             if self.debug_faults and query.get("fail") == "1":
                 raise InjectedFault(f"fault injected on page {page_number}")
-            tagged = self.engine.tag_page(body, page_text, options)
+            tagged = self.engine_for(query).tag_page(body, page_text, options)
         finally:
             self.stats.leave()
         headers = {
@@ -288,7 +296,21 @@ class PipelineApp:
         }
         return tagged.pdf, headers
 
-    def merge(self, body: bytes) -> bytes:
+    def engine_for(self, query: dict[str, str]) -> EngineAdapter:
+        """The engine a request names with ``engine=``, else the main one."""
+        name = query.get("engine")
+        if not name or name == self.engine.name:
+            return self.engine
+        if name in self.compare:
+            return self.compare[name]
+        raise RequestError(
+            "ENGINE_UNKNOWN",
+            f"engine {name!r} is not loaded (main {self.engine.name!r}, "
+            f"compare {sorted(self.compare)})",
+        )
+
+    def merge(self, body: bytes, query: dict[str, str] | None = None) -> bytes:
+        engine = self.engine_for(query or {})
         payload = _json(body)
         try:
             meta = DocMeta.model_validate(payload.get("doc_meta"))
@@ -298,14 +320,14 @@ class PipelineApp:
                     pdf=base64.b64decode(item["pdf_b64"], validate=True),
                     struct_elements=0,
                     ocr_required=False,
-                    engine=self.engine.name,
-                    engine_version=self.engine.version,
+                    engine=engine.name,
+                    engine_version=engine.version,
                 )
                 for item in payload.get("pages", [])
             ]
         except (KeyError, TypeError, ValueError, binascii.Error) as exc:
             raise RequestError("INVALID_INPUT", f"bad merge request: {exc}") from exc
-        return self.engine.merge(pages, meta)
+        return engine.merge(pages, meta)
 
     def run_evidence(self, body: bytes) -> dict[str, Any]:
         if self.evidence is None:
@@ -402,7 +424,7 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                 elif parts.path == "/describe-page":
                     self._send_json(HTTPStatus.OK, app.describe_page(body, query))
                 elif parts.path == "/merge":
-                    self._send(HTTPStatus.OK, app.merge(body), "application/pdf")
+                    self._send(HTTPStatus.OK, app.merge(body, query), "application/pdf")
                 elif parts.path == "/evidence":
                     self._send_json(HTTPStatus.OK, app.run_evidence(body))
                 elif parts.path == "/evidence/inspect":
@@ -437,6 +459,11 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
 def build_app() -> PipelineApp:
     """The app as configured by the environment."""
     engine = get_engine(os.environ.get("MPA_ENGINE", "fake"))
+    compare = [
+        get_engine(name.strip())
+        for name in os.environ.get("MPA_COMPARE_ENGINES", "").split(",")
+        if name.strip()
+    ]
     loaded = None
     if os.environ.get("EVIDENCE_ENABLED", "1") == "1":
         loaded = load_evidence()
@@ -445,6 +472,7 @@ def build_app() -> PipelineApp:
     return PipelineApp(
         engine,
         describer=describer_from_env(),
+        compare=compare,
         debug_faults=os.environ.get("MPA_DEBUG_FAULTS") == "1",
         evidence=loaded[0] if loaded else None,
         evidence_inspector=loaded[1] if loaded else None,
@@ -456,11 +484,13 @@ def serve(host: str, port: int) -> None:
     server = ThreadingHTTPServer((host, port), make_handler(app))
     server.daemon_threads = True
     log.info(
-        "pipeline server on %s:%d (engine %s %s, evidence %s, ocr %s, alt text %s)",
+        "pipeline server on %s:%d (engine %s %s, compare %s, evidence %s, ocr %s, "
+        "alt text %s)",
         host,
         port,
         app.engine.name,
         app.engine.version,
+        ", ".join(f"{e.name} {e.version}" for e in app.compare.values()) or "none",
         "on" if app.evidence else "off",
         "on" if ocr.ocr_available() else "not installed",
         app.describer_info()["mode"],

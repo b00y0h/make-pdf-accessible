@@ -25,6 +25,7 @@ from mpa_pipeline.describe.describers import Describer, FigureContext, Refused
 from mpa_pipeline.describe.models import CropKind, FigureDescription
 from mpa_pipeline.engines.base import EngineError
 from mpa_pipeline.engines.fake import SCANNED_PAGE_ALT
+from mpa_pipeline.pdfium_lock import PDFIUM
 
 # Alt text that engines write as a stand-in; the describe step replaces it.
 PLACEHOLDER_ALTS = frozenset({"", SCANNED_PAGE_ALT})
@@ -87,9 +88,12 @@ def _render(page: pdfium.PdfPage, box: Box | None) -> bytes:
     if right - left < 1 or top - bottom < 1:
         left, bottom, right, top = 0.0, 0.0, width, height
     scale = min(4.0, MAX_CROP_PX / max(right - left, top - bottom))
-    bitmap = page.render(scale=scale, crop=(left, bottom, width - right, height - top))
+    with PDFIUM:  # the describer call that follows runs outside the lock
+        image = page.render(
+            scale=scale, crop=(left, bottom, width - right, height - top)
+        ).to_pil()
     buffer = io.BytesIO()
-    bitmap.to_pil().convert("RGB").save(buffer, format="PNG", optimize=True)
+    image.convert("RGB").save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
 
 
@@ -130,8 +134,8 @@ def describe_page(
         if not figures:
             return DescribeResult(pdf=page_pdf, figures=[])
 
-        document = pdfium.PdfDocument(page_pdf)
-        try:
+        with PDFIUM:
+            document = pdfium.PdfDocument(page_pdf)
             page = document[0]
             images = [
                 tuple(float(v) for v in obj.get_bounds())
@@ -139,6 +143,7 @@ def describe_page(
             ]
             textpage = page.get_textpage()
             page_text = textpage.get_text_range()
+        try:
             plan = _crop_plan(figures, images)  # type: ignore[arg-type]
             outcomes: list[FigureDescription] = []
             for index, element in enumerate(figures):
@@ -207,7 +212,8 @@ def describe_page(
                     )
                 )
         finally:
-            document.close()
+            with PDFIUM:
+                document.close()
 
         buffer = io.BytesIO()
         pdf.save(buffer, deterministic_id=True)
