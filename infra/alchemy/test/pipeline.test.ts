@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ENVIRONMENTS } from '../src/config.ts';
+import { ENVIRONMENTS, rolesAnywhereRuntime } from '../src/config.ts';
 import {
   databaseUrlsFromEnv,
   hyperdriveOrigin,
+  pipelineAwsBindings,
   pipelineVars,
   SCHEDULE_CRONS,
 } from '../src/platform/pipeline.ts';
@@ -70,5 +71,37 @@ describe('pipeline vars', () => {
 describe('pipeline schedules', () => {
   it('runs the re-crawl cron once an hour, off the hour', () => {
     expect(SCHEDULE_CRONS).toEqual(['17 * * * *']);
+  });
+});
+
+describe('pipeline AWS credentials (Roles Anywhere)', () => {
+  it('gives dev the workload certificate bindings and ARNs', () => {
+    const runtime = rolesAnywhereRuntime(ENVIRONMENTS.dev, 'pipeline');
+    expect(runtime).toEqual({
+      storeId: '491e413b219a45b0a5877dc99d464f89',
+      certSecret: 'pdf-accessibility-dev-pipeline-roles-anywhere-cert',
+      keySecret: 'pdf-accessibility-dev-pipeline-roles-anywhere-key',
+      region: 'us-east-1',
+      trustAnchorArn:
+        'arn:aws:rolesanywhere:us-east-1:403030570295:trust-anchor/6fd0f203-d672-4782-ba44-1c5ab5acb748',
+      profileArn:
+        'arn:aws:rolesanywhere:us-east-1:403030570295:profile/906d8937-2f84-4f6e-a38d-dd08753caee9',
+      roleArn:
+        'arn:aws:iam::403030570295:role/pdf-accessibility-dev-pipeline-workload',
+    });
+    const bindings = pipelineAwsBindings(ENVIRONMENTS.dev);
+    expect(Object.keys(bindings).sort()).toEqual([
+      'AWS_RA_CERT',
+      'AWS_RA_KEY',
+      'AWS_RA_PROFILE_ARN',
+      'AWS_RA_ROLE_ARN',
+      'AWS_RA_TRUST_ANCHOR_ARN',
+      'AWS_REGION',
+    ]);
+  });
+
+  it('binds nothing where the profile ids are not recorded yet', () => {
+    expect(rolesAnywhereRuntime(ENVIRONMENTS.prod, 'pipeline')).toBeUndefined();
+    expect(pipelineAwsBindings(ENVIRONMENTS.prod)).toEqual({});
   });
 });

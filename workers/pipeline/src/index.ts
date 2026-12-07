@@ -3,6 +3,7 @@
 // Workflow and the `crawler` Container (Inventory Spec 2); sites, inventory and the triage
 // plan (inventory.ts).
 import { HttpError, handleApi, json } from './api.ts';
+import { handleAwsDiag, isAwsDiagPath } from './aws.ts';
 import { consolePage } from './console.ts';
 import { handleCrawls, isCrawlPath } from './crawls.ts';
 import { type Env, type QueueBody, isLocal } from './env.ts';
@@ -45,6 +46,7 @@ export default {
       }
       // Public: the Accessible Link (links.ts) needs no key or session.
       if (isLinkPath(pathname)) return await handleLink(request, env);
+      if (isAwsDiagPath(pathname)) return await handleAwsDiag(request, env);
       if (isProfilesPath(pathname)) return handleProfiles(request, env);
       if (isCrawlPath(pathname)) return await handleCrawls(request, env);
       if (isInventoryPath(pathname)) return await handleInventory(request, env);

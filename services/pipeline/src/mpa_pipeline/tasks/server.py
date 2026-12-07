@@ -450,6 +450,21 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                 raise RequestError("TOO_LARGE", "request body is too large")
             return self.rfile.read(length) if length else b""
 
+        def _aws_identity(self) -> None:
+            # Proves the Roles Anywhere chain (workers/pipeline aws.ts, GET /v1/diag/aws).
+            from mpa_pipeline import aws
+
+            try:
+                self._send_json(HTTPStatus.OK, aws.identity())
+            except Exception as error:  # noqa: BLE001 - reported to the caller
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {
+                        "error_code": "AWS_UNAVAILABLE",
+                        "message": f"{type(error).__name__}: {error}"[:500],
+                    },
+                )
+
         def do_GET(self) -> None:  # noqa: N802
             path = urlsplit(self.path).path
             if path == "/healthz":
@@ -458,6 +473,8 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, app.info())
             elif path == "/stats":
                 self._send_json(HTTPStatus.OK, app.stats.snapshot())
+            elif path == "/aws/identity":
+                self._aws_identity()
             else:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error_code": "NOT_FOUND"})
 

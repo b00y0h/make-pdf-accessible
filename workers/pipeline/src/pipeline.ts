@@ -5,6 +5,7 @@
 // credentials, so a Container never holds storage access.
 import { Container, getRandom } from '@cloudflare/containers';
 import { NonRetryableError } from 'cloudflare:workflows';
+import { rolesAnywhereEnv } from './aws.ts';
 import type { Env } from './env.ts';
 
 export class PipelineContainer extends Container<Env> {
@@ -22,6 +23,17 @@ export class PipelineContainer extends Container<Env> {
       ALT_TEXT_MODE: env.ALT_TEXT_MODE || 'stub',
       BEDROCK_MODEL_ALT_TEXT: env.BEDROCK_MODEL_ALT_TEXT,
     };
+  }
+
+  /** Whether the AWS settings (aws.ts) are in envVars, which apply when the Container starts. */
+  private awsLoaded = false;
+
+  override async fetch(request: Request): Promise<Response> {
+    if (!this.awsLoaded) {
+      this.envVars = { ...this.envVars, ...(await rolesAnywhereEnv(this.env)) };
+      this.awsLoaded = true;
+    }
+    return super.fetch(request);
   }
 }
 
