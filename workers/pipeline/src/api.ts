@@ -6,7 +6,7 @@
 //   GET  /v1/jobs                    recent jobs
 //   GET  /v1/jobs/:id                one job, with page counts, validation and evidence
 //   GET  /v1/jobs/:id/pages          page_tasks rows
-//   GET  /v1/jobs/:id/output         the remediated PDF
+//   GET  /v1/jobs/:id/output         the remediated PDF (html_first: the HTML page)
 //   GET  /v1/jobs/:id/validation     the validator report, when one was produced
 //   GET  /v1/jobs/:id/inspect        everything about the job in one JSON (inspection.ts):
 //                                    step timings, pages with attempts, veraPDF rule
@@ -147,13 +147,6 @@ function profileOf(fields: URLSearchParams): Profile {
       400,
       'INVALID_PROFILE',
       `profile must be one of ${PROFILES.join(', ')}`
-    );
-  }
-  if (profile === 'html_first') {
-    throw new HttpError(
-      422,
-      'PROFILE_NOT_SUPPORTED',
-      'html_first is not built yet (Pipeline Spec 8)'
     );
   }
   return profile;
@@ -530,10 +523,11 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
       if (!TERMINAL.includes(job.status) || !job.output_key) {
         throw new HttpError(409, 'NOT_READY', `the job is ${job.status}`);
       }
+      const ext = job.output_key.endsWith('.html') ? 'html' : 'pdf';
       return streamObject(
         env.ARTIFACTS,
         job.output_key,
-        `accessible-${job.source_sha256.slice(0, 12)}.pdf`
+        `accessible-${job.source_sha256.slice(0, 12)}.${ext}`
       );
     }
     case 'inspect': {

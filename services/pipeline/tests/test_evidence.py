@@ -211,7 +211,7 @@ def test_partial_job_and_html_first(signer: LocalKeySigner) -> None:
     assert evidence["results"]["pages_failed"] == [2]
 
     html = EvidenceRequest.model_validate(
-        request_body(profile="html_first", engine=None, validation=None)
+        request_body(profile="html_first", validation=None)
     )
     pack = assemble(
         html,

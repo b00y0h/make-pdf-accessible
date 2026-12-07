@@ -68,6 +68,11 @@ export interface Env {
   COMPARE_ENGINES?: string;
   VALIDATOR_NAME: string;
   VALIDATOR_VERSION: string;
+  /**
+   * The pipeline service's HTML_BUILDER_VERSION (services/pipeline mpa_pipeline.exports.html),
+   * part of the html_first recipe; test/recipe.test.ts checks the two agree.
+   */
+  HTML_BUILDER_VERSION: string;
   BEDROCK_MODEL_ALT_TEXT: string;
   BEDROCK_MODEL_SEMANTIC_QA: string;
   BEDROCK_MODEL_CLASSIFY: string;

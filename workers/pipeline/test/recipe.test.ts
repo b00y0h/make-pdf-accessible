@@ -23,8 +23,6 @@ const BASE: RecipeInputs = {
 const HTML: RecipeInputs = {
   ...BASE,
   profile: 'html_first',
-  engine_name: null,
-  engine_version: null,
   validator_name: 'axe-core+nu',
   validator_version: '4.11.0+26.1.1',
   html_builder_version: '1.0.0',
@@ -45,7 +43,7 @@ describe('recipe', () => {
     [
       'html_first',
       HTML,
-      '4ce868de3345b0dd25e6047b5b9c45eb7f0e2e89786f1f1b9c5ba68732dff878',
+      '03987993c6ff96bf04b2e6788501ae712db85f18d0acfa992dddda061b2175e2',
     ],
     [
       'pdf_ua2',

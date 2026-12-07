@@ -145,8 +145,9 @@ class EvidenceRequest(Model):
             raise ValueError("completed_at is before started_at")
         if self.validation is not None and self.validation.profile != self.profile:
             raise ValueError("validation.profile does not match profile")
-        if (self.engine is None) != (self.profile == Profile.HTML_FIRST):
-            raise ValueError("engine is required except for the html_first profile")
+        # html_first is built from the tagging engine's structure tree, so it names one too.
+        if self.engine is None:
+            raise ValueError("engine is required")
         return self
 
 
