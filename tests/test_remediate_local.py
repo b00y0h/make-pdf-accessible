@@ -270,9 +270,10 @@ def test_scanned_pages_get_ocr_and_figures_get_alt_text_for_review() -> None:
     assert ocr["confidence"] > 0.8
     assert ocr["words"] > 20
     assert text_page["links"]["ocr"]
-    # The engine got the OCR text, so the page is paragraphs, not one figure.
-    (run,) = text_page["runs"]
-    assert run["ocr_required"] is False
+    # Every engine got the OCR text, so the page is paragraphs, not one figure.
+    runs = text_page["runs"]
+    assert runs and not runs[0]["compare"]
+    assert all(run["ocr_required"] is False for run in runs), runs
 
     alt = picture_page["alt_text"]
     assert alt is not None and alt["status"] == "done", alt
