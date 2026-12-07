@@ -193,13 +193,20 @@ jobs:
           if-no-files-found: error
 
   lighthouse:
-    name: Lighthouse budgets
+    name: Lighthouse budgets (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     needs: build
     # Prod builds only: dev and staging builds are noindex, so is-crawlable would fail the SEO
     # assertion. Pull requests and pushes to main always build prod.
     if: needs.build.outputs.environment == 'prod'
     timeout-minutes: 15
+    # Each route takes two Lighthouse runs one after another, so all 14 routes in one job took
+    # over five minutes. Four shards run side by side, each on every fourth route of
+    # lighthouserc.json with the same assertions; the deploy still needs all four to pass.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -216,9 +223,27 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      - name: Select this shard's routes
+        working-directory: ${{ env.APP_DIR }}
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: '4'
+        run: |
+          node <<'JS'
+          const fs = require("fs");
+          const config = JSON.parse(fs.readFileSync("lighthouserc.json", "utf8"));
+          const shard = Number(process.env.SHARD);
+          const shards = Number(process.env.SHARDS);
+          const urls = config.ci.collect.url.filter((_, i) => i % shards === shard - 1);
+          if (urls.length === 0) throw new Error(`shard ${shard} of ${shards} has no routes`);
+          config.ci.collect.url = urls;
+          fs.writeFileSync("lighthouserc.shard.json", JSON.stringify(config, null, 2));
+          console.log(urls.join("\n"));
+          JS
+
       - name: Run Lighthouse CI
         working-directory: ${{ env.APP_DIR }}
-        run: npx --yes @lhci/cli@0.14.x autorun --config=lighthouserc.json
+        run: npx --yes @lhci/cli@0.14.x autorun --config=lighthouserc.shard.json
 
   deploy:
     name: Deploy the Cloudflare Worker
