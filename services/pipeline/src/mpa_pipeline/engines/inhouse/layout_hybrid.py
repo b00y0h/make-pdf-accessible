@@ -7,10 +7,12 @@ table lost every header and data cell), the reading order of two-column pages,
 and running heads and page numbers. ``combine`` keeps Docling's regions and
 takes those three from the heuristic:
 
-- **Tables.** Where both found a table, the one whose cells hold more of the
-  table's text wins. A heuristic table Docling did not see is added; a Docling
-  table the heuristic did not see is kept only if its cells hold most of its
-  text, else it becomes a paragraph.
+- **Tables.** Where both found a table, the heuristic's wins if Docling's is
+  not a grid (TableFormer sometimes returns one cell for a whole table: the NICS
+  table), if its cells hold clearly more of the table's text, or if they hold as
+  much and split it into more cells. A heuristic table Docling did not see is
+  added; a Docling table the heuristic did not see is kept only if it is a grid
+  whose cells hold most of its text, else it becomes a paragraph.
 - **Reading order.** Regions are ordered with the heuristic's XY cut (columns
   before rows) instead of Docling's order.
 - **Artifacts.** Running heads and page numbers the heuristic found stay
@@ -65,6 +67,39 @@ def table_fill(region: Region, content: PageContent) -> float:
     return hits / len(inside)
 
 
+def populated_cells(region: Region, content: PageContent) -> int:
+    """How many of a table's cells hold at least one piece of text."""
+    centres = [
+        center(item.bbox)
+        for item in content.items
+        if item.kind == "text"
+        and item.text.strip()
+        and contains(region.bbox, center(item.bbox), 1.0)
+    ]
+    return sum(
+        1 for cell in region.cells if any(contains(cell.bbox, c, 1.0) for c in centres)
+    )
+
+
+def is_grid(region: Region) -> bool:
+    """At least two rows and two columns: one big cell is not a table."""
+    rows = {c.row for c in region.cells}
+    cols = {c.col for c in region.cells}
+    return len(rows) >= 2 and len(cols) >= 2
+
+
+def _heuristic_wins(rival: Region, table: Region, content: PageContent) -> bool:
+    if not is_grid(table):
+        return True
+    fill, rival_fill = table_fill(table, content), table_fill(rival, content)
+    if rival_fill > fill + FILL_MARGIN:
+        return True
+    # As full as Docling's, and it splits the text into more cells.
+    return rival_fill >= fill - FILL_MARGIN and populated_cells(
+        rival, content
+    ) > populated_cells(table, content)
+
+
 def combine(
     docling: PageLayout, heuristic: PageLayout, content: PageContent
 ) -> PageLayout:
@@ -88,14 +123,10 @@ def combine(
             key=lambda t: _shared(t.bbox, region.bbox),
             default=None,
         )
-        fill = table_fill(region, content)
         if rival is not None:
             used_heuristic.add(rival.id)
-            if table_fill(rival, content) > fill + FILL_MARGIN:
-                regions.append(rival)
-                continue
-            regions.append(region)
-        elif fill >= MIN_FILL:
+            regions.append(rival if _heuristic_wins(rival, region, content) else region)
+        elif is_grid(region) and table_fill(region, content) >= MIN_FILL:
             regions.append(region)
         else:
             regions.append(Region(region.id, "P", region.bbox, text=region.text))

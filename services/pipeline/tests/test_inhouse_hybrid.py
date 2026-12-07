@@ -226,3 +226,31 @@ def test_fix_fonts_removes_glyph_lists_and_writes_identity_map() -> None:
     assert "/CharSet" not in descriptor and "/CIDSet" not in descriptor
     assert cid.CIDToGIDMap == pikepdf.Name.Identity
     assert fix_fonts(pdf) == 0
+
+
+def test_hybrid_replaces_a_one_cell_docling_table() -> None:
+    # TableFormer sometimes returns the whole table as one cell (the NICS table).
+    items = [
+        _text(0, (20, 200, 60, 210), "State"),
+        _text(1, (120, 200, 160, 210), "Handgun"),
+        _text(2, (20, 180, 60, 190), "Alabama"),
+        _text(3, (120, 180, 160, 190), "18,870"),
+    ]
+    content = _content(items)
+    whole = _table("d0", (10, 170, 200, 220), [Cell(0, 0, (10, 170, 200, 220))])
+    grid = _table(
+        "t0",
+        (15, 175, 170, 215),
+        [
+            Cell(0, 0, (20, 200, 60, 210), header=True, items=[0]),
+            Cell(0, 1, (120, 200, 160, 210), header=True, items=[1]),
+            Cell(1, 0, (20, 180, 60, 190), items=[2]),
+            Cell(1, 1, (120, 180, 160, 190), items=[3]),
+        ],
+    )
+    out = combine(
+        PageLayout([whole], provider="docling"),
+        PageLayout([grid], provider="heuristic"),
+        content,
+    )
+    assert [r.id for r in out.regions if r.role == "Table"] == ["t0"]
