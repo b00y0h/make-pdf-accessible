@@ -251,7 +251,7 @@ jobs:
     strategy:
       matrix:
         function:
-          [router, ocr, structure, tagger, exporter, validator, notifier]
+          [ocr, structure, tagger, exporter, validator, notifier]
     steps:
       # The Lambda deploy role trusts main and tags, not a GitHub environment, so its secret is a
       # repository secret that holds dev's role. Fail rather than skip, so the rollback is not

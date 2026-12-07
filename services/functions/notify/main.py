@@ -13,7 +13,7 @@ metrics = Metrics(namespace="PDF-Accessibility", service="pdf-notifier")
 @tracer.capture_lambda_handler
 @metrics.log_metrics(capture_cold_start_metric=True)
 def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, Any]:
-    """Update DynamoDB and send notifications via SNS/webhook."""
+    """Send completion notifications via SNS/webhook."""
     start_time = time.time()
 
     try:
@@ -24,11 +24,11 @@ def lambda_handler(event: dict[str, Any], context: LambdaContext) -> dict[str, A
         logger.info(f"Sending notifications for document {doc_id} with status {status}")
 
         # Not wired yet. A real implementation will:
-        # 1. Update DynamoDB Documents table with final status
+        # 1. Update the document's final status in Postgres
         # 2. Create completion record with all S3 keys and results
         # 3. Send SNS notification to configured topics
         # 4. Send webhook notification if webhook_url provided
-        # 5. Update job status in Jobs table
+        # 5. Update the job's status in Postgres
         # 6. Log completion metrics
 
         # Nothing is sent yet: no SNS topic or webhook delivery is wired here.

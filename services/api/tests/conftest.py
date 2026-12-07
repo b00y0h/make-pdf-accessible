@@ -44,8 +44,6 @@ def setup_test_environment():
             "COGNITO_USER_POOL_ID": "us-east-1_test123",
             "COGNITO_CLIENT_ID": "test-client-id",
             "WEBHOOK_SECRET_KEY": "test-secret-key",
-            "DOCUMENTS_TABLE": "test-documents",
-            "JOBS_TABLE": "test-jobs",
             "PDF_ORIGINALS_BUCKET": "test-originals",
             "PDF_DERIVATIVES_BUCKET": "test-derivatives",
             "INGEST_QUEUE_URL": "https://sqs.us-east-1.amazonaws.com/123456789/test-ingest",
@@ -74,23 +72,6 @@ def aws_credentials():
 def aws_mock(aws_credentials):
     """Mock AWS services"""
     with mock_aws():
-        # Create DynamoDB tables
-        dynamodb = boto3.resource("dynamodb", region_name="us-east-1")
-
-        dynamodb.create_table(
-            TableName="test-documents",
-            KeySchema=[{"AttributeName": "docId", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "docId", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-
-        dynamodb.create_table(
-            TableName="test-jobs",
-            KeySchema=[{"AttributeName": "jobId", "KeyType": "HASH"}],
-            AttributeDefinitions=[{"AttributeName": "jobId", "AttributeType": "S"}],
-            BillingMode="PAY_PER_REQUEST",
-        )
-
         # Create S3 buckets
         s3 = boto3.client("s3", region_name="us-east-1")
         s3.create_bucket(Bucket="test-originals")
@@ -100,7 +81,7 @@ def aws_mock(aws_credentials):
         sqs = boto3.client("sqs", region_name="us-east-1")
         sqs.create_queue(QueueName="test-ingest")
 
-        yield {"dynamodb": dynamodb, "s3": s3, "sqs": sqs}
+        yield {"s3": s3, "sqs": sqs}
 
 
 @pytest.fixture

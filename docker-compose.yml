@@ -232,26 +232,6 @@ services:
   # PROCESSING FUNCTIONS (Local Lambda equivalents)
   # =============================================================================
 
-  function-router:
-    build:
-      context: ./services/functions/router
-      dockerfile: Dockerfile
-    container_name: pdf-accessibility-router
-    ports:
-      - '8001:8000'
-    environment:
-      - REDIS_URL=redis://redis:6379
-      - AWS_ENDPOINT_URL=http://localstack:4566
-      - AWS_DEFAULT_REGION=us-east-1
-      - AWS_ACCESS_KEY_ID=test
-      - AWS_SECRET_ACCESS_KEY=test
-    depends_on:
-      - redis
-      - localstack
-    volumes:
-      - ./services/functions/router:/app
-    restart: unless-stopped
-
   function-ocr:
     build:
       context: ./services/functions/ocr

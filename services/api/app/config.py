@@ -34,15 +34,6 @@ class Settings(BaseSettings):
     # users in through the API (Enterprise Spec 3). Local: the demo tenant.
     dashboard_tenant_id: Optional[str] = Field(None, env="DASHBOARD_TENANT_ID")
 
-    # DynamoDB Tables
-    documents_table: str = Field(
-        "pdf-accessibility-dev-documents", env="DOCUMENTS_TABLE"
-    )
-    jobs_table: str = Field("pdf-accessibility-dev-jobs", env="JOBS_TABLE")
-    user_sessions_table: str = Field(
-        "pdf-accessibility-dev-user-sessions", env="USER_SESSIONS_TABLE"
-    )
-
     # S3 Buckets
     pdf_originals_bucket: str = Field(
         "pdf-accessibility-dev-pdf-originals", env="PDF_ORIGINALS_BUCKET"
@@ -263,15 +254,6 @@ class Settings(BaseSettings):
     stage: str = Field("dev", env="STAGE")
 
     model_config = ConfigDict(env_file=".env", case_sensitive=False)
-
-    def get_table_name(self, table_type: str) -> str:
-        """Get full table name with environment prefix"""
-        table_map = {
-            "documents": self.documents_table,
-            "jobs": self.jobs_table,
-            "user_sessions": self.user_sessions_table,
-        }
-        return table_map.get(table_type, "")
 
     def get_bucket_name(self, bucket_type: str) -> str:
         """Get full bucket name"""

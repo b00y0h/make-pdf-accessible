@@ -83,7 +83,7 @@ jobs:
         id: changes
         run: |
           # Define all available services
-          ALL_SERVICES="api worker router ocr structure tagger exporter validator notifier"
+          ALL_SERVICES="api worker ocr structure tagger exporter validator notifier"
 
           if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
             if [ -n "${{ inputs.services }}" ]; then

@@ -47,7 +47,7 @@ dev = [
     "black>=26.5.1",
     "ruff>=0.16.9",
     "pre-commit>=4.6.2",
-    "moto[s3,dynamodb,sqs]>=5.2.3",
+    "moto[s3,sqs]>=5.2.3",
 ]
 docs = [
     "mkdocs>=1.6.1",
