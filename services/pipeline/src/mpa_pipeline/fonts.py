@@ -14,8 +14,15 @@ Fonts that are not embedded fail 7.21.4.1. ``embed_missing_fonts`` replaces the
 common ones (Arial, Helvetica, Times, Times New Roman, Courier, Courier New) with
 a subset of the matching Liberation font, which has the same glyph widths, so the
 page looks and flows the same. Any other missing font is left alone and listed,
-for a person to review: guessing a substitute could change the layout or the
-meaning (a symbol font). Fonts with no Unicode map (7.21.7) are not fixed here.
+Any other missing text font (Tahoma, Calibri, a display face) gets a
+*width-fitted* stand-in: Liberation Sans, Serif or Mono, picked from the font
+descriptor and name, with each glyph squeezed or stretched to the width the PDF
+already gives it. Line breaks and positions stay as they were; the letter shapes
+change, which is what Acrobat does with its multiple-master fonts for a font it
+does not have. These are reported apart (``fitted``) so a person can review
+them. Symbol and dingbat fonts, and fonts whose codes can't be read as
+characters, are left alone and listed: a stand-in would change their meaning.
+Fonts with no Unicode map (7.21.7) are not fixed here.
 """
 
 from __future__ import annotations
@@ -32,6 +39,9 @@ from pathlib import Path
 from fontTools import agl, subset
 from fontTools.encodings.MacRoman import MacRoman
 from fontTools.encodings.StandardEncoding import StandardEncoding
+from fontTools.pens.recordingPen import DecomposingRecordingPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import TTFont
 from pikepdf import Array, Dictionary, Name, Object, Pdf, Stream
 
@@ -40,6 +50,8 @@ log = logging.getLogger(__name__)
 FONT_DATA = Path(__file__).parent / "font_data"
 # Marks a font dictionary this module rewrote, with the font it replaced.
 SUBSTITUTED_FOR = Name("/MPASubstitutedFor")
+#: Marks a stand-in whose glyphs were fitted to the original widths.
+WIDTH_FITTED = Name("/MPAWidthFitted")
 FONT_FILES = (Name.FontFile, Name.FontFile2, Name.FontFile3)
 
 
@@ -69,9 +81,14 @@ def fix_fonts(pdf: Pdf) -> int:
 
 @dataclass
 class FontReport:
-    """What ``embed_missing_fonts`` did: originals replaced, and fonts left as they were."""
+    """What ``embed_missing_fonts`` did: originals replaced, and fonts left as they were.
+
+    ``substituted`` are same-width substitutes; ``fitted`` are stand-ins whose
+    glyphs were fitted to the original widths, so they look different.
+    """
 
     substituted: list[tuple[str, str]] = field(default_factory=list)
+    fitted: list[tuple[str, str]] = field(default_factory=list)
     unembedded: list[str] = field(default_factory=list)
 
 
@@ -148,6 +165,117 @@ def substitute_for(base_font: str, descriptor: Dictionary | None) -> str | None:
     return f"{family}-{style or 'Regular'}"
 
 
+#: Fonts whose glyphs are pictures, not letters: never given a stand-in.
+SYMBOL_NAMES = (
+    "symbol",
+    "dings",
+    "webdings",
+    "wingdings",
+    "zapf",
+    "marlett",
+    "mtextra",
+    "bookshelf",
+    "math",
+    "cmsy",
+    "cmmi",
+    "cmex",
+    "msam",
+    "msbm",
+    "wasy",
+    "fontawesome",
+    "icons",
+    "emoji",
+)
+
+#: Name fragments that say how a stand-in should look.
+_SERIF_WORDS = ("serif", "roman", "times", "georgia", "garamond", "book", "minion")
+_MONO_WORDS = ("mono", "courier", "consol", "typewriter", "code", "fixed")
+
+
+def fitted_stand_in(base_font: str, descriptor: Dictionary | None) -> str | None:
+    """The Liberation stem to fit to a missing font with no same-width match.
+
+    None for symbol and dingbat fonts, which a stand-in would change the
+    meaning of.
+    """
+    key = "".join(ch for ch in _plain_name(base_font).lower() if ch.isalnum())
+    if any(word in key for word in SYMBOL_NAMES):
+        return None
+    flags = 0
+    if descriptor is not None and descriptor.get("/Flags") is not None:
+        flags = int(descriptor.Flags)
+    if flags & 4 and not flags & 32:
+        return None  # symbolic: codes are glyph ids, not characters
+    sans_serif = "sans" in key
+    if flags & 1 or any(word in key for word in _MONO_WORDS):
+        family = "LiberationMono"
+    elif not sans_serif and (flags & 2 or any(w in key for w in _SERIF_WORDS)):
+        family = "LiberationSerif"
+    else:
+        family = "LiberationSans"
+    bold = any(word in key for word in ("bold", "black", "heavy", "semibold"))
+    italic = "italic" in key or "oblique" in key or bool(flags & 64)
+    if descriptor is not None:
+        weight = descriptor.get("/FontWeight")
+        if weight is not None and float(weight) >= 600:
+            bold = True
+        angle = descriptor.get("/ItalicAngle")
+        if angle is not None and float(angle) != 0:
+            italic = True
+    style = ("Bold" if bold else "") + ("Italic" if italic else "")
+    return f"{family}-{style or 'Regular'}"
+
+
+def _fit_glyphs(ttf: TTFont, targets: dict[str, int]) -> None:
+    """Scale each glyph horizontally so its advance is ``targets[glyph]`` units."""
+    glyph_set = ttf.getGlyphSet()
+    glyf, hmtx = ttf["glyf"], ttf["hmtx"]
+    drawn: dict[str, object] = {}
+    for name, target in targets.items():
+        advance = hmtx[name][0]
+        ratio = target / advance if advance > 0 else 1.0
+        recording = DecomposingRecordingPen(glyph_set)
+        glyph_set[name].draw(recording)
+        pen = TTGlyphPen(None)
+        recording.replay(TransformPen(pen, (ratio, 0, 0, 1, 0, 0)))
+        drawn[name] = pen.glyph()
+    for name, glyph in drawn.items():
+        glyf[name] = glyph
+        glyph.recalcBounds(glyf)  # type: ignore[attr-defined]
+        hmtx[name] = (targets[name], getattr(glyph, "xMin", 0))
+    for table in ("hdmx", "LTSH", "VDMX", "kern", "GPOS", "GSUB", "GDEF"):
+        if table in ttf:
+            del ttf[table]
+
+
+def _rename_modified(ttf: TTFont, stem: str) -> None:
+    """Give a fitted (modified) font a name of its own.
+
+    The Liberation fonts' OFL reserves the names Liberation, Arimo, Tinos and
+    Cousine; a modified version may not use them. Copyright and licence
+    records are kept.
+    """
+    family_word, _, style = stem.partition("-")
+    family = "MPA Fitted " + family_word.removeprefix("Liberation")
+    postscript = "MPAFitted" + family_word.removeprefix("Liberation") + "-" + style
+    names = {
+        1: family,
+        3: postscript,
+        4: f"{family} {style}",
+        6: postscript,
+    }
+    table = ttf["name"]
+    table.names = [r for r in table.names if r.nameID not in (16, 17, 18, 21, 22)]
+    for record in table.names:
+        if record.nameID in names:
+            record.string = names[record.nameID]
+        elif record.nameID in (5, 7, 8, 9, 10, 11, 12):
+            text = record.toUnicode()
+            for reserved in ("Liberation", "Arimo", "Tinos", "Cousine"):
+                text = text.replace(reserved, "MPA Fitted")
+            record.string = text
+
+
 @cache
 def _font_bytes(stem: str) -> bytes:
     return (FONT_DATA / f"{stem}.ttf").read_bytes()
@@ -195,11 +323,17 @@ def _subset_tag(stem: str, codes: dict[int, str]) -> str:
     return "".join(string.ascii_uppercase[b % 26] for b in digest[:6])
 
 
-def _embed(pdf: Pdf, font: Dictionary, stem: str) -> bool:
-    """Rewrite one simple font as an embedded TrueType subset of ``stem``."""
+def _embed(pdf: Pdf, font: Dictionary, stem: str, fit: bool = False) -> bool:
+    """Rewrite one simple font as an embedded TrueType subset of ``stem``.
+
+    With ``fit``, each glyph is fitted to the width the font's ``/Widths``
+    gives its code, so the substitute need not have the same widths.
+    """
     names = _code_names(font)
     if names is None:
         return False
+    if fit and "/Widths" not in font:
+        return False  # nothing to fit to
     first = int(font.get("/FirstChar", 0))
     last = int(font.get("/LastChar", 255))
     if "/Widths" not in font:
@@ -222,6 +356,14 @@ def _embed(pdf: Pdf, font: Dictionary, stem: str) -> bool:
 
     scale = 1000 / ttf["head"].unitsPerEm
     hmtx = ttf["hmtx"]
+    if fit:
+        targets: dict[str, int] = {}
+        for c, name in codes.items():
+            glyph = cmap[_unicode(name) or 0]
+            # Two codes for one glyph at different widths: the first one wins.
+            targets.setdefault(glyph, round(float(font.Widths[c - first]) / scale))
+        _fit_glyphs(ttf, targets)
+        _rename_modified(ttf, stem)
     widths = [
         round(hmtx[cmap[_unicode(codes[c]) or 0]][0] * scale) if c in codes else 0
         for c in range(min(codes), max(codes) + 1)
@@ -294,6 +436,8 @@ def _embed(pdf: Pdf, font: Dictionary, stem: str) -> bool:
     font.Encoding = encoding
     font.FontDescriptor = pdf.make_indirect(descriptor)
     font[SUBSTITUTED_FOR] = Name("/" + original)
+    if fit:
+        font[WIDTH_FITTED] = True
     return True
 
 
@@ -377,30 +521,37 @@ def _name(font: Dictionary) -> str:
 
 
 def embed_missing_fonts(pdf: Pdf) -> FontReport:
-    """Embed a same-width Liberation subset for each missing standard font in ``pdf``.
+    """Embed a Liberation subset for each missing simple font in ``pdf``.
 
-    Only simple Type 1 and TrueType fonts named Arial, Helvetica, Times (New
-    Roman) or Courier (New), in any weight and slant, are replaced. Everything
-    else that is not embedded is reported in ``unembedded`` and left as it was.
+    Arial, Helvetica, Times (New Roman) and Courier (New), in any weight and
+    slant, get the same-width Liberation font (``substituted``). Other simple
+    Type 1 and TrueType text fonts get a width-fitted stand-in (``fitted``).
+    Symbol fonts, CID fonts and fonts whose codes can't be read as characters
+    are reported in ``unembedded`` and left as they were.
     """
     report = FontReport()
     for font in _resource_fonts(pdf):
         if _is_embedded(font):
             continue
         name = _name(font)
-        stem = None
+        done = fitted = False
         if font.get("/Subtype") in (Name.Type1, Name.TrueType, Name.MMType1):
-            descriptor = font.get("/FontDescriptor")
-            stem = substitute_for(
-                name, descriptor if isinstance(descriptor, Dictionary) else None
-            )
-        try:
-            done = stem is not None and _embed(pdf, font, stem)
-        except Exception:  # a malformed font dictionary must not fail the job
-            log.exception("could not embed a substitute for %s", name)
-            done = False
+            raw = font.get("/FontDescriptor")
+            descriptor = raw if isinstance(raw, Dictionary) else None
+            try:
+                stem = substitute_for(name, descriptor)
+                done = stem is not None and _embed(pdf, font, stem)
+                if not done:
+                    stem = fitted_stand_in(name, descriptor)
+                    done = fitted = stem is not None and _embed(
+                        pdf, font, stem, fit=True
+                    )
+            except Exception:  # a malformed font dictionary must not fail the job
+                log.exception("could not embed a substitute for %s", name)
+                done = False
         if done:
-            report.substituted.append((name, _name(font)))
+            pair = (name, _name(font))
+            (report.fitted if fitted else report.substituted).append(pair)
         elif name not in report.unembedded:
             report.unembedded.append(name)
     return report
@@ -413,8 +564,9 @@ def font_report(pdf: Pdf) -> FontReport:
         original = font.get(SUBSTITUTED_FOR)
         if original is not None:
             pair = (str(original)[1:], _name(font))
-            if pair not in report.substituted:
-                report.substituted.append(pair)
+            target = report.fitted if WIDTH_FITTED in font else report.substituted
+            if pair not in target:
+                target.append(pair)
         elif not _is_embedded(font):
             name = _name(font)
             if name not in report.unembedded:
