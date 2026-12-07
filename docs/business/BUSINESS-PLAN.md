@@ -157,6 +157,8 @@ All prices are public on the marketing site. Annual billing by default; monthly 
 | **Verified add-on**               | per page          | Human review of flagged elements: $2.50/page. Full human review: $4.00/page. STEM (MathML) and fillable forms: $6 to $8/page                                     |            | 5-business-day turnaround standard; rush available |
 | **Inventory & Triage engagement** | $2,500 per domain | Crawl, triage plan, cost estimate, quarterly re-crawl, for institutions not yet on a plan                                                                        |            | Converts to Campus credit                          |
 
+**One price per page, whichever path a document takes** (owner decision, 2026-12-07). A page converted to accessible HTML and a page remediated as a PDF/UA file cost the same and draw on the same page allowance on every plan. On Campus and System, a document converted to HTML also gets its remediated PDF at no extra page charge, so the institution can publish the web page and keep an accessible download. Our cost per page is about the same on both paths (roughly $0.03 to $0.07, almost all of it alt text and semantic checks; section 6), and the second output reuses the expensive steps, so the bundle costs about a cent a page.
+
 Rationale: automated prices sit above commodity engine cost (pennies) and well below human rates ($2.50 to $12), with the verified tier priced at the low end of human rates for a better product (automation plus targeted review plus evidence). Transparency is itself a differentiator; incumbents quote privately.
 
 ---

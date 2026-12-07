@@ -10,7 +10,14 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 
 from mpa_db import resolve_api_key, tenant_transaction, user_memberships
-from tests.factories import TENANT_TABLES, TenantGraph, build_tenant, sha
+from tests.factories import (
+    APPEND_ONLY_TABLES,
+    TENANT_TABLES,
+    UPDATABLE_TABLES,
+    TenantGraph,
+    build_tenant,
+    sha,
+)
 
 
 @pytest.fixture(scope="module")
@@ -57,7 +64,7 @@ def test_context_does_not_outlive_its_transaction(
         assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0
 
 
-@pytest.mark.parametrize("table", [t for t in TENANT_TABLES if t != "tenants"])
+@pytest.mark.parametrize("table", [t for t in UPDATABLE_TABLES if t != "tenants"])
 def test_cannot_move_a_row_to_another_tenant(
     app: Engine, tenants: tuple[TenantGraph, TenantGraph], table: str
 ) -> None:
@@ -67,7 +74,7 @@ def test_cannot_move_a_row_to_another_tenant(
             conn.execute(text(f"UPDATE {table} SET tenant_id = :b"), {"b": b.tenant_id})
 
 
-@pytest.mark.parametrize("table", TENANT_TABLES)
+@pytest.mark.parametrize("table", UPDATABLE_TABLES)
 def test_cannot_update_or_delete_another_tenants_rows(
     app: Engine, tenants: tuple[TenantGraph, TenantGraph], table: str
 ) -> None:
@@ -85,6 +92,19 @@ def test_cannot_update_or_delete_another_tenants_rows(
             )
             assert deleted.rowcount == 0
     assert _visible_tenants(app, b.tenant_id, table) == {b.tenant_id}
+
+
+@pytest.mark.parametrize("table", APPEND_ONLY_TABLES)
+@pytest.mark.parametrize(
+    "statement", ["UPDATE {t} SET tenant_id = tenant_id", "DELETE FROM {t}"]
+)
+def test_append_only_tables_refuse_update_and_delete(
+    app: Engine, tenants: tuple[TenantGraph, TenantGraph], table: str, statement: str
+) -> None:
+    a, _ = tenants
+    with pytest.raises(ProgrammingError, match="permission denied"):
+        with tenant_transaction(app, a.tenant_id) as conn:
+            conn.execute(text(statement.format(t=table)))
 
 
 def test_cannot_insert_into_another_tenant(

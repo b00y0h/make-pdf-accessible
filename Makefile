@@ -1,4 +1,4 @@
-.PHONY: local local-reset local-e2e local-sso local-sso-e2e test-worker init test test-dev test-pipeline typecheck-pipeline test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs pipeline-up evidence-e2e
+.PHONY: local local-reset local-e2e local-sso local-sso-e2e test-worker init test test-dev test-pipeline typecheck-pipeline test-triage test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs pipeline-up evidence-e2e
 
 # Default target
 help:
@@ -41,6 +41,7 @@ help:
 	@echo "  test-dev      - Run development tests only"
 	@echo "  test-pipeline - Run the pipeline package's tests"
 	@echo "  typecheck-pipeline - Type-check the pipeline package (mypy --strict)"
+	@echo "  test-triage   - Type-check and test the triage rules engine"
 	@echo "  test-worker   - Type-check and unit-test the pipeline Worker (workers/pipeline)"
 	@echo "  pipeline-up       - Start moto, the veraPDF validator and the evidence service (Docker)"
 	@echo "  evidence-e2e      - Validate, write and verify an evidence pack against pipeline-up"
@@ -134,6 +135,14 @@ test-pipeline: venv/.mpa-pipeline-installed
 
 typecheck-pipeline: venv/.mpa-pipeline-installed
 	cd services/pipeline && ../../venv/bin/mypy
+
+# Triage rules engine (services/triage, Inventory Spec 3)
+venv/.mpa-triage-installed: services/triage/pyproject.toml
+	./venv/bin/pip install -e "services/triage[dev]"
+	touch $@
+
+test-triage: venv/.mpa-triage-installed
+	cd services/triage && ../../venv/bin/mypy && ../../venv/bin/pytest -q
 
 # Database package (services/db): migrations, RLS helpers, local seed
 venv/.mpa-db-installed: services/db/pyproject.toml

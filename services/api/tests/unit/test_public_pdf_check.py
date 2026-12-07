@@ -528,11 +528,27 @@ class TestRunCheck:
         summary = run_check(client, s3, build_pdf(pages=3))
 
         assert summary["page_count"] == 3
+        candidate = summary["has_text_layer"] and not summary["is_form"]
         assert summary["estimated_cost"] == {
-            "convert_html": None,
+            # same price per page on both paths, shown for HTML candidates only
+            "convert_html": 1.8 if candidate else None,
             "remediate_pdf": 1.8,
             "verified": 7.5,
         }
+
+    @pytest.mark.parametrize(
+        ("kwargs", "html"),
+        [
+            ({"pages": 3, "text": True}, 1.8),
+            ({"pages": 3}, None),
+            ({"pages": 3, "text": True, "form_fields": 1}, None),
+            ({"pages": 31, "text": True}, None),
+        ],
+    )
+    def test_html_is_priced_like_pdf_for_candidates(self, client, s3, kwargs, html):
+        summary = run_check(client, s3, build_pdf(**kwargs))
+
+        assert summary["estimated_cost"]["convert_html"] == html
 
     def test_second_post_returns_the_stored_result_without_rerunning(self, client, s3):
         check_id = upload(s3, build_pdf())

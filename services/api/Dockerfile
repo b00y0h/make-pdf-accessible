@@ -14,6 +14,11 @@ COPY db/ /tmp/mpa-db/
 RUN pip install --no-cache-dir /tmp/mpa-db --target "${LAMBDA_TASK_ROOT}" \
     && rm -rf /tmp/mpa-db
 
+# Triage rules engine (services/triage)
+COPY triage/ /tmp/mpa-triage/
+RUN pip install --no-cache-dir /tmp/mpa-triage --target "${LAMBDA_TASK_ROOT}" \
+    && rm -rf /tmp/mpa-triage
+
 # Copy application code
 COPY api/app/ ${LAMBDA_TASK_ROOT}/app/
 COPY api/main.py ${LAMBDA_TASK_ROOT}/

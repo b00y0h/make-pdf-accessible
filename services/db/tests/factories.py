@@ -44,7 +44,18 @@ TENANT_TABLES = (
     "job_events",
     "tenant_domains",
     "sso_connections",
+    "sites",
+    "crawls",
+    "inventory_items",
+    "inventory_links",
+    "triage_decisions",
+    "analytics_imports",
+    "crawl_frontier",
 )
+
+# Tables app_rw may only insert into and read (no UPDATE or DELETE grant).
+APPEND_ONLY_TABLES = ("triage_decisions",)
+UPDATABLE_TABLES = tuple(t for t in TENANT_TABLES if t not in APPEND_ONLY_TABLES)
 
 
 def build_tenant(engine: Engine, label: str) -> TenantGraph:
@@ -179,5 +190,56 @@ def build_tenant(engine: Engine, label: str) -> TenantGraph:
             "INSERT INTO job_events (id, tenant_id, job_id, type, step, at)"
             " VALUES (:e, :t, :j, 'step.finished', 'split', now())",
             e=uuid.uuid4(),
+        )
+        site_id, crawl_id, item_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        run(
+            conn,
+            "INSERT INTO sites (id, tenant_id, base_url) VALUES (:s, :t, :url)",
+            s=site_id,
+            url=f"https://{label}.example.edu",
+        )
+        run(
+            conn,
+            "INSERT INTO crawls (id, tenant_id, site_id, status)"
+            " VALUES (:c, :t, :s, 'running')",
+            c=crawl_id,
+            s=site_id,
+        )
+        run(
+            conn,
+            "INSERT INTO inventory_items (id, tenant_id, site_id, url, document_id,"
+            " sha256, page_count) VALUES (:i, :t, :s, :url, :d, :sha, 3)",
+            i=item_id,
+            s=site_id,
+            url=f"https://{label}.example.edu/syllabus.pdf",
+            sha=doc_sha,
+        )
+        run(
+            conn,
+            "INSERT INTO inventory_links (tenant_id, inventory_item_id, from_url)"
+            " VALUES (:t, :i, :url)",
+            i=item_id,
+            url=f"https://{label}.example.edu/courses",
+        )
+        run(
+            conn,
+            "INSERT INTO triage_decisions (tenant_id, inventory_item_id, decision,"
+            " rule_id, rationale, decided_by) VALUES (:t, :i, 'convert_html',"
+            " 'R-HTML-01', 'Text-heavy web document', 'rules')",
+            i=item_id,
+        )
+        run(
+            conn,
+            "INSERT INTO analytics_imports (tenant_id, site_id, kind, rows, matched)"
+            " VALUES (:t, :s, 'ga4', 10, 1)",
+            s=site_id,
+        )
+        run(
+            conn,
+            "INSERT INTO crawl_frontier (tenant_id, crawl_id, url_hash, url)"
+            " VALUES (:t, :c, :h, :url)",
+            c=crawl_id,
+            h=hashlib.sha256(label.encode()).digest(),
+            url=f"https://{label}.example.edu/",
         )
     return TenantGraph(tenant_id, user_id, document_id, job_id, api_key)

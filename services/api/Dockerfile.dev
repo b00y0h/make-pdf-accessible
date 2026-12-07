@@ -22,6 +22,10 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 COPY db/ /tmp/mpa-db/
 RUN pip install --no-cache-dir /tmp/mpa-db && rm -rf /tmp/mpa-db
 
+# Triage rules engine (services/triage)
+COPY triage/ /tmp/mpa-triage/
+RUN pip install --no-cache-dir /tmp/mpa-triage && rm -rf /tmp/mpa-triage
+
 # Copy application code
 COPY api/app/ /app/app/
 COPY api/main.py /app/

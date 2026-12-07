@@ -8,6 +8,8 @@ Infrastructure paths follow ADR-0012 (Alchemy): an `infra/alchemy/src/platform/<
 
 ## Spec 1 — Inventory schema and API
 
+**Status (2026-12-07):** built. Migration `0006_inventory.sql` (adds `crawl_frontier` for Spec 2 and `decision`/`priority` columns on the item that mirror its newest decision; `triage_decisions` is insert-only for `app_rw`), repository `services/shared/repositories/inventory.py`, routes `sites.py`, `inventory.py` (including `POST /v1/inventory/sync`) and `triage.py`, scope checks in `services/api/app/permissions.py`. Route tests: `services/api/tests/unit/test_inventory_routes.py`; isolation and pagination against Postgres: `services/db/tests/test_isolation.py`, `services/shared/tests/test_inventory*.py`.
+
 ### Problem
 
 No tables or endpoints exist for sites, crawls, inventory items, links, triage decisions or analytics imports. Target: the schema from the PRD's data model and the read/write endpoints, tenant-scoped.
@@ -66,6 +68,8 @@ No crawler. Target: a Cloudflare Container under `services/crawler/`, started by
 ---
 
 ## Spec 3 — Triage rules engine
+
+**Status (2026-12-07):** the engine is built as the package `services/triage` (import `mpa_triage`, `src/` layout, own CI job `triage-tests`), with `rules/v1.yaml`, the keyword and Bedrock classifiers and the cost model. `POST /v1/triage/run` runs it in the request for up to 5,000 items; the `job-events` Queue consumer on `inventory.item_upserted` and the Bedrock IAM row arrive with the crawler (Spec 2). Rule order puts `R-ENC-01` (new) and `R-STEM-01` before the text-layer rules so every rule can fire.
 
 ### Problem
 

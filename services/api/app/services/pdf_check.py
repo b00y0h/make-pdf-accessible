@@ -35,8 +35,13 @@ logger = logging.getLogger(__name__)
 # Keep in step with CALCULATOR_RATES in apps/marketing/src/content/site.ts:
 # automatedLow (per page, automated remediation) and verifiedFlagged (per page,
 # automated plus human verification of flagged items).
+# HTML conversion costs the same per page as PDF remediation (business plan
+# section 5, decided 2026-12-07); it is shown only for documents that could be
+# HTML candidates (a text layer, no form fields, 30 pages or fewer: rule
+# R-HTML-01 in services/triage, which also needs the document type).
 REMEDIATE_PER_PAGE = 0.60
 VERIFIED_PER_PAGE = 2.50
+HTML_MAX_PAGES = 30
 
 PRESIGN_EXPIRES_SECONDS = 15 * 60
 
@@ -282,17 +287,21 @@ def check_bytes(check_id: str, data: bytes) -> dict:
 
 def summarize(pdf: pikepdf.Pdf) -> dict:
     page_count = len(pdf.pages)
+    has_text_layer = _has_text_layer(pdf)
+    is_form = _is_form(pdf)
+    remediate = round(page_count * REMEDIATE_PER_PAGE, 2)
+    html_candidate = has_text_layer and not is_form and page_count <= HTML_MAX_PAGES
     return {
         "page_count": page_count,
-        "has_text_layer": _has_text_layer(pdf),
+        "has_text_layer": has_text_layer,
         "is_tagged": _is_tagged(pdf),
         "title": _title(pdf),
         "language": _text_or_none(pdf.Root.get("/Lang")),
-        "is_form": _is_form(pdf),
+        "is_form": is_form,
         "claims_pdfua": _claims_pdfua(pdf),
         "estimated_cost": {
-            "convert_html": None,
-            "remediate_pdf": round(page_count * REMEDIATE_PER_PAGE, 2),
+            "convert_html": remediate if html_candidate else None,
+            "remediate_pdf": remediate,
             "verified": round(page_count * VERIFIED_PER_PAGE, 2),
         },
     }

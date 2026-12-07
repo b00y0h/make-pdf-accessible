@@ -23,11 +23,14 @@ from .routes import (
     demo,
     documents,
     feedback,
+    inventory,
     public,
     quotas,
     registration,
     reports,
     search,
+    sites,
+    triage,
     webhooks,
 )
 from .services import AWSServiceError
@@ -392,6 +395,9 @@ app.include_router(quotas.router, prefix="/v1")
 app.include_router(api_keys.router, prefix="/v1")
 app.include_router(admin.router, prefix="/v1")
 app.include_router(search.router, prefix="/v1")
+app.include_router(sites.router, prefix="/v1")
+app.include_router(inventory.router, prefix="/v1")
+app.include_router(triage.router, prefix="/v1")
 # Public marketing routes: no API key or session; off until PUBLIC_*_ENABLED is set.
 app.include_router(public.router, prefix="/v1")
 app.include_router(feedback.router)
