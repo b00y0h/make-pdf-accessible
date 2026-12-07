@@ -28,6 +28,7 @@ def main(argv: list[str]) -> int:
     base = argv[1].rstrip("/")
     timings: list[float] = []
     versions: set[str] = set()
+    labels: list[str] = []
     for name in DOCS:
         for number, page in enumerate(
             split_pdf((CORPUS / name).read_bytes()).pages, start=1
@@ -43,12 +44,16 @@ def main(argv: list[str]) -> int:
                 response.read()
                 versions.add(response.headers["X-Engine-Version"])
             timings.append(time.monotonic() - started)
+            labels.append(f"{name} p{number}")
+            print(f"{name} page {number}: {timings[-1]:.1f}s", flush=True)
     first, rest = timings[0], timings[1:]
     mean = sum(rest) / len(rest)
+    median = sorted(rest)[len(rest) // 2]
     print(
         f"::notice title=image smoke::engine {sorted(versions)}; {len(timings)} pages; "
-        f"first page {first:.1f}s (loads the models); then mean {mean:.2f}s, "
-        f"max {max(rest):.2f}s a page"
+        f"first page {first:.1f}s (loads the models); then median {median:.2f}s, "
+        f"mean {mean:.2f}s, "
+        f"max {max(rest):.2f}s a page ({labels[1 + rest.index(max(rest))]})"
     )
     if not all("hybrid" in v for v in versions):
         print(f"::error title=image smoke::expected the hybrid layout, got {versions}")
