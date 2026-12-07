@@ -300,13 +300,13 @@ def test_a_scheduled_site_is_crawled_by_the_cron() -> None:
         assert status == 200 and body["site"]["schedule"] == "weekly", body
         assert body["site"]["next_crawl_at"], body
 
-        # Make it due, then run the cron once (wrangler dev --test-scheduled).
+        # Make it due, then run the cron once (wrangler dev serves /cdn-cgi/local/scheduled).
         _sql(
             "UPDATE sites SET next_crawl_at = now() - interval '1 minute' WHERE id = :s"
             " RETURNING id",
             s=site_id,
         )
-        with urllib.request.urlopen(f"{API}/__scheduled", timeout=60):
+        with urllib.request.urlopen(f"{API}/cdn-cgi/local/scheduled", timeout=60):
             pass
         deadline = time.monotonic() + 60
         crawls: list[Any] = []

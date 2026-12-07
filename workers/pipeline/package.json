@@ -9,8 +9,8 @@
   },
   "packageManager": "pnpm@8.15.0",
   "scripts": {
-    "dev": "wrangler dev --enable-containers=false --test-scheduled",
-    "dev:containers": "wrangler dev --test-scheduled",
+    "dev": "wrangler dev --enable-containers=false",
+    "dev:containers": "wrangler dev",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "tsc --noEmit && vitest run"
