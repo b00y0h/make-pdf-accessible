@@ -2,7 +2,7 @@
 import type { CrawlParams } from './crawl.ts';
 import type { RemediateParams } from './remediate.ts';
 
-export type Tier = 'free' | 'team' | 'campus' | 'system';
+export type Tier = 'free' | 'starter' | 'team' | 'campus' | 'system';
 
 export interface Env {
   // R2 buckets (ADR-0013). EVIDENCE is not here: evidence goes to the S3 Object Lock bucket
@@ -99,6 +99,14 @@ export interface Env {
   WEBHOOK_KEK?: string;
   /** This Worker's public base URL, for links in webhook payloads. */
   PUBLIC_URL?: string;
+  /** Stripe secret key (test mode outside prod). Unset: the billing routes answer 503. */
+  STRIPE_SECRET_KEY?: string;
+  /** The signing secret of this stage's Stripe webhook endpoint (billing.ts). */
+  STRIPE_WEBHOOK_SECRET?: string;
+  /** A fake Stripe API for local end-to-end tests; honoured only when ENVIRONMENT is local. */
+  STRIPE_API_BASE?: string;
+  /** Where Stripe Checkout's "back" goes; default: this Worker's welcome page. */
+  BILLING_CANCEL_URL?: string;
 }
 
 /** A webhook delivery to try now (webhooks.ts), on the same Queue as job events. */
@@ -115,7 +123,18 @@ export interface PublicationVerify {
   publication_id: string;
 }
 
-export type QueueBody = JobEvent | WebhookAttempt | PublicationVerify;
+/** Send one job's overage pages to the Stripe meter (billing.ts), on the same Queue. */
+export interface BillingReport {
+  kind: 'billing.report';
+  tenant_id: string;
+  job_id: string;
+}
+
+export type QueueBody =
+  JobEvent | WebhookAttempt | PublicationVerify | BillingReport;
+
+export const isBillingReport = (body: QueueBody): body is BillingReport =>
+  (body as BillingReport).kind === 'billing.report';
 
 export const isWebhookAttempt = (body: QueueBody): body is WebhookAttempt =>
   (body as WebhookAttempt).kind === 'webhook.attempt';

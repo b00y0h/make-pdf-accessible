@@ -14,6 +14,8 @@ export interface Context {
   lookupDomain?: string;
   /** sso_connections lookup from an SSO callback. */
   ssoProviderId?: string;
+  /** billing_accounts lookup by the Checkout Session a buyer paid in (services/db 0012). */
+  claimToken?: string;
 }
 
 const SETTINGS: Record<keyof Context, string> = {
@@ -23,6 +25,7 @@ const SETTINGS: Record<keyof Context, string> = {
   identitySubject: 'app.identity_subject',
   lookupDomain: 'app.lookup_domain',
   ssoProviderId: 'app.sso_provider_id',
+  claimToken: 'app.claim_token',
 };
 
 export interface Tx {

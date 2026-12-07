@@ -61,7 +61,7 @@ import {
   upsertDocument,
 } from './store.ts';
 
-const TIERS: readonly Tier[] = ['free', 'team', 'campus', 'system'];
+const TIERS: readonly Tier[] = ['free', 'starter', 'team', 'campus', 'system'];
 const DEFAULT_MAX_UPLOAD = 100 * 1024 * 1024;
 
 export class HttpError extends Error {

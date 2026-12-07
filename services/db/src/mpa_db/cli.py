@@ -179,7 +179,9 @@ def main(argv: list[str] | None = None) -> int:
     pt.add_argument("--slug", required=True)
     pt.add_argument("--name", default="Deployed test tenant")
     pt.add_argument(
-        "--plan", choices=("free", "team", "campus", "system"), default="team"
+        "--plan",
+        choices=("free", "starter", "team", "campus", "system"),
+        default="team",
     )
     pt.add_argument("--api-key-sha256", required=True)
     pt.add_argument("--site", help="also add this site to the tenant")

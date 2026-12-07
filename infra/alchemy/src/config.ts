@@ -7,13 +7,13 @@
 // `prod`). Each AWS account has one account-layer stack (GitHub OIDC provider and the IAM Roles
 // Anywhere trust anchor); each environment has one platform stack and one marketing stack.
 
-export const PROJECT = "pdf-accessibility";
-export const GITHUB_REPO = "b00y0h/make-pdf-accessible";
-export const ROOT_DOMAIN = "makepdfaccessible.com";
-export const GITHUB_OIDC_URL = "https://token.actions.githubusercontent.com";
+export const PROJECT = 'pdf-accessibility';
+export const GITHUB_REPO = 'b00y0h/make-pdf-accessible';
+export const ROOT_DOMAIN = 'makepdfaccessible.com';
+export const GITHUB_OIDC_URL = 'https://token.actions.githubusercontent.com';
 
-export type AccountName = "nonprod" | "prod";
-export type EnvironmentName = "dev" | "staging" | "prod";
+export type AccountName = 'nonprod' | 'prod';
+export type EnvironmentName = 'dev' | 'staging' | 'prod';
 
 export interface AccountConfig {
   readonly name: AccountName;
@@ -39,29 +39,35 @@ export interface AccountConfig {
   readonly neonProject: string;
 }
 
-export type Tier = "free" | "team" | "campus" | "system";
+export type Tier = 'free' | 'starter' | 'team' | 'campus' | 'system';
 
 /** A Cloudflare Container class: one per heavy or Python step (ADR-0013). */
 export interface ContainerSizing {
   /** Cloudflare instance type: lite, basic, standard-1 to standard-4. */
-  readonly instanceType: "lite" | "basic" | "standard-1" | "standard-2" | "standard-3" | "standard-4";
+  readonly instanceType:
+    | 'lite'
+    | 'basic'
+    | 'standard-1'
+    | 'standard-2'
+    | 'standard-3'
+    | 'standard-4';
   readonly maxInstances: number;
 }
 
 export type ContainerName =
-  | "api"
-  | "engine-pdfix"
-  | "validator-verapdf"
-  | "validator-html"
-  | "ocr"
-  | "pipeline"
-  | "crawler";
+  | 'api'
+  | 'engine-pdfix'
+  | 'validator-verapdf'
+  | 'validator-html'
+  | 'ocr'
+  | 'pipeline'
+  | 'crawler';
 
 export interface EnvironmentConfig {
   readonly name: EnvironmentName;
   readonly account: AccountName;
   readonly costCenter: string;
-  readonly dataSensitivity: "internal" | "confidential";
+  readonly dataSensitivity: 'internal' | 'confidential';
   /** Extra CSP origins for the marketing site (analytics collector, CAPTCHA). */
   readonly marketingCsp: {
     readonly connectSrc: readonly string[];
@@ -80,7 +86,7 @@ export interface EnvironmentConfig {
    * delete or shorten a pack before it expires; GOVERNANCE in dev and staging, so test packs can
    * be removed by a principal holding s3:BypassGovernanceRetention.
    */
-  readonly evidenceObjectLockMode: "GOVERNANCE" | "COMPLIANCE";
+  readonly evidenceObjectLockMode: 'GOVERNANCE' | 'COMPLIANCE';
   /**
    * Default evidence retention in days (ADR-0004: 3 years). The evidence step also sets each
    * object's retain-until date from the tenant's retention, which can extend but never shorten it.
@@ -91,101 +97,121 @@ export interface EnvironmentConfig {
    * must be on a domain onboarded to Cloudflare Email Sending in this environment's Cloudflare
    * account, so only prod has them: the nonprod account has no domain. Unset turns alerts off.
    */
-  readonly leadAlerts?: { readonly from: string; readonly to: readonly string[] };
+  readonly leadAlerts?: {
+    readonly from: string;
+    readonly to: readonly string[];
+  };
 }
 
 export const ACCOUNTS: Record<AccountName, AccountConfig> = {
   // Dev account (pdf-accessibility-dev): dev and staging.
   nonprod: {
-    name: "nonprod",
-    accountId: "403030570295",
-    region: "us-east-1",
-    costCenter: "CC-DEV-001",
+    name: 'nonprod',
+    accountId: '403030570295',
+    region: 'us-east-1',
+    costCenter: 'CC-DEV-001',
     cloudflare: {
-      accountName: "nonprod",
-      accountId: "8bdf17844823b3a670768deba26d5021",
-      workersDevSubdomain: "pdf-accessible-nonprod",
+      accountName: 'nonprod',
+      accountId: '8bdf17844823b3a670768deba26d5021',
+      workersDevSubdomain: 'pdf-accessible-nonprod',
     },
-    neonProject: "pdf-accessibility-nonprod",
+    neonProject: 'pdf-accessibility-nonprod',
   },
   // Prod account (pdf-accessibility-prod).
   prod: {
-    name: "prod",
-    accountId: "774697187580",
-    region: "us-east-1",
-    costCenter: "CC-PRD-001",
-    cloudflare: { accountName: "prod", accountId: "d752af9db393a2e9fac43f60af3edcf8" },
-    neonProject: "pdf-accessibility-prod",
+    name: 'prod',
+    accountId: '774697187580',
+    region: 'us-east-1',
+    costCenter: 'CC-PRD-001',
+    cloudflare: {
+      accountName: 'prod',
+      accountId: 'd752af9db393a2e9fac43f60af3edcf8',
+    },
+    neonProject: 'pdf-accessibility-prod',
   },
 };
 
 const noExtraCsp = { connectSrc: [], frameSrc: [], scriptSrc: [] } as const;
 
-// The defaults the remediation PRD gives (50 Team, 200 Campus, 500 System).
-const pageConcurrency = { free: 10, team: 50, campus: 200, system: 500 } as const;
+// The defaults the remediation PRD gives (50 Team, 200 Campus, 500 System); Starter sits
+// between Free and Team.
+const pageConcurrency = {
+  free: 10,
+  starter: 20,
+  team: 50,
+  campus: 200,
+  system: 500,
+} as const;
 
 /** ADR-0004: evidence is kept 3 years by default. */
 export const DEFAULT_EVIDENCE_RETENTION_DAYS = 1095;
 
 // Small ceilings outside prod keep a runaway test from costing money. The engine and validators
 // need the most memory (PDFix and veraPDF on large documents); the API stays small.
-const containersFor = (scale: number): Record<ContainerName, ContainerSizing> => ({
-  api: { instanceType: "basic", maxInstances: 2 * scale },
-  "engine-pdfix": { instanceType: "standard-2", maxInstances: 10 * scale },
-  "validator-verapdf": { instanceType: "standard-2", maxInstances: 5 * scale },
-  "validator-html": { instanceType: "basic", maxInstances: 5 * scale },
-  ocr: { instanceType: "standard-1", maxInstances: 10 * scale },
-  pipeline: { instanceType: "standard-1", maxInstances: 10 * scale },
+const containersFor = (
+  scale: number
+): Record<ContainerName, ContainerSizing> => ({
+  api: { instanceType: 'basic', maxInstances: 2 * scale },
+  'engine-pdfix': { instanceType: 'standard-2', maxInstances: 10 * scale },
+  'validator-verapdf': { instanceType: 'standard-2', maxInstances: 5 * scale },
+  'validator-html': { instanceType: 'basic', maxInstances: 5 * scale },
+  ocr: { instanceType: 'standard-1', maxInstances: 10 * scale },
+  pipeline: { instanceType: 'standard-1', maxInstances: 10 * scale },
   // Network-bound: one batch of a crawl per request (services/crawler).
-  crawler: { instanceType: "basic", maxInstances: 2 * scale },
+  crawler: { instanceType: 'basic', maxInstances: 2 * scale },
 });
 
 export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
   dev: {
-    name: "dev",
-    account: "nonprod",
-    costCenter: "CC-DEV-001",
-    dataSensitivity: "internal",
+    name: 'dev',
+    account: 'nonprod',
+    costCenter: 'CC-DEV-001',
+    dataSensitivity: 'internal',
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
-    evidenceObjectLockMode: "GOVERNANCE",
+    evidenceObjectLockMode: 'GOVERNANCE',
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
   },
   staging: {
-    name: "staging",
-    account: "nonprod",
-    costCenter: "CC-STG-001",
-    dataSensitivity: "confidential",
+    name: 'staging',
+    account: 'nonprod',
+    costCenter: 'CC-STG-001',
+    dataSensitivity: 'confidential',
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
-    evidenceObjectLockMode: "GOVERNANCE",
+    evidenceObjectLockMode: 'GOVERNANCE',
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
   },
   prod: {
-    name: "prod",
-    account: "prod",
-    costCenter: "CC-PRD-001",
-    dataSensitivity: "confidential",
+    name: 'prod',
+    account: 'prod',
+    costCenter: 'CC-PRD-001',
+    dataSensitivity: 'confidential',
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(10),
-    evidenceObjectLockMode: "COMPLIANCE",
+    evidenceObjectLockMode: 'COMPLIANCE',
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
     // Sent from the Email Sending subdomain to the team inbox (Email Routing forwards hello@).
-    leadAlerts: { from: "leads@mail.makepdfaccessible.com", to: ["hello@makepdfaccessible.com"] },
+    leadAlerts: {
+      from: 'leads@mail.makepdfaccessible.com',
+      to: ['hello@makepdfaccessible.com'],
+    },
   },
 };
 
-const isAccountName = (value: string): value is AccountName => value in ACCOUNTS;
-const isEnvironmentName = (value: string): value is EnvironmentName => value in ENVIRONMENTS;
+const isAccountName = (value: string): value is AccountName =>
+  value in ACCOUNTS;
+const isEnvironmentName = (value: string): value is EnvironmentName =>
+  value in ENVIRONMENTS;
 
 /** The account-layer stack's stage must name an account: `nonprod` or `prod`. */
 export const accountFor = (stage: string): AccountConfig => {
   if (!isAccountName(stage)) {
     throw new Error(
-      `Stage "${stage}" is not an account. The account stack deploys with --stage nonprod or --stage prod.`,
+      `Stage "${stage}" is not an account. The account stack deploys with --stage nonprod or --stage prod.`
     );
   }
   return ACCOUNTS[stage];
@@ -195,13 +221,14 @@ export const accountFor = (stage: string): AccountConfig => {
 export const environmentFor = (stage: string): EnvironmentConfig => {
   if (!isEnvironmentName(stage)) {
     throw new Error(
-      `Stage "${stage}" is not an environment. Use --stage dev, --stage staging or --stage prod.`,
+      `Stage "${stage}" is not an environment. Use --stage dev, --stage staging or --stage prod.`
     );
   }
   return ENVIRONMENTS[stage];
 };
 
-export const accountOf = (env: EnvironmentConfig): AccountConfig => ACCOUNTS[env.account];
+export const accountOf = (env: EnvironmentConfig): AccountConfig =>
+  ACCOUNTS[env.account];
 
 export const namePrefix = (env: EnvironmentConfig | AccountConfig): string =>
   `${PROJECT}-${env.name}`;
@@ -212,13 +239,15 @@ export const namePrefix = (env: EnvironmentConfig | AccountConfig): string =>
  * makepdfaccessible.com zone.
  */
 export const domainsFor = (env: EnvironmentConfig) => {
-  const isProduction = env.name === "prod";
+  const isProduction = env.name === 'prod';
   const root = isProduction ? ROOT_DOMAIN : `${env.name}.${ROOT_DOMAIN}`;
   const www = `www.${ROOT_DOMAIN}`;
   return {
     root,
     www,
-    dashboard: isProduction ? `dashboard.${ROOT_DOMAIN}` : `dashboard-${env.name}.${ROOT_DOMAIN}`,
+    dashboard: isProduction
+      ? `dashboard.${ROOT_DOMAIN}`
+      : `dashboard-${env.name}.${ROOT_DOMAIN}`,
     api: isProduction ? `api.${ROOT_DOMAIN}` : `api-${env.name}.${ROOT_DOMAIN}`,
     marketingAliases: isProduction ? [root, www] : [root],
     marketingRedirectHosts: isProduction ? [www] : [],
@@ -229,7 +258,9 @@ export const domainsFor = (env: EnvironmentConfig) => {
 const workersDevOrigin = (env: EnvironmentConfig, worker: string) => {
   const subdomain = accountOf(env).cloudflare.workersDevSubdomain;
   if (!subdomain) {
-    throw new Error(`The ${env.account} Cloudflare account has no workersDevSubdomain in config.ts.`);
+    throw new Error(
+      `The ${env.account} Cloudflare account has no workersDevSubdomain in config.ts.`
+    );
   }
   return `https://${namePrefix(env)}-${worker}.${subdomain}.workers.dev`;
 };
@@ -240,19 +271,22 @@ const workersDevOrigin = (env: EnvironmentConfig, worker: string) => {
  * account, which cannot use the makepdfaccessible.com zone (it is in the prod account).
  */
 export const apiOrigin = (env: EnvironmentConfig) =>
-  env.account === "prod" ? `https://${domainsFor(env).api}` : workersDevOrigin(env, "api");
+  env.account === 'prod'
+    ? `https://${domainsFor(env).api}`
+    : workersDevOrigin(env, 'api');
 
 /** The marketing site's origins, which may call the API's public routes (CORS). */
 export const marketingOrigins = (env: EnvironmentConfig): string[] =>
-  env.account === "prod"
+  env.account === 'prod'
     ? domainsFor(env).marketingAliases.map((host) => `https://${host}`)
-    : [workersDevOrigin(env, "marketing")];
+    : [workersDevOrigin(env, 'marketing')];
 
 /**
  * The public R2 bucket (stacks/api.ts): free PDF check uploads under `checks/`, deleted after a
  * day, and the marketing forms' requests under `intake/`, kept until a CRM takes them over.
  */
-export const publicBucketName = (env: EnvironmentConfig) => `${namePrefix(env)}-public`;
+export const publicBucketName = (env: EnvironmentConfig) =>
+  `${namePrefix(env)}-public`;
 
 /**
  * The host browsers upload free PDF checks to: the bucket's virtual-hosted S3 endpoint, which the
@@ -260,7 +294,10 @@ export const publicBucketName = (env: EnvironmentConfig) => `${namePrefix(env)}-
  */
 export const publicUploadOrigin = (env: EnvironmentConfig) => {
   const accountId = accountOf(env).cloudflare.accountId;
-  if (!accountId) throw new Error(`The ${env.account} Cloudflare account id is not in config.ts.`);
+  if (!accountId)
+    throw new Error(
+      `The ${env.account} Cloudflare account id is not in config.ts.`
+    );
   return `https://${publicBucketName(env)}.${accountId}.r2.cloudflarestorage.com`;
 };
 
@@ -320,22 +357,25 @@ export const rolesAnywhereIssuingCaCommonName = (account: AccountConfig) =>
   `${PROJECT}-${account.name} roles-anywhere-issuing-ca`;
 
 /** certs/roles-anywhere-issuing-ca-<account>.pem, next to the offline CA's certificate. */
-export const rolesAnywhereIssuingCaFile = (account: AccountConfig, root: string) =>
+export const rolesAnywhereIssuingCaFile = (
+  account: AccountConfig,
+  root: string
+) =>
   `${process.env.MPA_ROLES_ANYWHERE_CA_DIR || `${root}/certs`}/roles-anywhere-issuing-ca-${account.name}.pem`;
 
 /** Neon region for every project: AWS us-east-1, next to the AWS slice (ADR-0013). */
-export const NEON_REGION = "aws-us-east-1";
+export const NEON_REGION = 'aws-us-east-1';
 
 /**
  * Where an environment's database lives (Enterprise Spec 1): its Neon project and branch.
  * Hyperdrive and migrations use the branch's direct endpoint; Containers use its pooled one.
  */
 export const databaseFor = (env: EnvironmentConfig) => ({
-  provider: "neon" as const,
+  provider: 'neon' as const,
   project: accountOf(env).neonProject,
-  branch: env.name === "prod" ? "main" : env.name,
+  branch: env.name === 'prod' ? 'main' : env.name,
   region: NEON_REGION,
-  database: "mpa",
-  migratorRole: "migrator",
-  appRole: "app_rw",
+  database: 'mpa',
+  migratorRole: 'migrator',
+  appRole: 'app_rw',
 });

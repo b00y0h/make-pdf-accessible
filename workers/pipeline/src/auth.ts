@@ -22,6 +22,7 @@ export type Permission =
   | 'triage:write'
   | 'webhooks:manage'
   | 'connectors:manage'
+  | 'billing:manage'
   | 'connector';
 
 export interface Principal {

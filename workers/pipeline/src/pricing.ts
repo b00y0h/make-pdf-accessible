@@ -10,6 +10,7 @@ export type PaidPath = 'convert_html' | 'remediate_pdf';
 
 export const PRICE_PER_PAGE_CENTS: Record<Tier, Record<PaidPath, number>> = {
   free: { convert_html: 95, remediate_pdf: 95 },
+  starter: { convert_html: 95, remediate_pdf: 95 },
   team: { convert_html: 90, remediate_pdf: 90 },
   campus: { convert_html: 55, remediate_pdf: 55 },
   // The Enterprise plan (renamed 2026-12-07); the tier key stays `system`.

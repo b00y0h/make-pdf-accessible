@@ -55,6 +55,8 @@ TENANT_TABLES = (
     "webhook_deliveries",
     "connectors",
     "publications",
+    "billing_accounts",
+    "billing_usage",
 )
 
 # Tables app_rw may only insert into and read (no UPDATE or DELETE grant).
@@ -278,5 +280,16 @@ def build_tenant(engine: Engine, label: str) -> TenantGraph:
             c=connector_id,
             url=f"https://{label}.example.edu/syllabus/",
             old=f"https://{label}.example.edu/syllabus.pdf",
+        )
+        run(
+            conn,
+            "INSERT INTO billing_accounts (tenant_id, stripe_customer_id, status,"
+            " allowance_pages) VALUES (:t, :cus, 'active', 1500)",
+            cus=f"cus_{label}_{tenant_id.hex[:8]}",
+        )
+        run(
+            conn,
+            "INSERT INTO billing_usage (job_id, tenant_id, pages, overage_pages)"
+            " VALUES (:j, :t, 3, 0)",
         )
     return TenantGraph(tenant_id, user_id, document_id, job_id, api_key)

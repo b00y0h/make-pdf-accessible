@@ -5,7 +5,9 @@ import {
   hyperdriveOrigin,
   pipelineVars,
   SCHEDULE_CRONS,
+  stripeSecretsFromEnv,
 } from '../src/platform/pipeline.ts';
+import * as Redacted from 'effect/Redacted';
 
 describe('pipeline database URLs', () => {
   it('reads both app URLs from the environment', () => {
@@ -70,5 +72,23 @@ describe('pipeline vars', () => {
 describe('pipeline schedules', () => {
   it('runs the re-crawl cron once an hour, off the hour', () => {
     expect(SCHEDULE_CRONS).toEqual(['17 * * * *']);
+  });
+});
+
+describe('pipeline Stripe secrets', () => {
+  it('binds nothing without a key, and the webhook secret only with one', () => {
+    expect(stripeSecretsFromEnv({})).toEqual({});
+    expect(stripeSecretsFromEnv({ STRIPE_WEBHOOK_SECRET: 'whsec_x' })).toEqual(
+      {}
+    );
+    const both = stripeSecretsFromEnv({
+      STRIPE_SECRET_KEY: ' sk_test_x ',
+      STRIPE_WEBHOOK_SECRET: 'whsec_x',
+    });
+    expect(Object.keys(both).sort()).toEqual([
+      'STRIPE_SECRET_KEY',
+      'STRIPE_WEBHOOK_SECRET',
+    ]);
+    expect(Redacted.value(both.STRIPE_SECRET_KEY!)).toBe('sk_test_x');
   });
 });

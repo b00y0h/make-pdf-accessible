@@ -232,6 +232,23 @@ jobs:
           fi
           mpa-db app-env
 
+      # Self-serve checkout (workers/pipeline billing.ts): products, prices and the usage meter,
+      # and a webhook to this stage's pipeline Worker whose new signing secret goes to
+      # $GITHUB_ENV (masked) for the deploy below. Skipped when the environment has no key.
+      - name: Sync the Stripe catalogue and webhook
+        if: inputs.stack == 'pipeline' && inputs.action == 'deploy' && inputs.environment != 'prod'
+        working-directory: infra/alchemy
+        env:
+          STAGE: ${{ steps.target.outputs.stage }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+        run: |
+          if [ -z "$STRIPE_SECRET_KEY" ]; then
+            echo "STRIPE_SECRET_KEY is not set on ${{ inputs.environment }}-infrastructure: billing stays off."
+            exit 0
+          fi
+          node scripts/stripe-sync.mjs --stage "$STAGE" \
+            --webhook "https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev/v1/billing/webhook"
+
       - name: Build the marketing site
         if: inputs.stack == 'marketing'
         working-directory: .
@@ -251,6 +268,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # The api stack binds it to the edge Worker as a secret (leads to Attio); unset = off.
           ATTIO_API_KEY: ${{ inputs.stack == 'api' && secrets.ATTIO_API_KEY || '' }}
+          # The pipeline stack binds it to the pipeline Worker (billing.ts); unset = billing off.
+          STRIPE_SECRET_KEY: ${{ inputs.stack == 'pipeline' && secrets.STRIPE_SECRET_KEY || '' }}
         run: |
           if [ "$STACK" = platform ] || [ "$STACK" = marketing ] || [ "$STACK" = api ] || [ "$STACK" = pipeline ]; then
             if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
@@ -302,3 +321,19 @@ jobs:
           # A crawl of the smoke site and a one-page remediation.
           node infra/alchemy/scripts/smoke-pipeline.mjs \
             "https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev"
+
+      - name: Smoke-test Starter checkout
+        if: inputs.stack == 'pipeline' && inputs.action == 'deploy' && inputs.environment != 'prod'
+        env:
+          STAGE: ${{ steps.target.outputs.stage }}
+          HAS_STRIPE: ${{ secrets.STRIPE_SECRET_KEY != '' }}
+        run: |
+          # The marketing site's Starter button: a 303 to a Stripe Checkout page. Nothing is bought.
+          if [ "$HAS_STRIPE" != true ]; then echo "billing is off"; exit 0; fi
+          url="https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev/v1/billing/start?plan=starter&interval=month"
+          out=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$url")
+          echo "$out" | sed -E 's#(checkout\.stripe\.com/c/pay/)[^ ]*#\1...#'
+          case "$out" in
+            "303 https://checkout.stripe.com/"*) echo "Starter checkout ok" ;;
+            *) echo "::error::Starter checkout did not redirect to Stripe"; exit 1 ;;
+          esac
