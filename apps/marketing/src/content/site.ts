@@ -218,10 +218,10 @@ export const PLANS: Plan[] = [
     // The tier key stays `system` (renamed Enterprise 2026-12-07).
     id: 'system',
     name: 'Enterprise',
-    price: 'from $120,000',
-    cadence: 'per year',
+    price: 'Custom pricing',
+    cadence: 'Contact us for a quote',
     pagesIncluded: 300000,
-    overage: '$0.35 per page',
+    overage: null,
     summary: 'Systems, states and large districts.',
     features: [
       '300,000+ automated pages per year',
@@ -231,7 +231,7 @@ export const PLANS: Plan[] = [
       'Cooperative-contract pricing',
       'Optional dedicated deployment or encryption keys',
     ],
-    cta: { label: 'Talk to us', href: '/pilot/' },
+    cta: { label: 'Contact us for pricing', href: '/contact/' },
   },
 ];
 
