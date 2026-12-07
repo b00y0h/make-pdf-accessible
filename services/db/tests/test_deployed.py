@@ -32,6 +32,10 @@ def test_app_urls_use_the_app_role_and_neons_pooler() -> None:
     assert pooled.hostname == "ep-cool-sun-123-pooler.us-east-1.aws.neon.tech"
     assert direct.path == "/mpa" and direct.query == "sslmode=require"
     assert "s3cret" not in urls.direct
+    auth = urlsplit(urls.auth)
+    assert auth.username == "auth_rw"
+    assert auth.password == deployed.derive_password(NEON, "auth_rw")
+    assert auth.hostname == "ep-cool-sun-123.us-east-1.aws.neon.tech"
 
 
 def test_an_explicit_password_wins() -> None:
@@ -55,6 +59,8 @@ def test_export_masks_and_writes_github_env(
     written = env.read_text()
     assert written.startswith("DATABASE_APP_URL=postgresql://app_rw:")
     assert "DATABASE_APP_POOLED_URL=" in written
+    assert f"::add-mask::{deployed.derive_password(NEON, 'auth_rw')}" in out
+    assert "DATABASE_AUTH_URL=postgresql://auth_rw:" in written
 
 
 def test_provision_test_tenant_is_idempotent(app: Engine) -> None:

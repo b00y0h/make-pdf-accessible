@@ -70,14 +70,17 @@ def pooled_host(host: str) -> str:
 class AppUrls:
     direct: str  # Hyperdrive
     pooled: str  # Containers (PgBouncer, transaction mode)
+    #: the auth Worker's role (``auth_rw``), direct, for its own Hyperdrive
+    auth: str = ""
 
 
 def app_urls(migrator_url: str, password: str | None = None) -> AppUrls:
     password = password or derive_password(migrator_url)
     direct = _with_user(migrator_url, "app_rw", password)
     host = urlsplit(migrator_url).hostname or ""
+    auth = _with_user(migrator_url, "auth_rw", derive_password(migrator_url, "auth_rw"))
     return AppUrls(
-        direct, _with_user(migrator_url, "app_rw", password, pooled_host(host))
+        direct, _with_user(migrator_url, "app_rw", password, pooled_host(host)), auth
     )
 
 
@@ -86,13 +89,18 @@ def export_github_env(urls: AppUrls, path: str | None = None) -> None:
     target = path or os.environ.get("GITHUB_ENV")
     if not target:
         raise SystemExit("GITHUB_ENV is not set; this command is for GitHub Actions")
-    password = urlsplit(urls.direct).password or ""
-    for value in (password, quote(password, safe=""), urls.direct, urls.pooled):
+    secrets: list[str] = []
+    for url in (urls.direct, urls.auth):
+        password = urlsplit(url).password or ""
+        secrets += [password, quote(password, safe=""), url]
+    for value in (*secrets, urls.pooled):
         if value:
             print(f"::add-mask::{value}")
     with open(target, "a", encoding="utf-8") as env:
         env.write(f"DATABASE_APP_URL={urls.direct}\n")
         env.write(f"DATABASE_APP_POOLED_URL={urls.pooled}\n")
+        if urls.auth:
+            env.write(f"DATABASE_AUTH_URL={urls.auth}\n")
 
 
 @dataclass(frozen=True)

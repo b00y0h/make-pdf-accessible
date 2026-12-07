@@ -1,0 +1,94 @@
+// The auth Worker (workers/auth; ADR-0007), once per environment: sign-in, sessions and
+// per-tenant SSO (SAML 2.0 and OIDC) with BetterAuth, beside the pipeline Worker, which reaches
+// it over the AUTH service binding to check a session.
+//
+//   Worker      <prefix>-auth, on workers.dev in nonprod (no custom domain yet)
+//   Hyperdrive  the environment's Neon branch as auth_rw (the `auth` schema; RLS on the rest)
+//   Random      BETTER_AUTH_SECRET, which signs session cookies; minted once and kept in
+//               Alchemy's state, so redeploys keep everyone signed in
+//
+// DATABASE_AUTH_URL comes from `mpa-db app-env` (services/db), which derives the auth_rw
+// password from DATABASE_MIGRATOR_URL; `mpa-db deploy` sets it on the role.
+//
+// Not yet here: the SAML service provider's signing key (SAML_SP_PRIVATE_KEY and
+// SAML_SP_CERTIFICATE). Without it the Worker sends unsigned AuthnRequests, which identity
+// providers that don't ask for signed requests (Entra's default) accept.
+import { fileURLToPath } from 'node:url';
+import * as Cloudflare from '@alchemy.run/cloudflare';
+import { Random } from 'alchemy/Random';
+import * as Effect from 'effect/Effect';
+import * as Redacted from 'effect/Redacted';
+import { accountOf, type EnvironmentConfig, namePrefix } from '../config.ts';
+import { COMPATIBILITY_DATE } from './marketing.ts';
+import { hyperdriveOrigin } from './pipeline.ts';
+
+const repoPath = (relative: string) =>
+  fileURLToPath(new URL(`../../../../${relative}`, import.meta.url));
+
+const OFFLINE_AUTH_URL =
+  'postgresql://auth_rw:offline-plan@db.invalid:5432/mpa';
+
+/** DATABASE_AUTH_URL from the environment (see the header). */
+export const authDatabaseUrlFromEnv = (
+  environment: Record<string, string | undefined> = process.env
+): string => {
+  const url = environment.DATABASE_AUTH_URL?.trim();
+  if (url) return url;
+  if (environment.MPA_AWS_ENDPOINT) return OFFLINE_AUTH_URL;
+  throw new Error(
+    'DATABASE_AUTH_URL is not set: run `mpa-db app-env` first (services/db; the ' +
+      'infrastructure workflow does) or export it'
+  );
+};
+
+/** The auth Worker's public origin (none yet on prod, which has no workers.dev URL). */
+export const authPublicUrl = (env: EnvironmentConfig): string => {
+  const host = accountOf(env).cloudflare.workersDevSubdomain;
+  return host && env.account !== 'prod'
+    ? `https://${namePrefix(env)}-auth.${host}.workers.dev`
+    : '';
+};
+
+/** Plain settings of the Worker (workers/auth/src/env.ts). */
+export const authVars = (env: EnvironmentConfig, trustedOrigins: string[]) => ({
+  ENVIRONMENT: env.name,
+  AUTH_BASE_URL: authPublicUrl(env),
+  TRUSTED_ORIGINS: trustedOrigins.filter(Boolean).join(','),
+  // Deployed stages fetch identity providers on public addresses only, and verify every
+  // domain through DNS.
+  TRUSTED_IDP_ORIGINS: '',
+  LOCAL_VERIFIED_DOMAINS: '',
+});
+
+export const AuthWorker = (
+  env: EnvironmentConfig,
+  databaseUrl: string,
+  trustedOrigins: string[]
+) =>
+  Effect.gen(function* () {
+    const prefix = namePrefix(env);
+    const hyperdrive = yield* Cloudflare.Hyperdrive.Connection('AuthDatabase', {
+      name: `${prefix}-auth-db`,
+      origin: (() => {
+        const origin = hyperdriveOrigin(databaseUrl);
+        return { ...origin, password: Redacted.make(origin.password) };
+      })(),
+    });
+    const secret = yield* Random('BetterAuthSecret', { bytes: 32 });
+    const worker = yield* Cloudflare.Worker('Auth', {
+      name: `${prefix}-auth`,
+      main: repoPath('workers/auth/src/index.ts'),
+      compatibility: { date: COMPATIBILITY_DATE, flags: ['nodejs_compat'] },
+      env: {
+        HYPERDRIVE: hyperdrive,
+        BETTER_AUTH_SECRET: secret.text,
+        ...authVars(env, trustedOrigins),
+      },
+      workersDev: env.account !== 'prod',
+      observability: {
+        enabled: true,
+        logs: { enabled: true, invocationLogs: true },
+      },
+    });
+    return { worker, hyperdrive };
+  });

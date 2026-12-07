@@ -14,8 +14,8 @@
 // them from DATABASE_MIGRATOR_URL and puts DATABASE_APP_URL (direct, for Hyperdrive) and
 // DATABASE_APP_POOLED_URL (for the crawler Container, which cannot use Hyperdrive) in it.
 //
-// Not yet here: sign-in (the auth Worker is not deployed, so callers use API keys), the
-// validator Container and the evidence step (validation and evidence are recorded as not_run),
+// Sign-in: the auth Worker (src/platform/auth.ts) is bound as AUTH, so a signed-in session
+// works beside API keys. Not yet here: the validator Container and the evidence step (validation and evidence are recorded as not_run),
 // and Bedrock alt text (ALT_TEXT_MODE stays "stub").
 import { fileURLToPath } from 'node:url';
 import * as Cloudflare from '@alchemy.run/cloudflare';
@@ -125,7 +125,8 @@ export const pipelinePublicUrl = (env: EnvironmentConfig): string => {
 
 export const PipelineWorker = (
   env: EnvironmentConfig,
-  database: DatabaseUrls
+  database: DatabaseUrls,
+  auth?: { worker: Cloudflare.Worker; url: string }
 ) =>
   Effect.gen(function* () {
     const prefix = namePrefix(env);
@@ -186,6 +187,7 @@ export const PipelineWorker = (
         // The crawler Container connects to Postgres itself (pooled endpoint, app_rw).
         CRAWLER_DATABASE_URL: Redacted.make(database.pooled),
         WEBHOOK_KEK: webhookKek.text,
+        ...(auth ? { AUTH: auth.worker, AUTH_URL: auth.url } : {}),
         PUBLIC_URL: pipelinePublicUrl(env),
         ...pipelineVars(env),
       },
