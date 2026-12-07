@@ -21,7 +21,7 @@ import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
-import { PROJECT } from "./config.ts";
+import { stateStoreOptions } from "./state.ts";
 import { installOfflineCloudflare } from "./offline-cloudflare.ts";
 
 export const OFFLINE_ENDPOINT = process.env.MPA_AWS_ENDPOINT;
@@ -81,7 +81,7 @@ export const stackOptions = (options: { stateName: string; accountId: string; re
   }
   return {
     providers: AWS.providers(),
-    state: AWS.state({ name: `${PROJECT}-${options.stateName}` }),
+    state: AWS.state(stateStoreOptions(options.stateName)),
   };
 };
 
