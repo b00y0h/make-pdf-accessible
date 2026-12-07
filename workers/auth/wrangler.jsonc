@@ -1,0 +1,40 @@
+// Local development config for the auth Worker (ADR-0007). Deployed stages are created by
+// Alchemy (infra/alchemy), not from this file. `wrangler dev` runs it on the real Workers
+// runtime at http://localhost:8788. See docs/SIGN-IN.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mpa-auth",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "dev": { "port": 8788 },
+
+  "vars": {
+    "ENVIRONMENT": "local",
+    // Where this Worker is reached; BetterAuth builds callback and SAML ACS URLs from it.
+    "AUTH_BASE_URL": "http://localhost:8788",
+    // Origins allowed to call the sign-in API and to be sent back to after sign-in (comma
+    // separated). Locally: the pipeline console and the dashboard.
+    "TRUSTED_ORIGINS": "http://localhost:8787,http://localhost:3001,http://localhost:3000",
+    // Identity providers on private addresses (local only). BetterAuth refuses to fetch OIDC
+    // discovery from a private host unless its origin is listed here.
+    "TRUSTED_IDP_ORIGINS": "http://localhost:8180",
+    // Domains that count as verified without a DNS lookup. Only honoured when ENVIRONMENT is
+    // local, and only for reserved test TLDs (.test, .example, .localhost).
+    "LOCAL_VERIFIED_DOMAINS": "stateu.test,northwind.test,example.com",
+    // Signs session cookies and encrypts tokens. Deployed stages set it as a secret.
+    "BETTER_AUTH_SECRET": "local-only-secret-not-for-deployed-stages-0000000000"
+  },
+
+  // Local Postgres from services/db (`make db-up`), as the auth Worker's own role, whose
+  // search_path puts the `auth` schema first. Override with
+  // CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "00000000000000000000000000000000",
+      "localConnectionString": "postgresql://auth_rw:auth_rw_dev@localhost:5432/mpa"
+    }
+  ]
+}

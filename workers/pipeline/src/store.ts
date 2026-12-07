@@ -122,6 +122,8 @@ export interface NewJob {
   sha256: string;
   recipe: string;
   requestedVia: string;
+  /** The signed-in person who uploaded it; null for an API key. */
+  requestedBy: string | null;
 }
 
 export async function insertJob(
@@ -132,8 +134,9 @@ export async function insertJob(
   const rows = await tx.query<JobRow>(
     `INSERT INTO jobs (id, tenant_id, document_id, status, profile, engine, engine_version,
                        validator_version, source_sha256, recipe, cache_key, cache_hit,
-                       page_count, output_key, requested_via, started_at, completed_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
+                       page_count, output_key, requested_via, requested_by, started_at,
+                       completed_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
              CASE WHEN $12 THEN now() END, CASE WHEN $12 THEN now() END)
      RETURNING *`,
     [
@@ -152,6 +155,7 @@ export async function insertJob(
       cacheHit?.pageCount ?? null,
       cacheHit?.outputKey ?? null,
       job.requestedVia,
+      job.requestedBy,
     ]
   );
   await tx.query(

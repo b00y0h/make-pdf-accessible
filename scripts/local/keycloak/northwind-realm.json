@@ -1,0 +1,46 @@
+{
+  "realm": "northwind",
+  "enabled": true,
+  "displayName": "Northwind College (test OIDC IdP, Entra-style)",
+  "sslRequired": "none",
+  "loginWithEmailAllowed": true,
+  "users": [
+    {
+      "username": "grace@northwind.test",
+      "email": "grace@northwind.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Grace",
+      "lastName": "Hopper",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "campus-password-1",
+          "temporary": false
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "mpa-auth",
+      "name": "Make PDF Accessible (local)",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "northwind-local-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8788/api/auth/sso/callback/northwind"
+      ],
+      "webOrigins": [
+        "http://localhost:8788"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ]
+}

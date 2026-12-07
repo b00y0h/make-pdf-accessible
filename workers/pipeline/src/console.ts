@@ -1,6 +1,8 @@
 // The local test console, served at / when ENVIRONMENT is local: upload a PDF, list jobs and
 // inspect one (step timings, pages with retries and OCR, machine alt text waiting for review,
-// veraPDF rule failures, the evidence check and downloads). A developer tool, not the product: no sign-in, no styling beyond legible.
+// veraPDF rule failures, the evidence check and downloads). A developer tool, not the product:
+// no styling beyond legible. It signs in through the auth Worker like any app (session cookie);
+// the tenant picker sends X-Tenant-Id when the person belongs to several.
 // It reads only the public API: GET /v1/jobs and GET /v1/jobs/:id/inspect, whose shape is
 // JobInspection in inspection.ts, so the dashboard can render the same data.
 //
@@ -11,6 +13,7 @@ export const consolePage = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="mpa-auth-url" content="http://localhost:8788">
 <title>Make PDF Accessible: local pipeline</title>
 <style>
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.45; }
@@ -42,6 +45,7 @@ export const consolePage = `<!doctype html>
 <header>
 <h1>Local remediation pipeline</h1>
 <nav aria-label="Console"><a href="#/">Jobs</a><a href="#/new">New job</a></nav>
+<p id="who" class="hint"></p>
 </header>
 <main id="main"></main>
 <p id="status" role="status" aria-live="polite" class="hint"></p>
@@ -110,9 +114,39 @@ function schedule(fn, again) {
   if (again) timer = setTimeout(fn, 2000);
 }
 
+// ---- sign-in ----
+const AUTH_URL = document.querySelector('meta[name="mpa-auth-url"]').content;
+function tenantHeaders() {
+  const t = localStorage.getItem("mpa-tenant");
+  return t ? { "x-tenant-id": t } : {};
+}
+function signInLink() {
+  return link(AUTH_URL + "/sign-in?redirect=" + encodeURIComponent(location.href), "Sign in");
+}
+async function showWho() {
+  const who = document.getElementById("who");
+  try {
+    const res = await fetch(AUTH_URL + "/v1/session", { credentials: "include", headers: tenantHeaders() });
+    if (res.status === 403) { localStorage.removeItem("mpa-tenant"); return showWho(); }
+    if (!res.ok) { who.replaceChildren("Not signed in. ", signInLink()); return; }
+    const s = await res.json();
+    const pick = h("select", { id: "tenant", "aria-label": "Organization" },
+      s.memberships.map((m) => {
+        const o = h("option", { value: m.tenantId }, m.name + " (" + m.role + ")");
+        if (s.active && m.tenantId === s.active.tenantId) o.selected = true;
+        return o;
+      }));
+    pick.addEventListener("change", () => { localStorage.setItem("mpa-tenant", pick.value); route(); showWho(); });
+    who.replaceChildren("Signed in as " + s.user.email + " · ", pick, " · ", link(AUTH_URL + "/account", "Account"));
+  } catch (error) {
+    who.replaceChildren("Sign-in service not reachable (" + AUTH_URL + "). API keys still work.");
+  }
+}
+
 async function getJson(url) {
-  const res = await fetch(url);
+  const res = await fetch(url, { headers: tenantHeaders() });
   const body = await res.json();
+  if (res.status === 401) throw Object.assign(new Error("sign in to see jobs"), { signIn: true });
   if (!res.ok) throw new Error((body.error_code || res.status) + ": " + (body.message || ""));
   return body;
 }
@@ -328,7 +362,7 @@ function showNew() {
   document.getElementById("upload").addEventListener("submit", async (event) => {
     event.preventDefault();
     statusEl.textContent = "Uploading…";
-    const res = await fetch("/v1/jobs", { method: "POST", body: new FormData(event.target) });
+    const res = await fetch("/v1/jobs", { method: "POST", body: new FormData(event.target), headers: tenantHeaders() });
     const body = await res.json();
     if (!res.ok) { statusEl.textContent = "Upload failed: " + body.error_code + ", " + body.message; return; }
     statusEl.textContent = body.cache_hit ? "Served from the cache." : "Job started.";
@@ -344,11 +378,13 @@ async function route() {
     else if (hash === "#/new") showNew();
     else await showJobs();
   } catch (error) {
+    if (error.signIn) { main.replaceChildren(h("p", {}, "You are not signed in. ", signInLink())); return; }
     main.replaceChildren(h("p", { class: "bad" }, "Could not load: " + error.message));
     schedule(route, false);
   }
 }
 window.addEventListener("hashchange", () => { statusEl.textContent = ""; route(); });
+showWho();
 route();
 </script>
 </body>

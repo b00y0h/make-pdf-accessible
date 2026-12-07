@@ -42,6 +42,8 @@ TENANT_TABLES = (
     "demo_sessions",
     "api_records",
     "job_events",
+    "tenant_domains",
+    "sso_connections",
 )
 
 
@@ -81,6 +83,21 @@ def build_tenant(engine: Engine, label: str) -> TenantGraph:
             " VALUES (:t, 'test', :h, :p, ARRAY['jobs:read'])",
             h=hash_api_key(api_key),
             p=api_key[:12],
+        )
+        connection_id = uuid.uuid4()
+        run(
+            conn,
+            "INSERT INTO sso_connections (id, tenant_id, provider_id, protocol, name)"
+            " VALUES (:c, :t, :pid, 'saml', 'Campus SAML')",
+            c=connection_id,
+            pid=f"{label}-{tenant_id.hex[:8]}",
+        )
+        run(
+            conn,
+            "INSERT INTO tenant_domains (tenant_id, domain, verification_token,"
+            " verified_at, sso_connection_id) VALUES (:t, :dom, 'tok', now(), :c)",
+            dom=f"{label}-{tenant_id.hex[:8]}.test",
+            c=connection_id,
         )
         run(
             conn,

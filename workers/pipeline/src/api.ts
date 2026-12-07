@@ -20,9 +20,10 @@
 //   GET  /v1/jobs/:id/compare/:engine/output      comparison engine's merged PDF
 //   GET  /v1/jobs/:id/compare/:engine/validation  its veraPDF report
 //
-// Authentication is not built yet: the tenant comes from X-Tenant-Id, or DEV_TENANT_ID when
-// ENVIRONMENT is local. Do not route public traffic here until the edge Worker checks tokens.
+// Every route needs an API key or a signed-in session (auth.ts): reads need jobs:read and an
+// upload needs jobs:write. The tenant always comes from the key or the person's membership.
 import { Buffer } from 'node:buffer';
+import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { withTenant } from './db.ts';
 import { type Env, type Tier, isLocal } from './env.ts';
 import { jobEvent } from './events.ts';
@@ -82,16 +83,6 @@ export const json = (
     status,
     headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
   });
-
-export function tenantOf(request: Request, env: Env): string {
-  const tenant =
-    request.headers.get('x-tenant-id') ??
-    (isLocal(env) ? env.DEV_TENANT_ID : undefined);
-  if (!tenant) throw new HttpError(401, 'TENANT_REQUIRED', 'send X-Tenant-Id');
-  if (!isUuid(tenant))
-    throw new HttpError(400, 'INVALID_TENANT', 'X-Tenant-Id must be a UUID');
-  return tenant.toLowerCase();
-}
 
 /** True when the PDF declares encryption: its trailer references an /Encrypt dictionary. */
 export function looksEncrypted(bytes: Uint8Array): boolean {
@@ -211,8 +202,12 @@ const titleFrom = (
   fields.get('title') || (filename ? filename.replace(/\.pdf$/i, '') : null);
 
 /** POST /v1/jobs: ingest, then a cache hit or a new `remediate` instance. */
-async function createJob(request: Request, env: Env): Promise<Response> {
-  const tenantId = tenantOf(request, env);
+async function createJob(
+  request: Request,
+  env: Env,
+  principal: Principal
+): Promise<Response> {
+  const { tenantId } = principal;
   const upload = await readUpload(request, env);
   const profile = profileOf(upload.fields);
   const failPages = debugFailPages(upload.fields, env);
@@ -240,7 +235,8 @@ async function createJob(request: Request, env: Env): Promise<Response> {
     validatorVersion: `${inputs.validator_name} ${inputs.validator_version}`,
     sha256,
     recipe,
-    requestedVia: 'api',
+    requestedVia: principal.kind === 'session' ? 'dashboard' : 'api',
+    requestedBy: principal.userId,
   };
 
   // Content-addressed original: identical bytes are stored once per tenant.
@@ -456,10 +452,13 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     throw new HttpError(404, 'NOT_FOUND', 'no such route');
   }
 
+  const principal = await authenticate(request, env);
+  requirePermission(principal, request.method === 'POST' ? 'jobs:write' : 'jobs:read');
+  const { tenantId } = principal;
+
   if (!jobId) {
-    if (request.method === 'POST') return createJob(request, env);
+    if (request.method === 'POST') return createJob(request, env, principal);
     if (request.method === 'GET') {
-      const tenantId = tenantOf(request, env);
       const jobs = await withTenant(env, tenantId, (tx) => listJobs(tx));
       return json({ jobs: jobs.map((job) => present(job, request)) });
     }
@@ -468,7 +467,6 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'GET')
     throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use GET');
 
-  const tenantId = tenantOf(request, env);
   const job = await loadJob(env, tenantId, jobId);
   switch (sub) {
     case undefined: {
