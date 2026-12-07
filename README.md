@@ -90,7 +90,6 @@ What the decisions require and how far each has got: [`docs/ADR-COMPLETION-PLAN.
 
 ### Microservices Functions
 
-- **Router** (`services/functions/router/`): Intelligent request routing and load balancing
 - **OCR** (`services/functions/ocr/`): Text extraction from PDF images and scanned documents
 - **Structure** (`services/functions/structure/`): Document structure analysis and semantic understanding
 - **Tagger** (`services/functions/tagger/`): PDF tagging; returns `ENGINE_NOT_CONFIGURED` until a tagging engine is wired

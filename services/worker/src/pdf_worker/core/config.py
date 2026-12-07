@@ -31,12 +31,6 @@ class WorkerConfig:
         default_factory=lambda: os.getenv("PDF_TEMP_BUCKET")
     )
 
-    # DynamoDB Tables
-    documents_table: str | None = field(
-        default_factory=lambda: os.getenv("DOCUMENTS_TABLE")
-    )
-    jobs_table: str | None = field(default_factory=lambda: os.getenv("JOBS_TABLE"))
-
     # SQS Queues
     ingest_queue_url: str | None = field(
         default_factory=lambda: os.getenv("INGEST_QUEUE_URL")
@@ -68,14 +62,6 @@ class WorkerConfig:
     )
     bedrock_max_tokens: int = field(
         default_factory=lambda: int(os.getenv("BEDROCK_MAX_TOKENS", "4000"))
-    )
-
-    # Idempotency Configuration
-    idempotency_table: str | None = field(
-        default_factory=lambda: os.getenv("IDEMPOTENCY_TABLE")
-    )
-    idempotency_ttl_seconds: int = field(
-        default_factory=lambda: int(os.getenv("IDEMPOTENCY_TTL_SECONDS", "3600"))
     )
 
     # Authentication Configuration - BetterAuth

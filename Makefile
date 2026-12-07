@@ -247,7 +247,7 @@ up:
 	docker-compose up -d api worker
 	@echo ""
 	@echo "⚙️  Starting processing functions..."
-	docker-compose up -d function-router function-ocr function-structure function-tagger function-exporter function-validator function-notifier
+	docker-compose up -d function-ocr function-structure function-tagger function-exporter function-validator function-notifier
 	@echo ""
 	@echo "🎨 Starting frontend applications with pnpm..."
 	@echo "🔸 Starting dashboard and web apps in the background..."
@@ -348,7 +348,7 @@ dev-status:
 	@docker-compose ps api worker 2>/dev/null || echo "  ❌ Applications not running"
 	@echo ""
 	@echo "⚙️  Processing Functions:"
-	@docker-compose ps function-router function-ocr function-structure function-tagger function-exporter function-validator function-notifier 2>/dev/null || echo "  ❌ Functions not running"
+	@docker-compose ps function-ocr function-structure function-tagger function-exporter function-validator function-notifier 2>/dev/null || echo "  ❌ Functions not running"
 	@echo ""
 	@echo "📱 Frontend Services:"
 	@docker-compose ps dashboard web 2>/dev/null || echo "  ❌ Frontend apps not running"

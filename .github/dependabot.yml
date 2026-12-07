@@ -51,7 +51,6 @@ updates:
       - '/services/functions/exporter'
       - '/services/functions/notifier'
       - '/services/functions/ocr'
-      - '/services/functions/router'
       - '/services/functions/structure'
       - '/services/functions/tagger'
       - '/services/functions/validator'

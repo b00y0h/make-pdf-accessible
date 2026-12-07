@@ -55,19 +55,6 @@ class S3Error(WorkerError):
         )
 
 
-class DynamoDBError(WorkerError):
-    """DynamoDB-related errors."""
-
-    def __init__(
-        self, message: str, table: str | None = None, operation: str | None = None
-    ) -> None:
-        super().__init__(
-            message,
-            error_code="DYNAMODB_ERROR",
-            details={"table": table, "operation": operation},
-        )
-
-
 class SQSError(WorkerError):
     """SQS-related errors."""
 
@@ -118,13 +105,6 @@ class PDFProcessingError(WorkerError):
             error_code="PDF_PROCESSING_ERROR",
             details={"doc_id": doc_id, "operation": operation},
         )
-
-
-class IdempotencyError(WorkerError):
-    """Idempotency-related errors."""
-
-    def __init__(self, message: str, key: str | None = None) -> None:
-        super().__init__(message, error_code="IDEMPOTENCY_ERROR", details={"key": key})
 
 
 class ValidationError(WorkerError):
