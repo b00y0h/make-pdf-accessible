@@ -67,7 +67,7 @@ def test_run_triage_decides_and_keeps_history(tenants, triage) -> None:  # type:
             "exempt_third_party": 1,
             "review": 1,
         }
-        # free plan shows the Team list price: 2 + 10 pages at $0.95
+        # free plan shows the Starter list price: 2 + 10 pages at $0.95
         assert summary["estimated_cost_cents"] == 12 * 95
 
         items = {

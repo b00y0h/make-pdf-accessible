@@ -31,9 +31,9 @@ def test_prices_match_the_business_plan(plan: str, row: str) -> None:
 @pytest.mark.parametrize(
     ("decision", "proposal", "expected"),
     [
-        ("remediate_pdf", None, (10 * 95, 10 * MANUAL_CENTS_PER_PAGE)),
-        ("convert_html", None, (10 * 95, 10 * MANUAL_CENTS_PER_PAGE)),
-        ("review", "remediate_pdf", (10 * 95, 10 * MANUAL_CENTS_PER_PAGE)),
+        ("remediate_pdf", None, (10 * 90, 10 * MANUAL_CENTS_PER_PAGE)),
+        ("convert_html", None, (10 * 90, 10 * MANUAL_CENTS_PER_PAGE)),
+        ("review", "remediate_pdf", (10 * 90, 10 * MANUAL_CENTS_PER_PAGE)),
         ("review", None, (0, 0)),
         ("delete", None, (0, 0)),
         ("archive", None, (0, 0)),
@@ -49,6 +49,6 @@ def test_estimate(
 
 
 def test_campus_and_unknown_pages() -> None:
-    assert estimate("remediate_pdf", "campus", 10) == (600, 5000)
+    assert estimate("remediate_pdf", "campus", 10) == (550, 5000)
     assert estimate("remediate_pdf", "team", None) == (0, 0)
-    assert estimate("remediate_pdf", "unheard-of", 1) == (95, 500)
+    assert estimate("remediate_pdf", "unheard-of", 1) == (90, 500)
