@@ -154,18 +154,28 @@ AWS Private CA: the CA is a key pair kept offline. `scripts/roles-anywhere-ca.sh
 on the owner's machine; it needs OpenSSL 3 (`brew install openssl@3`; macOS's own LibreSSL will
 not do) and `jq`.
 
-1. **Create the CA**, once per account, writing the key to offline storage (an encrypted USB
-   drive or encrypted disk image, never this repository; the script refuses a path inside it):
+1. **Create the CA**, once per account. The key is written to a directory outside this
+   repository (the script refuses a path inside it) and kept in a password manager; the
+   commands below use Bitwarden's CLI (`brew install bitwarden-cli`):
 
    ```bash
-   scripts/roles-anywhere-ca.sh ca nonprod /Volumes/<encrypted-drive>
+   mkdir -m 700 ~/ra-ca-tmp
+   scripts/roles-anywhere-ca.sh ca nonprod ~/ra-ca-tmp
+   scripts/roles-anywhere-ca.sh ca prod ~/ra-ca-tmp
+
+   export BW_SESSION=$(bw unlock --raw)
+   ITEM=$(bw get template item \
+     | jq '.type = 2 | .secureNote = {type: 0} | .notes = "" | .name = "Roles Anywhere CA keys (Make PDF Accessible)"' \
+     | bw encode | bw create item | jq -r .id)
+   bw create attachment --file ~/ra-ca-tmp/roles-anywhere-ca-nonprod.key --itemid "$ITEM"
+   bw create attachment --file ~/ra-ca-tmp/roles-anywhere-ca-prod.key --itemid "$ITEM"
    ```
 
-   It asks for a passphrase that encrypts the key. Keep the passphrase in a password manager,
-   and a second copy of the encrypted `.key` there too (as an attachment) in case the drive
-   fails. The certificate is P-384, valid five years, CN `pdf-accessibility-<account>
+   The script asks for a passphrase that encrypts each key; save the passphrases in that
+   Bitwarden item too. The certificate is P-384, valid five years, CN `pdf-accessibility-<account>
    roles-anywhere-ca` (every workload role checks this CN), written to
-   `certs/roles-anywhere-ca-<account>.pem`.
+   `certs/roles-anywhere-ca-<account>.pem`. Keep `~/ra-ca-tmp` until step 4, then
+   `rm -rf ~/ra-ca-tmp`.
 
 2. **Commit the `.pem`** (public) in a pull request. Nothing else from step 1 goes in git.
 
@@ -178,7 +188,7 @@ not do) and `jq`.
 
    ```bash
    export CLOUDFLARE_API_TOKEN=...   # Secrets Store Write on that environment's account
-   scripts/roles-anywhere-ca.sh issue dev /Volumes/<encrypted-drive>/roles-anywhere-ca-nonprod.key
+   scripts/roles-anywhere-ca.sh issue dev ~/ra-ca-tmp/roles-anywhere-ca-nonprod.key
    ```
 
    Each workload (`pipeline`, `api`, `edge`) gets a P-256 key and a 90-day certificate with the
@@ -189,8 +199,18 @@ not do) and `jq`.
    staging share the nonprod store; the names keep them apart. `ISSUE_OUT_DIR=<dir>` writes the
    files to a directory instead, for a dry run.
 
-5. **Reissue every 90 days**: run step 4 again. Secrets Store keeps the names, so nothing else
-   changes.
+5. **Reissue every 90 days**: fetch the key back, run step 4 again, and delete it. Secrets
+   Store keeps the names, so nothing else changes.
+
+   ```bash
+   export BW_SESSION=$(bw unlock --raw) && bw sync
+   ITEM=$(bw get item "Roles Anywhere CA keys (Make PDF Accessible)" | jq -r .id)
+   mkdir -m 700 ~/ra-ca-tmp
+   bw get attachment roles-anywhere-ca-nonprod.key --itemid "$ITEM" --output ~/ra-ca-tmp/
+   bw get attachment roles-anywhere-ca-prod.key --itemid "$ITEM" --output ~/ra-ca-tmp/
+   # step 4 for dev, staging (nonprod key) and prod (prod key), then:
+   rm -rf ~/ra-ca-tmp
+   ```
 
 To rotate the CA, add the new certificate next to the old one in the same `.pem` (a bundle),
 deploy the account stack, reissue the workload certificates, then remove the old one.

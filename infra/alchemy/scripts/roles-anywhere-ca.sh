@@ -6,8 +6,9 @@
 # Secrets Store Write on the environment's account.
 #
 #   scripts/roles-anywhere-ca.sh ca <nonprod|prod> <offline-dir>
-#       Creates the account's CA: a passphrase-protected private key in <offline-dir> (an
-#       encrypted USB drive or disk image, never this repository) and the public certificate
+#       Creates the account's CA: a passphrase-protected private key in <offline-dir> (any
+#       directory outside this repository, such as a temporary one whose files then go to a
+#       password manager, or an encrypted drive) and the public certificate
 #       certs/roles-anywhere-ca-<account>.pem, which the account stack makes the trust anchor.
 #
 #   scripts/roles-anywhere-ca.sh issue <dev|staging|prod> <ca-key> [workload...]
