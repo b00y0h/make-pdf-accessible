@@ -85,6 +85,12 @@ export interface EnvironmentConfig {
    * object's retain-until date from the tenant's retention, which can extend but never shorten it.
    */
   readonly evidenceRetentionDays: number;
+  /**
+   * Email alerts for accepted marketing leads and site report requests (stacks/api.ts). `from`
+   * must be on a domain onboarded to Cloudflare Email Sending in this environment's Cloudflare
+   * account, so only prod has them: the nonprod account has no domain. Unset turns alerts off.
+   */
+  readonly leadAlerts?: { readonly from: string; readonly to: readonly string[] };
 }
 
 export const ACCOUNTS: Record<AccountName, AccountConfig> = {
