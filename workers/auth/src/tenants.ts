@@ -45,6 +45,7 @@ import {
   NAMEID_PERSISTENT,
   acsUrl,
   idpMetadata,
+  idpWantsSignedRequests,
   isMappingPreset,
   spEntityId,
   spMetadataXml,
@@ -721,6 +722,7 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
       );
     }
     const entityId = spEntityId(deps.env.AUTH_BASE_URL, providerId);
+    const signRequests = idpWantsSignedRequests(metadata);
     registration = {
       providerId,
       issuer: entityId,
@@ -734,11 +736,12 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
             entityId,
             acsUrl: acsUrl(deps.env.AUTH_BASE_URL, providerId),
             certificatePem,
+            authnRequestsSigned: signRequests,
           }),
           privateKey,
         },
         privateKey,
-        authnRequestsSigned: true,
+        authnRequestsSigned: signRequests,
         wantAssertionsSigned: true,
         signatureAlgorithm: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
         digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',

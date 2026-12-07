@@ -94,3 +94,20 @@ describe('IdP metadata', () => {
     ).rejects.toThrow(/not return SAML metadata/);
   });
 });
+
+describe('idpWantsSignedRequests', () => {
+  it('follows the IdP metadata', async () => {
+    const { idpWantsSignedRequests } = await import('../src/saml.ts');
+    expect(
+      idpWantsSignedRequests(
+        '<md:EntityDescriptor><md:IDPSSODescriptor WantAuthnRequestsSigned="true" protocolSupportEnumeration="x"></md:IDPSSODescriptor></md:EntityDescriptor>'
+      )
+    ).toBe(true);
+    // Entra ID leaves the attribute out.
+    expect(
+      idpWantsSignedRequests(
+        '<EntityDescriptor><IDPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"></IDPSSODescriptor></EntityDescriptor>'
+      )
+    ).toBe(false);
+  });
+});
