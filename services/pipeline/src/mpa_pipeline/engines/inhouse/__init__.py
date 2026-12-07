@@ -56,8 +56,9 @@ from mpa_pipeline.models import (
     TaggedPage,
     TagOptions,
 )
+from mpa_pipeline.xobjects import inline_text_forms
 
-ENGINE_VERSION = "0.2.1"
+ENGINE_VERSION = "0.2.2"
 
 
 def _open(data: bytes) -> Pdf:
@@ -161,6 +162,9 @@ class InhouseEngine:
                 )
             page = pdf.pages[0]
             clear_tree(pdf)
+            # Text drawn inside form XObjects (Chrome's print-to-PDF puts the
+            # whole page in one) can only be tagged once it is in the page.
+            inline_text_forms(pdf, page)
             content = interpret(page)
             fill_text(page_pdf, content)
             layout = self._layout.analyse(page_pdf, content)

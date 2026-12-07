@@ -26,9 +26,9 @@ from mpa_pipeline.models import (
     TagOptions,
     TextBlock,
 )
+from mpa_pipeline.xobjects import shows_text
 
 SCANNED_PAGE_ALT = "Scanned page; text not recognised"
-_TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
 
 
 def _open(data: bytes) -> Pdf:
@@ -47,10 +47,7 @@ def _save(pdf: Pdf) -> bytes:
 
 
 def _has_text_layer(page: pikepdf.Page) -> bool:
-    for instruction in pikepdf.parse_content_stream(page):
-        if str(instruction.operator) in _TEXT_OPERATORS:
-            return True
-    return False
+    return shows_text(page)
 
 
 def _structure_type(block: TextBlock) -> str:

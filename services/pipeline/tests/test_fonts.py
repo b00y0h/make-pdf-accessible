@@ -72,7 +72,7 @@ def _source() -> bytes:
         b"BT /F5 12 Tf 72 640 Td (abc) Tj ET"
     )
     out = io.BytesIO()
-    pdf.save(out)
+    pdf.save(out, deterministic_id=True)
     return out.getvalue()
 
 

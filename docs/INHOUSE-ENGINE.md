@@ -13,6 +13,12 @@ shows both) or `make local ENGINE=inhouse COMPARE=` to make it the job's engine.
 
 One page at a time (the pipeline splits documents and tags pages in parallel):
 
+0. **Bring text out of form XObjects** (`mpa_pipeline/xobjects.py`). Some writers, Chrome's
+   print-to-PDF among them, draw a whole page inside one form XObject, and only marked
+   content in the page's own stream can be tagged. Each form that shows text, however deeply
+   nested, is replaced by its own operators under its matrix and clipped to its bounding box,
+   so the page looks the same. Forms without text (logos, artwork) stay forms. The split step
+   uses the same check, so these pages are not flagged as scans and sent to OCR.
 1. **Read the content stream** (`content.py`, pikepdf). A small interpreter follows the
    graphics and text state (CTM, text matrix, fonts and widths, Type 3, rotation) and gives
    every text run, image, path and form XObject a box. Old tags are removed; optional

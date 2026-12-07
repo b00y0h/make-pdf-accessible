@@ -285,10 +285,10 @@ def test_merge_keeps_every_page_and_document_metadata(engine: InhouseEngine) -> 
 
 
 def test_version_names_layout_and_advisor(tmp_path: Path) -> None:
-    assert InhouseEngine(HeuristicLayout(), NoAdvisor()).version == "0.2.1+heuristic"
+    assert InhouseEngine(HeuristicLayout(), NoAdvisor()).version == "0.2.2+heuristic"
     assert (
         InhouseEngine(HeuristicLayout(), CannedAdvisor(tmp_path)).version
-        == "0.2.1+heuristic.canned"
+        == "0.2.2+heuristic.canned"
     )
 
 
