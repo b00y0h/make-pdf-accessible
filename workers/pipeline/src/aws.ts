@@ -52,7 +52,12 @@ export async function handleAwsDiag(
     throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use GET');
   }
   requirePermission(await authenticate(request, env), 'jobs:read');
+  // Environments without a Roles Anywhere profile yet (config.ts) have nothing to prove.
+  if (!env.AWS_RA_ROLE_ARN) return json({ configured: false });
   const response = await callPipeline(env, '/aws/identity', { method: 'GET' });
   const body = (await response.json()) as Record<string, unknown>;
-  return json(body, response.ok ? 200 : 502);
+  return json(
+    { configured: true, expected_role_arn: env.AWS_RA_ROLE_ARN, ...body },
+    response.ok ? 200 : 502
+  );
 }
