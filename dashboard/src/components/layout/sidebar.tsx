@@ -14,6 +14,9 @@ import {
   Settings,
   ChevronLeft,
   ChevronRight,
+  FolderSearch,
+  ListChecks,
+  ClipboardList,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -37,6 +40,21 @@ const sidebarItems = [
     title: 'Documents',
     href: '/documents',
     icon: FileText,
+  },
+  {
+    title: 'Inventory',
+    href: '/inventory',
+    icon: FolderSearch,
+  },
+  {
+    title: 'Triage',
+    href: '/triage',
+    icon: ListChecks,
+  },
+  {
+    title: 'Plan',
+    href: '/plan',
+    icon: ClipboardList,
   },
   {
     title: 'Alt Text Review',

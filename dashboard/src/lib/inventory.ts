@@ -1,0 +1,222 @@
+/**
+ * The Inventory, Triage and Plan screens' data, read from the pipeline Worker
+ * through this app's /api/pipeline proxy (src/lib/pipeline-proxy.ts).
+ */
+
+export const DECISIONS = [
+  'remediate_pdf',
+  'convert_html',
+  'review',
+  'archive',
+  'delete',
+  'exempt_third_party',
+  'exempt_archived',
+  'keep_as_is',
+] as const;
+export type Decision = (typeof DECISIONS)[number];
+
+export const DECISION_LABELS: Record<Decision | 'none', string> = {
+  remediate_pdf: 'Remediate PDF',
+  convert_html: 'Convert to HTML',
+  review: 'Needs review',
+  archive: 'Archive',
+  delete: 'Delete',
+  exempt_third_party: 'Exempt (third party)',
+  exempt_archived: 'Exempt (archived)',
+  keep_as_is: 'Keep as is',
+  none: 'Not triaged yet',
+};
+
+export const decisionLabel = (decision: string | null | undefined): string =>
+  DECISION_LABELS[(decision ?? 'none') as Decision | 'none'] ??
+  decision ??
+  DECISION_LABELS.none;
+
+export interface Site {
+  id: string;
+  name: string | null;
+  base_url: string;
+  status: string;
+  last_crawled_at: string | null;
+}
+
+export interface Crawl {
+  id: string;
+  status: 'queued' | 'running' | 'completed' | 'cancelled' | 'failed';
+  pages_fetched: number;
+  pdfs_found: number;
+  pdfs_new: number;
+  pdfs_changed: number;
+  pdfs_removed: number;
+  errors: number;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface InventoryItem {
+  id: string;
+  url: string;
+  title: string | null;
+  page_count: number | null;
+  byte_size: number | null;
+  has_text_layer: boolean | null;
+  is_tagged: boolean | null;
+  is_form: boolean | null;
+  document_class: string;
+  decision: Decision | null;
+  priority: number | null;
+  owner: string | null;
+  views_90d: number | null;
+  inbound_page_count: number;
+  last_seen_at: string;
+}
+
+export interface DecisionRow {
+  id: string;
+  decision: Decision;
+  proposal: Decision | null;
+  rule_id: string;
+  rationale: string;
+  citation: string | null;
+  decided_by: 'rules' | 'staff';
+  note: string | null;
+  priority: number;
+  estimated_cost_cents: number;
+  decided_at: string;
+}
+
+export interface DecisionTotals {
+  items: number;
+  pages: number;
+  unknown_pages: number;
+  estimated_cost_cents: number;
+  estimated_manual_cost_cents: number;
+}
+
+export interface TriageSummary extends Omit<DecisionTotals, 'unknown_pages'> {
+  plan: string;
+  by_decision: Record<string, DecisionTotals>;
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+const BASE = '/api/pipeline';
+
+async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${BASE}${path}`, {
+    credentials: 'include',
+    ...init,
+    headers: {
+      ...(init?.body ? { 'content-type': 'application/json' } : {}),
+      ...init?.headers,
+    },
+  });
+  const text = await response.text();
+  const body = text ? JSON.parse(text) : {};
+  if (!response.ok) {
+    throw new ApiError(
+      response.status,
+      body.error_code ?? 'ERROR',
+      body.message ?? `request failed (${response.status})`
+    );
+  }
+  return body as T;
+}
+
+export const inventoryApi = {
+  sites: () => call<{ sites: Site[] }>('/v1/sites').then((b) => b.sites),
+  site: (id: string) =>
+    call<{ site: Site; last_crawl: Crawl | null }>(`/v1/sites/${id}`),
+  addSite: (baseUrl: string, name?: string) =>
+    call<{ site: Site }>('/v1/sites', {
+      method: 'POST',
+      body: JSON.stringify({ base_url: baseUrl, name }),
+    }).then((b) => b.site),
+  startCrawl: (siteId: string) =>
+    call<{ crawl: Crawl }>(`/v1/sites/${siteId}/crawls`, { method: 'POST' }),
+  crawl: (id: string) =>
+    call<{ crawl: Crawl }>(`/v1/crawls/${id}`).then((b) => b.crawl),
+  items: (
+    siteId: string,
+    query: { decision?: string; q?: string; cursor?: string; limit?: number }
+  ) => {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (value !== undefined && value !== '') params.set(key, String(value));
+    }
+    const qs = params.toString();
+    return call<{ items: InventoryItem[]; next_cursor: string | null }>(
+      `/v1/sites/${siteId}/inventory${qs ? `?${qs}` : ''}`
+    );
+  },
+  triage: (siteId: string) => call<TriageSummary>(`/v1/sites/${siteId}/triage`),
+  decisions: (itemId: string) =>
+    call<{ decisions: DecisionRow[] }>(
+      `/v1/inventory/items/${itemId}/decisions`
+    ).then((b) => b.decisions),
+  override: (
+    itemId: string,
+    body: { decision: Decision; note?: string; priority?: number }
+  ) =>
+    call<{ decision: DecisionRow }>(`/v1/inventory/items/${itemId}/decisions`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }).then((b) => b.decision),
+  planCsvUrl: (siteId: string) => `${BASE}/v1/sites/${siteId}/plan.csv`,
+};
+
+export const formatUsd = (cents: number): string =>
+  (cents / 100).toLocaleString('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: cents >= 100_000 ? 0 : 2,
+  });
+
+/** Decisions whose work we charge for, in the order the plan lists them. */
+export const PAID: readonly string[] = [
+  'remediate_pdf',
+  'convert_html',
+  'review',
+];
+
+export interface WhatIf {
+  /** Leave items still under review out of the estimate. */
+  excludeReview: boolean;
+  /** Count items triage would delete or archive as remediation instead. */
+  keepRetired: boolean;
+}
+
+/**
+ * Totals with the what-if choices applied. Retired items (delete, archive) kept
+ * are priced at the plan's average paid price per page.
+ */
+export function applyWhatIf(summary: TriageSummary, whatIf: WhatIf) {
+  const by = summary.by_decision;
+  const paidPages = PAID.reduce((n, d) => n + (by[d]?.pages ?? 0), 0);
+  const paidCost = PAID.reduce(
+    (n, d) => n + (by[d]?.estimated_cost_cents ?? 0),
+    0
+  );
+  const perPage = paidPages ? paidCost / paidPages : 0;
+  let pages = paidPages;
+  let cost = paidCost;
+  if (whatIf.excludeReview && by.review) {
+    pages -= by.review.pages;
+    cost -= by.review.estimated_cost_cents;
+  }
+  if (whatIf.keepRetired) {
+    const retired = (by.delete?.pages ?? 0) + (by.archive?.pages ?? 0);
+    pages += retired;
+    cost += Math.round(retired * perPage);
+  }
+  const manual = pages * 500;
+  return { pages, cost, manual, saved: Math.max(manual - cost, 0) };
+}

@@ -1,0 +1,94 @@
+import { NextRequest, NextResponse } from 'next/server';
+
+/**
+ * Server-only: forwards the signed-in person's request to the pipeline Worker
+ * (workers/pipeline), which serves sites, crawls, the inventory and the triage
+ * plan. The Worker decides who is calling from the session cookie (checked by
+ * the auth Worker) or an API key, and which tenant from its own tables, so
+ * this proxy adds no credentials of its own: it passes on the caller's cookie,
+ * Authorization and X-Tenant-Id headers and nothing else.
+ */
+const PIPELINE_URL = (
+  process.env.PIPELINE_URL ||
+  process.env.NEXT_PUBLIC_PIPELINE_URL ||
+  'http://localhost:8787'
+).replace(/\/+$/, '');
+
+const UUID =
+  '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+
+/** The Worker paths the dashboard may reach, by method. */
+const ALLOWED: Record<'GET' | 'POST', RegExp[]> = {
+  GET: [
+    /^v1\/sites$/,
+    new RegExp(`^v1/sites/${UUID}$`),
+    new RegExp(`^v1/sites/${UUID}/(inventory|triage|plan\\.csv|crawls)$`),
+    new RegExp(`^v1/crawls/${UUID}$`),
+    new RegExp(`^v1/inventory/items/${UUID}(/decisions)?$`),
+  ],
+  POST: [
+    /^v1\/sites$/,
+    new RegExp(`^v1/sites/${UUID}/crawls$`),
+    new RegExp(`^v1/crawls/${UUID}/cancel$`),
+    new RegExp(`^v1/inventory/items/${UUID}/decisions$`),
+  ],
+};
+
+export function isAllowedPipelinePath(method: string, path: string): boolean {
+  const rules = ALLOWED[method as 'GET' | 'POST'];
+  return !!rules && rules.some((rule) => rule.test(path));
+}
+
+const FORWARDED_REQUEST_HEADERS = ['cookie', 'authorization', 'x-tenant-id'];
+const FORWARDED_RESPONSE_HEADERS = ['content-type', 'content-disposition'];
+
+export async function forwardToPipeline(
+  request: NextRequest,
+  segments: string[]
+): Promise<NextResponse> {
+  const path = segments.join('/');
+  if (!isAllowedPipelinePath(request.method, path)) {
+    return NextResponse.json(
+      { error_code: 'NOT_FOUND', message: 'no such route' },
+      { status: 404 }
+    );
+  }
+  const headers = new Headers();
+  for (const name of FORWARDED_REQUEST_HEADERS) {
+    const value = request.headers.get(name);
+    if (value) headers.set(name, value);
+  }
+  let body: string | undefined;
+  if (request.method === 'POST') {
+    body = await request.text();
+    headers.set('content-type', 'application/json');
+  }
+  let upstream: Response;
+  try {
+    upstream = await fetch(`${PIPELINE_URL}/${path}${request.nextUrl.search}`, {
+      method: request.method,
+      headers,
+      body,
+      cache: 'no-store',
+      redirect: 'manual',
+    });
+  } catch (error) {
+    console.error('pipeline Worker unreachable', error);
+    return NextResponse.json(
+      {
+        error_code: 'PIPELINE_UNAVAILABLE',
+        message: 'the inventory service is not reachable',
+      },
+      { status: 502 }
+    );
+  }
+  const out = new Headers();
+  for (const name of FORWARDED_RESPONSE_HEADERS) {
+    const value = upstream.headers.get(name);
+    if (value) out.set(name, value);
+  }
+  return new NextResponse(upstream.body, {
+    status: upstream.status,
+    headers: out,
+  });
+}

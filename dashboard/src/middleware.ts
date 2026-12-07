@@ -16,6 +16,9 @@ const protectedRoutes = [
   '/admin',
   '/upload',
   '/alt-text',
+  '/inventory',
+  '/triage',
+  '/plan',
 ];
 
 // Routes that require admin role
