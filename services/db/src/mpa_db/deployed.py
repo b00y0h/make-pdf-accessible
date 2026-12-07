@@ -139,15 +139,17 @@ def provision_test_tenant(
             ),
             {"id": tenant_id, "slug": slug, "name": name, "plan": plan},
         )
-        conn.execute(
+        key_id = conn.execute(
             text(
                 "INSERT INTO api_keys (id, tenant_id, name, key_hash, prefix, scopes)"
                 " VALUES (:id, :t, 'Deployed test key', :h, 'mpa_', :s)"
-                " ON CONFLICT (id) DO UPDATE SET key_hash = EXCLUDED.key_hash,"
-                " scopes = EXCLUDED.scopes, revoked_at = NULL"
+                # Keyed by hash: a key provisioned before keys were per hash keeps
+                # its row (and id), and is only refreshed.
+                " ON CONFLICT (key_hash) DO UPDATE SET scopes = EXCLUDED.scopes,"
+                " revoked_at = NULL RETURNING id"
             ),
             {"id": key_id, "t": tenant_id, "h": digest, "s": list(TEST_KEY_SCOPES)},
-        )
+        ).scalar_one()
         site_id = None
         if site_url:
             site_id = conn.execute(
