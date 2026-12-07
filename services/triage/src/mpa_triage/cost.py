@@ -18,14 +18,15 @@ from typing import Final, Literal
 Plan = Literal["free", "team", "campus", "system"]
 Path = Literal["convert_html", "remediate_pdf"]
 
-# Cents per page, by plan and path. Free shows the Team list price (what the
-# work would cost on the entry plan); System is negotiated, so the Campus
-# price is the ceiling a quote starts from.
+# Cents per page, by plan and path: each plan's published overage price.
+# Free shows the Starter list price (what the work would cost on the entry
+# plan). "system" is the Enterprise plan (renamed 2026-12-07; the key stays):
+# it is negotiated, so the Campus price is the ceiling a quote starts from.
 PRICE_PER_PAGE_CENTS: Final[dict[Plan, dict[Path, int]]] = {
     "free": {"convert_html": 95, "remediate_pdf": 95},
-    "team": {"convert_html": 95, "remediate_pdf": 95},
-    "campus": {"convert_html": 60, "remediate_pdf": 60},
-    "system": {"convert_html": 60, "remediate_pdf": 60},
+    "team": {"convert_html": 90, "remediate_pdf": 90},
+    "campus": {"convert_html": 55, "remediate_pdf": 55},
+    "system": {"convert_html": 55, "remediate_pdf": 55},
 }
 
 MANUAL_CENTS_PER_PAGE: Final = 500

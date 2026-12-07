@@ -181,15 +181,15 @@ describe('summarise', () => {
     );
     expect(s.items).toBe(13);
     expect(s.pages).toBe(94);
-    expect(s.by_decision.remediate_pdf!.estimated_cost_cents).toBe(1800);
+    expect(s.by_decision.remediate_pdf!.estimated_cost_cents).toBe(1650);
     expect(s.by_decision.review).toMatchObject({
       items: 3,
       pages: 14,
-      estimated_cost_cents: 600,
+      estimated_cost_cents: 550,
     });
     expect(s.by_decision.delete!.estimated_cost_cents).toBe(0);
     expect(s.by_decision.none!.unknown_pages).toBe(2);
-    expect(s.estimated_cost_cents).toBe(2400);
+    expect(s.estimated_cost_cents).toBe(2200);
     expect(s.estimated_manual_cost_cents).toBe(40 * 500);
   });
 });
@@ -224,7 +224,7 @@ describe('plan CSV', () => {
       'team'
     );
     expect(line).toBe(
-      'https://example.edu/a.pdf,"Catalog, 2026",12,convert_html,,1,R-HTML-01,Long text,rules,11.40,,40,'
+      'https://example.edu/a.pdf,"Catalog, 2026",12,convert_html,,1,R-HTML-01,Long text,rules,10.80,,40,'
     );
   });
 });
