@@ -1,0 +1,43 @@
+<?php
+
+/**
+ * @file
+ * Make PDF Accessible: publish-back hooks.
+ */
+
+declare(strict_types=1);
+
+use Drupal\node\NodeInterface;
+use Drupal\mpa_accessible_docs\Publisher;
+
+/**
+ * Implements hook_cron().
+ */
+function mpa_accessible_docs_cron(): void {
+  $queue = \Drupal::queue(Publisher::QUEUE);
+  if ($queue->numberOfItems() > 0) {
+    return;
+  }
+  foreach (\Drupal::service('mpa_accessible_docs.publisher')->activeMedia() as $media_id) {
+    $queue->createItem($media_id);
+  }
+}
+
+/**
+ * Implements hook_node_insert().
+ */
+function mpa_accessible_docs_node_insert(NodeInterface $node): void {
+  if ($node->isPublished()) {
+    \Drupal::service('mpa_accessible_docs.publisher')->nodePublished($node);
+  }
+}
+
+/**
+ * Implements hook_node_update().
+ */
+function mpa_accessible_docs_node_update(NodeInterface $node): void {
+  $original = method_exists($node, 'getOriginal') ? $node->getOriginal() : ($node->original ?? NULL);
+  if ($node->isPublished() && !($original instanceof NodeInterface && $original->isPublished())) {
+    \Drupal::service('mpa_accessible_docs.publisher')->nodePublished($node);
+  }
+}

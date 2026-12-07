@@ -1,0 +1,18 @@
+mpa_accessible_docs.settings:
+  path: '/admin/config/media/make-pdf-accessible'
+  defaults:
+    _form: '\Drupal\mpa_accessible_docs\Form\SettingsForm'
+    _title: 'Make PDF Accessible'
+  requirements:
+    _permission: 'administer mpa accessible docs'
+
+# The service's signed webhook. Anyone may call it; the signature decides what is accepted.
+mpa_accessible_docs.webhook:
+  path: '/mpa-accessible-docs/webhook'
+  defaults:
+    _controller: '\Drupal\mpa_accessible_docs\Controller\WebhookController::receive'
+  methods: [POST]
+  requirements:
+    _access: 'TRUE'
+  options:
+    no_cache: TRUE

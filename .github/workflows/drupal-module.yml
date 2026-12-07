@@ -1,0 +1,62 @@
+# Tests the Make PDF Accessible Drupal module (integrations/drupal/mpa_accessible_docs):
+# PHP syntax on every supported PHP, then its unit and kernel tests inside a real Drupal
+# (10.3 and 11) with SQLite.
+name: Drupal module
+
+on:
+  pull_request:
+    paths:
+      - 'integrations/drupal/**'
+      - '.github/workflows/drupal-module.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'integrations/drupal/**'
+      - '.github/workflows/drupal-module.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Drupal ${{ matrix.drupal }}, PHP ${{ matrix.php }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { drupal: '11', php: '8.3' }
+          - { drupal: '10.3', php: '8.1' }
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: dom, gd, mbstring, pdo_sqlite, sqlite3, zip
+          coverage: none
+          tools: composer:v2
+
+      - name: Check PHP syntax
+        run: find integrations/drupal -name '*.php' -o -name '*.module' | xargs -n1 php -l
+
+      - name: Build a Drupal site
+        run: |
+          composer create-project "drupal/recommended-project:^${{ matrix.drupal }}" "$RUNNER_TEMP/drupal" \
+            --no-interaction --no-progress
+          cd "$RUNNER_TEMP/drupal"
+          composer require --dev --no-interaction --no-progress -W "drupal/core-dev:^${{ matrix.drupal }}"
+          mkdir -p web/modules/custom
+          cp -r "$GITHUB_WORKSPACE/integrations/drupal/mpa_accessible_docs" web/modules/custom/
+
+      - name: Unit and kernel tests
+        working-directory: ${{ runner.temp }}/drupal
+        env:
+          SIMPLETEST_DB: sqlite://localhost/${{ runner.temp }}/test.sqlite
+          SIMPLETEST_BASE_URL: http://localhost
+        run: vendor/bin/phpunit -c web/core web/modules/custom/mpa_accessible_docs
