@@ -12,6 +12,7 @@ Needs the pipeline venv (pikepdf builds the fixture PDFs, mpa_db creates the sit
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
@@ -184,6 +185,19 @@ def _check_inventory_routes(site_id: str) -> None:
     status, csv = _text(f"{API}/v1/sites/{site_id}/plan.csv")
     assert status == 200 and csv.startswith("url,title,pages,decision"), csv[:200]
     assert len(csv.strip().splitlines()) == len(seen) + 1
+
+    req = urllib.request.Request(
+        f"{API}/v1/sites/{site_id}/plan.pdf",
+        headers={"authorization": f"Bearer {API_KEY}"},
+    )
+    with urllib.request.urlopen(req, timeout=120) as response:
+        assert response.headers["content-type"] == "application/pdf"
+        pdf = response.read()
+    import pikepdf
+
+    with pikepdf.open(io.BytesIO(pdf)) as doc:
+        assert "/StructTreeRoot" in doc.Root
+        assert doc.open_metadata().get("pdfuaid:part") == "1"
 
     item = seen[0]
     status, made = _json(

@@ -102,6 +102,8 @@ No classification. Target: a versioned rules engine that writes `triage_decision
 
 ## Spec 4 — Dashboard views: Inventory, Triage, Plan
 
+**Status (2026-12-07):** `plan.pdf` is built. The pipeline Worker serves `GET /v1/sites/:id/plan.pdf` (`inventory:read`): it gathers the totals and the first 1,000 documents in the inventory's order and posts them to the pipeline Container's `POST /plan-pdf`, which writes semantic HTML and renders it as PDF/UA-1 with WeasyPrint (`mpa_pipeline.exports.plan_pdf`), not with the HTML-first exporter, which goes the other way (PDF to HTML). The full list stays in `plan.csv`. The `pipeline-containers` CI job checks a sample plan with veraPDF (`scripts/plan_pdf_check.py`), and the Plan screen links the download.
+
 ### Problem
 
 The dashboard has no inventory screens. Target: three routes with facets, overrides and exports.
