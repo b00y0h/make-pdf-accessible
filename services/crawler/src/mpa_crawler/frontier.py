@@ -37,6 +37,16 @@ class Frontier(Protocol):
     def done(self, url: str, state: State) -> None: ...
 
 
+def add_all(
+    frontier: Frontier, items: list[tuple[str, int, Referrer | None]]
+) -> list[Added]:
+    """Queue several URLs: in one round trip where the frontier offers ``add_many``."""
+    many = getattr(frontier, "add_many", None)
+    if many is not None:
+        return list(many(items))
+    return [frontier.add(url, depth, ref) for url, depth, ref in items]
+
+
 @dataclass
 class MemoryFrontier:
     _queue: deque[tuple[str, int]] = field(default_factory=deque)

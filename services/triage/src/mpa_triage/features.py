@@ -112,8 +112,11 @@ def build_features(
     linked = [str(u) for u in linked_from]
 
     if tenant.domains:
+        # The institution's own file hosts count as its own: its CMS, and the
+        # SharePoint, Box or CDN hosts the crawler fetched as owned (flag
+        # owned_host) or the site lists in crawl_config.owned_hosts.
         cms_hosted = _under(host, tenant.cms_hosts) or bool(
-            {"wordpress", "drupal"} & set(flags)
+            {"wordpress", "drupal", "owned_host"} & set(flags)
         )
         third_party: bool | None = not (_under(host, tenant.domains) or cms_hosted)
     else:

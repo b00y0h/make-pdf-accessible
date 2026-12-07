@@ -66,6 +66,11 @@ def test_r_3p_01_third_party_host() -> None:
         {"url": "https://catalog.example.edu/x.pdf"},  # subdomain
         {"url": "https://files.example.cdn-cms.net/x.pdf"},  # CMS file host
         {"url": "https://other.org/x.pdf", "source_flags": ["wordpress"]},
+        # a file on the institution's own SharePoint or CDN, fetched as owned
+        {
+            "url": "https://wcquakers-my.sharepoint.com/x.pdf",
+            "source_flags": ["crawler", "owned_host"],
+        },
     ],
 )
 def test_r_3p_01_does_not_catch_own_or_cms_hosts(changes: dict[str, Any]) -> None:

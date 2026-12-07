@@ -7,6 +7,7 @@ import {
   itemsQuery,
   matchInventoryRoute,
   normaliseBaseUrl,
+  parseHosts,
   planCsvLine,
   planPdfBody,
   summarise,
@@ -285,5 +286,35 @@ describe('planPdfBody', () => {
       (summary.estimated_cost_cents / 10) * 4
     );
     expect(body['totals']).not.toHaveProperty('by_decision');
+  });
+});
+
+describe('owned and excluded hosts', () => {
+  it('takes host names, or URLs reduced to their host', () => {
+    expect(
+      parseHosts(
+        [
+          ' WCQuakers-my.SharePoint.com ',
+          'https://app.box.com/s/x',
+          'app.box.com',
+        ],
+        'owned_hosts'
+      )
+    ).toEqual(['wcquakers-my.sharepoint.com', 'app.box.com']);
+    expect(parseHosts([], 'excluded_hosts')).toEqual([]);
+  });
+
+  it('refuses anything that is not a list of host names', () => {
+    expect(() => parseHosts('box.com', 'owned_hosts')).toThrow(/list/);
+    expect(() => parseHosts(['not a host'], 'owned_hosts')).toThrow(
+      /not a host name/
+    );
+    expect(() => parseHosts([42], 'owned_hosts')).toThrow(/not a host name/);
+    expect(() =>
+      parseHosts(
+        Array.from({ length: 51 }, (_, i) => `h${i}.example.com`),
+        'owned_hosts'
+      )
+    ).toThrow(/at most 50/);
   });
 });

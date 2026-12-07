@@ -7,7 +7,12 @@
 //   POST /v1/sites                              add one {base_url, name?}   inventory:write
 //   GET  /v1/sites/:id                          one site with its last crawl inventory:read
 //   PATCH /v1/sites/:id                         {name?, schedule?: daily|weekly|monthly|null,
-//                                               status?: active|paused}     inventory:write
+//                                               status?: active|paused,     inventory:write
+//                                               owned_hosts?, excluded_hosts?}
+//        owned_hosts: hosts whose PDFs are the institution's own (fetched and counted);
+//        excluded_hosts: hosts never counted as its own, even a SharePoint or CDN host the
+//        crawler would otherwise treat as owned (mpa_crawler HOSTING_SERVICES). GET
+//        /v1/sites/:id lists other hosts the site links PDFs on as owned_host_suggestions.
 //   GET  /v1/sites/:id/inventory                items, priority first       inventory:read
 //        ?decision=<d>|none&q=<text>&cursor=<c>&limit=<1..500>
 //   GET  /v1/sites/:id/triage                   totals and cost by decision  inventory:read
@@ -53,7 +58,42 @@ export const MAX_PAGE = 500;
 const CSV_PAGE = 2_000;
 
 const SITE_COLUMNS = `id, kind, name, base_url, schedule, next_crawl_at, owner, status,
-  last_crawl_id, last_crawled_at, created_at, updated_at`;
+  last_crawl_id, last_crawled_at, created_at, updated_at,
+  coalesce(crawl_config->'owned_hosts', '[]'::jsonb) AS owned_hosts,
+  coalesce(crawl_config->'excluded_hosts', '[]'::jsonb) AS excluded_hosts`;
+
+/** Hosts a site may list as its own or not: plain host names, at most 50 each. */
+export const MAX_HOSTS = 50;
+const HOST =
+  /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+/** A host from what a person typed: "https://Box.com/x" is box.com. */
+const hostOf = (value: string): string => {
+  const text = value.trim().toLowerCase();
+  try {
+    return new URL(text.includes('://') ? text : `https://${text}`).hostname;
+  } catch {
+    return text;
+  }
+};
+
+export function parseHosts(value: unknown, field: string): string[] {
+  if (!Array.isArray(value) || value.length > MAX_HOSTS)
+    throw new HttpError(
+      400,
+      'INVALID_HOSTS',
+      `${field} is a list of at most ${MAX_HOSTS} host names`
+    );
+  const hosts = value.map((v) => (typeof v === 'string' ? hostOf(v) : ''));
+  const bad = hosts.find((h) => !HOST.test(h));
+  if (bad !== undefined)
+    throw new HttpError(
+      400,
+      'INVALID_HOSTS',
+      `${field}: ${JSON.stringify(bad)} is not a host name`
+    );
+  return [...new Set(hosts)];
+}
 const ITEM_COLUMNS = `id, site_id, url, sha256, title, language, page_count, byte_size,
   has_text_layer, is_tagged, is_form, is_encrypted, claims_pdfua, document_class,
   last_modified, first_seen_at, last_seen_at, removed_at, owner, views_90d,
@@ -454,11 +494,21 @@ async function updateSite(
       throw new HttpError(400, 'INVALID_STATUS', 'status is active or paused');
     set('status', body.status);
   }
+  const config: Record<string, string[]> = {};
+  for (const field of ['owned_hosts', 'excluded_hosts'] as const) {
+    if (field in body) config[field] = parseHosts(body[field], field);
+  }
+  if (Object.keys(config).length) {
+    values.push(JSON.stringify(config));
+    sets.push(
+      `crawl_config = coalesce(crawl_config, '{}'::jsonb) || $${values.length}::jsonb`
+    );
+  }
   if (!sets.length)
     throw new HttpError(
       400,
       'NOTHING_TO_CHANGE',
-      'send name, schedule or status'
+      'send name, schedule, status, owned_hosts or excluded_hosts'
     );
   const rows = await withTenant(env, principal.tenantId, (tx) =>
     tx.query(
@@ -837,7 +887,23 @@ export async function handleInventory(
              FROM crawls WHERE site_id = $1 ORDER BY created_at DESC LIMIT 1`,
           [route.siteId]
         );
-        return { site, last_crawl: crawls[0] ?? null };
+        // Hosts the site links PDFs on that are not counted as its own: candidates
+        // for owned_hosts (a SharePoint the crawler did not recognise, a partner).
+        const suggestions = await tx.query(
+          `SELECT lower(substring(url from '^https?://([^/:?#]+)')) AS host,
+                  count(*)::int AS documents
+             FROM inventory_items
+            WHERE site_id = $1 AND removed_at IS NULL
+              AND 'external' = ANY (source_flags)
+              AND NOT ('owned_host' = ANY (source_flags))
+            GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 20`,
+          [route.siteId]
+        );
+        return {
+          site,
+          last_crawl: crawls[0] ?? null,
+          owned_host_suggestions: suggestions,
+        };
       });
       return json(body);
     }
