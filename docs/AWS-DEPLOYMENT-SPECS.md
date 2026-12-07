@@ -72,7 +72,7 @@ Spec 11 (6 December 2026, ADR-0013) moves the platform to Cloudflare with a serv
 
 ## Spec 3 — Environment-aware domains and the static-site module for the marketing site
 
-**Status:** Done, except `outputs.tf` `application_urls`, which is still hard-coded to the production hostnames instead of the domain locals.
+**Status:** Done. The Terraform `outputs.tf` `application_urls` exception no longer applies: ADR-0012's `infra/alchemy/stacks/platform.ts` derives `applicationUrls` from `domainsFor()` (`domains.root`, `domains.dashboard`, `domains.api`).
 
 ### Problem
 
@@ -183,6 +183,8 @@ No marketing site exists; `web/` is a demo app with a deploy path that cannot ru
 5B. Cache headers on upload (workflow): `_next/static/**` and other hashed assets `public, max-age=31536000, immutable`; `*.html` and `*.txt`/`*.xml` `public, max-age=0, must-revalidate`.
 5C. Repository variables `MARKETING_S3_BUCKET` and `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` come from `terraform output marketing_site_bucket` and `marketing_site_distribution_id`; the workflow falls back to tag-based discovery when they are unset.
 5D. Until `AWS_WEB_DEPLOY_ROLE_ARN` is set for the target environment (4A), a push to `main` skips the deploy job's steps with a notice rather than failing; a manual run fails with the same message.
+
+For the non-production preview (a manual run that deploys any branch to dev or staging), see Spec 9.
 
 ---
 

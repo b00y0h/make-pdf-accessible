@@ -53,7 +53,7 @@ export default function GovernmentPage() {
         },
         {
           title: 'Publish without breaking links',
-          text: 'Fixed documents replace the originals in WordPress or Drupal with redirects handled, or are served from an Accessible Link for any URL.',
+          text: 'Planned for launch: fixed documents replace the originals in WordPress or Drupal with redirects handled, or are served from an Accessible Link for any URL.',
         },
       ]}
       start={{

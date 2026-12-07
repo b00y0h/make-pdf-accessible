@@ -4,7 +4,7 @@
 - **Date:** 2026-09-28 (accepted 2026-10-10; amended 2026-12-06: served by Cloudflare Workers static assets)
 - **Deciders:** Founder (product and engineering)
 - **Scope:** makepdfaccessible.com marketing site hosting and delivery
-- **Related:** `docs/MARKETING-SITE-PRD.md`, `docs/AWS-DEPLOYMENT-SPECS.md`, ADR-0010, ADR-0013
+- **Related:** `docs/MARKETING-SITE-PRD.md`, `docs/AWS-DEPLOYMENT-SPECS.md` (Specs 3, 5, 6, 9 and 11), ADR-0010, ADR-0013
 
 ## Context
 
@@ -39,6 +39,8 @@ We will build the marketing site as a separate workspace app (`apps/marketing`) 
 
 - If a headless CMS is adopted, add a scheduled rebuild workflow rather than a server.
 - Deploys need the `<env>-web` GitHub environment, holding a Cloudflare API token scoped to the marketing Worker and the account id (`docs/AWS-DEPLOYMENT-SPECS.md` Spec 11).
+- `.github/workflows/web-ci.yml` also deploys into the same `<env>-web` environment, assuming the `AWS_WEB_DEPLOY_ROLE_ARN` secret (the platform stack's `githubWebDeployRoleArn` output, `infra/alchemy/README.md`) with its own `WEB_S3_BUCKET` and `WEB_CLOUDFRONT_DISTRIBUTION_ID` variables, until Spec 6 retires `web/` and `web-ci.yml`.
+- Until it is retired per Spec 11, non-production previews come from a separate stack, `infra/alchemy/stacks/marketing-preview.ts` (Spec 9; a Terraform root, `infra/terraform/marketing-preview`, before ADR-0012). It has its own deploy role, trusted only by the `<env>-web` environment, and uses the same `StaticSite` construct without a custom domain, certificate, WAF or log bucket, so it is served on its `https://<id>.cloudfront.net` address. `marketing-site.yml` can deploy any branch to dev or staging through a manual `workflow_dispatch` run; production deploys only from `main`. The stack is configured for dev today. The preview has no platform API, so its forms show an error on submit.
 - Move the `makepdfaccessible.com` zone from DNSimple to Cloudflare before the production deploy (owner action); the registrar can stay.
 - Retire the CloudFront dev preview, its bucket and the `StaticSite` construct in `infra/alchemy` once the Workers site serves dev. Until then the site is the `StaticSite` construct in `infra/alchemy/stacks/platform.ts` (ADR-0012), which replaced the Terraform `static-site` module.
 

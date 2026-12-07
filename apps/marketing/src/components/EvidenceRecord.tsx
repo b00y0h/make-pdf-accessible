@@ -184,7 +184,9 @@ export function EvidenceRecord() {
               sha256:9f2c…a41e
             </code>
           </p>
-          <p className="text-[0.9375rem] text-muted">Retained for 7 years</p>
+          <p className="text-[0.9375rem] text-muted">
+            Retained for the period you choose
+          </p>
         </div>
 
         <div className="pointer-events-none absolute -right-1 -top-9 sm:-right-8 sm:-top-10">

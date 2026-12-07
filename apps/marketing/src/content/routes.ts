@@ -10,6 +10,7 @@ export const ROUTES = [
   '/free-report/',
   '/check/',
   '/pilot/',
+  '/contact/',
   '/trust/',
   '/accessibility/',
   '/security/',
