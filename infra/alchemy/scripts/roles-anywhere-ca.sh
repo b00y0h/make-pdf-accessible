@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # IAM Roles Anywhere CA and workload certificates (ADR-0013, Deployment Spec 11).
 #
-# Run on the owner's own machine, never in CI. Needs OpenSSL 3 (macOS ships LibreSSL:
+# `ca` and `issuing-ca` run on the owner's own machine; `issue` runs there too, or in the
+# roles-anywhere-renew workflow with the issuing CA. Needs OpenSSL 3 (macOS ships LibreSSL:
 # `brew install openssl@3`), and for `issue`, curl, jq and Cloudflare access to the
 # environment's account: CLOUDFLARE_API_TOKEN with Secrets Store Write, or else your
 # `wrangler login` (the script asks `wrangler auth token` for its OAuth token).
@@ -19,8 +20,16 @@
 #       disk. The account id comes from src/config.ts.
 #       ISSUE_OUT_DIR=<dir> writes the files there instead of storing them (for a dry run).
 #
+#   scripts/roles-anywhere-ca.sh issuing-ca <nonprod|prod>
+#       Creates the account's issuing CA for automatic renewal: a 2-year certificate,
+#       certs/roles-anywhere-issuing-ca-<account>.pem (its own trust anchor), and a key that goes
+#       straight into the GitHub secret ROLES_ANYWHERE_ISSUING_CA_KEY of each of the account's
+#       <env>-infrastructure environments (needs `gh`). The key is never left on disk.
+#
 #   scripts/roles-anywhere-ca.sh show <nonprod|prod>
 #       Prints the committed CA certificate's subject, validity and extensions.
+#
+#   CA_KIND=issuing selects the issuing CA for `issue` and `show` (default: the offline CA).
 set -euo pipefail
 
 PROJECT=pdf-accessibility
@@ -59,8 +68,21 @@ cloudflare_account_of() {
     prod) echo d752af9db393a2e9fac43f60af3edcf8 ;;
   esac
 }
-ca_cn() { echo "$PROJECT-$1 roles-anywhere-ca"; }
-ca_pem() { echo "$HERE/certs/roles-anywhere-ca-$1.pem"; }
+case "${CA_KIND:-offline}" in
+  offline) CA_NAME=roles-anywhere-ca ;;
+  issuing) CA_NAME=roles-anywhere-issuing-ca ;;
+  *) die "CA_KIND must be offline or issuing" ;;
+esac
+ca_cn() { echo "$PROJECT-$1 $CA_NAME"; }
+ca_pem() { echo "$HERE/certs/$CA_NAME-$1.pem"; }
+GITHUB_REPO=${GITHUB_REPO:-b00y0h/make-pdf-accessible}
+ISSUING_DAYS=${ISSUING_DAYS:-730}    # two years; its trust anchor warns 45 days before expiry
+envs_of() {
+  case "$1" in
+    nonprod) echo dev staging ;;
+    prod) echo prod ;;
+  esac
+}
 
 inside_repo() {
   local dir
@@ -90,6 +112,37 @@ cmd_ca() {
   echo "CA key (private, keep offline): $key"
   echo "CA certificate (public, commit): ${pem#"$REPO"/}"
   cmd_show "$account"
+}
+
+cmd_issuing_ca() {
+  local account=${1:-}
+  [[ "$account" == nonprod || "$account" == prod ]] || die "usage: issuing-ca <nonprod|prod>"
+  [[ "${CA_KIND:-offline}" == offline ]] || die "issuing-ca takes no CA_KIND"
+  CA_NAME=roles-anywhere-issuing-ca
+  command -v gh >/dev/null || die "gh not found (brew install gh, then gh auth login)"
+  local pem
+  pem=$(ca_pem "$account")
+  if [[ -e "$pem" && -z "${ROTATE:-}" ]]; then
+    die "$pem exists; to replace it, run again with ROTATE=1 (README, \"Automatic renewal\")"
+  fi
+  local work
+  WORK=$(umask 077 && mktemp -d)
+  trap 'rm -rf "$WORK"' EXIT
+  work=$WORK
+  (umask 077 && ossl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$work/ca.key")
+  ossl req -x509 -new -key "$work/ca.key" -sha256 -days "$ISSUING_DAYS" \
+    -subj "/CN=$(ca_cn "$account")" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -addext "subjectKeyIdentifier=hash" \
+    -out "$pem"
+  for env in $(envs_of "$account"); do
+    gh secret set ROLES_ANYWHERE_ISSUING_CA_KEY --repo "$GITHUB_REPO" --env "$env-infrastructure" \
+      <"$work/ca.key"
+    echo "Set ROLES_ANYWHERE_ISSUING_CA_KEY on $env-infrastructure"
+  done
+  echo "Issuing CA certificate (public, commit): ${pem#"$REPO"/}"
+  ossl x509 -in "$pem" -noout -subject -enddate
 }
 
 cmd_show() {
@@ -221,6 +274,7 @@ EOF
 
 case "${1:-}" in
   ca) shift; cmd_ca "$@" ;;
+  issuing-ca) shift; cmd_issuing_ca "$@" ;;
   issue) shift; cmd_issue "$@" ;;
   show) shift; cmd_show "$@" ;;
   *) sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 1 ;;

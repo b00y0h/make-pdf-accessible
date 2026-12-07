@@ -311,6 +311,18 @@ export const rolesAnywhereCaCommonName = (account: AccountConfig) =>
 export const rolesAnywhereCaFile = (account: AccountConfig, root: string) =>
   `${process.env.MPA_ROLES_ANYWHERE_CA_DIR || `${root}/certs`}/roles-anywhere-ca-${account.name}.pem`;
 
+/**
+ * The account's issuing CA: a second, short-lived CA whose key lives in GitHub secrets so the
+ * roles-anywhere-renew workflow can reissue workload certificates unattended. It is its own
+ * trust anchor; the offline CA stays the break-glass way to issue by hand.
+ */
+export const rolesAnywhereIssuingCaCommonName = (account: AccountConfig) =>
+  `${PROJECT}-${account.name} roles-anywhere-issuing-ca`;
+
+/** certs/roles-anywhere-issuing-ca-<account>.pem, next to the offline CA's certificate. */
+export const rolesAnywhereIssuingCaFile = (account: AccountConfig, root: string) =>
+  `${process.env.MPA_ROLES_ANYWHERE_CA_DIR || `${root}/certs`}/roles-anywhere-issuing-ca-${account.name}.pem`;
+
 /** Neon region for every project: AWS us-east-1, next to the AWS slice (ADR-0013). */
 export const NEON_REGION = "aws-us-east-1";
 

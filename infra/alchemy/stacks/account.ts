@@ -22,6 +22,7 @@ import {
   GITHUB_OIDC_URL,
   PROJECT,
   rolesAnywhereCaFile,
+  rolesAnywhereIssuingCaFile,
 } from "../src/config.ts";
 import { assertAccount, cliStage, stackOptions } from "../src/runtime.ts";
 import { costTags } from "../src/tags.ts";
@@ -83,9 +84,25 @@ export default Alchemy.Stack(
           undefined,
         );
 
+    // The issuing CA's trust anchor: the renewal workflow's CA (README, "Automatic renewal").
+    const issuingFile = rolesAnywhereIssuingCaFile(account, ROOT);
+    const issuingTrustAnchor = existsSync(issuingFile)
+      ? yield* AWS.RolesAnywhere.TrustAnchor("RolesAnywhereIssuingTrustAnchor", {
+          trustAnchorName: `${prefix}-roles-anywhere-issuing`,
+          certificateBundle: readFileSync(issuingFile, "utf8"),
+          enabled: true,
+          notificationSettings: [
+            { event: "CA_CERTIFICATE_EXPIRY", enabled: true, threshold: "45 days", channel: "ALL" },
+          ],
+          tags: tags({ Name: `${prefix}-roles-anywhere-issuing` }),
+        }).pipe(Alchemy.RemovalPolicy.protect())
+      : undefined;
+
     return {
       githubOidcProviderArn: github.openIDConnectProviderArn,
       rolesAnywhereTrustAnchorArn: trustAnchor?.trustAnchorArn,
+      // Workloads use this one: the renewal workflow issues their certificates.
+      rolesAnywhereIssuingTrustAnchorArn: issuingTrustAnchor?.trustAnchorArn,
     };
   }),
 );
