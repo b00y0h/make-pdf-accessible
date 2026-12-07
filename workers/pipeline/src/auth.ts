@@ -18,13 +18,16 @@ export type Permission =
   | 'jobs:read'
   | 'jobs:write'
   | 'inventory:read'
-  | 'inventory:write';
+  | 'inventory:write'
+  | 'triage:write';
 
 export interface Principal {
   kind: 'api_key' | 'session';
   tenantId: string;
   /** Our `users` id for a person; null for an API key. */
   userId: string | null;
+  /** The `api_keys` id when an API key is calling. */
+  apiKeyId?: string;
   permissions: readonly string[];
 }
 
@@ -98,6 +101,7 @@ async function fromApiKey(
     kind: 'api_key',
     tenantId: row.tenant_id,
     userId: null,
+    apiKeyId: row.id,
     permissions: row.scopes.length ? row.scopes : LEGACY_KEY_SCOPES,
   };
 }

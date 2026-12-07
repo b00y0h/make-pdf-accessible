@@ -1,6 +1,5 @@
 // The crawl routes (Inventory & Triage PRD, API table). They live in this Worker because it
-// holds the `crawl` Workflow binding; sites themselves are managed by the API service
-// (services/api, /v1/sites).
+// holds the `crawl` Workflow binding; sites and the inventory are in inventory.ts.
 //
 //   POST /v1/sites/:id/crawls             start a crawl            inventory:write
 //   GET  /v1/sites/:id/crawls             a site's recent crawls   inventory:read

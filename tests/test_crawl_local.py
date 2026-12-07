@@ -63,6 +63,15 @@ def _json(method: str, url: str, body: Any = None) -> tuple[int, Any]:
         return error.code, json.loads(error.read())
 
 
+def _text(url: str) -> tuple[int, str]:
+    req = urllib.request.Request(url, headers={"authorization": f"Bearer {API_KEY}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response:
+            return response.status, response.read().decode()
+    except urllib.error.HTTPError as error:
+        return error.code, error.read().decode()
+
+
 def _sql(query: str, **params: Any) -> Any:
     from mpa_db import make_engine, tenant_transaction
     from sqlalchemy import text
@@ -146,6 +155,59 @@ def test_a_crawl_fills_the_inventory(site: Site) -> None:
     )
     # the external PDF's URL row is shared across this tenant's sites, so count ours only
     assert sum(decisions.values()) >= 50 and None not in decisions, decisions
+    _check_inventory_routes(site_id)
+
+
+def _check_inventory_routes(site_id: str) -> None:
+    """What the dashboard reads: the site, its items, the triage totals and the plan."""
+    status, body = _json("GET", f"{API}/v1/sites/{site_id}")
+    assert status == 200 and body["last_crawl"]["status"] == "completed", body
+
+    seen: list[str] = []
+    cursor = ""
+    while True:
+        status, page = _json(
+            "GET", f"{API}/v1/sites/{site_id}/inventory?limit=20{cursor}"
+        )
+        assert status == 200, page
+        seen += [item["id"] for item in page["items"]]
+        if not page["next_cursor"]:
+            break
+        cursor = f"&cursor={page['next_cursor']}"
+    assert len(seen) == len(set(seen)) >= 50
+
+    status, triage = _json("GET", f"{API}/v1/sites/{site_id}/triage")
+    assert status == 200, triage
+    assert triage["items"] == len(seen)
+    assert sum(g["items"] for g in triage["by_decision"].values()) == len(seen)
+
+    status, csv = _text(f"{API}/v1/sites/{site_id}/plan.csv")
+    assert status == 200 and csv.startswith("url,title,pages,decision"), csv[:200]
+    assert len(csv.strip().splitlines()) == len(seen) + 1
+
+    item = seen[0]
+    status, made = _json(
+        "POST",
+        f"{API}/v1/inventory/items/{item}/decisions",
+        {"decision": "archive", "note": "e2e override"},
+    )
+    assert status == 201 and made["decision"]["decided_by"] == "staff", made
+    status, history = _json("GET", f"{API}/v1/inventory/items/{item}/decisions")
+    assert status == 200 and history["decisions"][0]["decision"] == "archive"
+    assert len(history["decisions"]) >= 2
+    status, got = _json("GET", f"{API}/v1/inventory/items/{item}")
+    assert got["item"]["decision"] == "archive"
+
+
+def test_sites_can_be_added_once() -> None:
+    base = f"https://e2e-{time.time_ns()}.example.edu/docs/"
+    status, body = _json("POST", f"{API}/v1/sites", {"base_url": base})
+    assert status == 201, body
+    assert body["site"]["base_url"] == base.rstrip("/")
+    status, again = _json("POST", f"{API}/v1/sites", {"base_url": base})
+    assert status == 409 and again["error_code"] == "SITE_EXISTS", again
+    status, listed = _json("GET", f"{API}/v1/sites")
+    assert body["site"]["id"] in {s["id"] for s in listed["sites"]}
 
 
 def test_a_crawl_can_be_cancelled() -> None:

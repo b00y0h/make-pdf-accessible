@@ -68,7 +68,18 @@ FakeEngine, Tesseract
 
 ### Crawls
 
-`POST /v1/sites/<site id>/crawls` starts the `crawl` Workflow, which calls the crawler service in batches of 500 fetches until the site is done; `GET /v1/crawls/<id>` shows progress and `POST /v1/crawls/<id>/cancel` stops it. Sites are created through the API service (`/v1/sites`) or straight in Postgres. Locally the crawler may fetch sites on `localhost` (`MPA_CRAWLER_ALLOW_PRIVATE=1`); deployed it refuses private addresses. Crawls are capped per plan: free 1,000 fetches, Team 20,000, Campus 250,000.
+`POST /v1/sites/<site id>/crawls` starts the `crawl` Workflow, which calls the crawler service in batches of 500 fetches until the site is done; `GET /v1/crawls/<id>` shows progress and `POST /v1/crawls/<id>/cancel` stops it. Sites are added with `POST /v1/sites` (`{"base_url": "https://www.example.edu"}`) on this Worker or the API service, or straight in Postgres. Locally the crawler may fetch sites on `localhost` (`MPA_CRAWLER_ALLOW_PRIVATE=1`); deployed it refuses private addresses. Crawls are capped per plan: free 1,000 fetches, Team 20,000, Campus 250,000.
+
+After a crawl the Workflow triages the site. The results are read from the same Worker (scope `inventory:read`):
+
+| Route                                                      | What it returns                                                                   |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `GET /v1/sites`, `GET /v1/sites/<id>`                      | the sites, or one with its last crawl                                             |
+| `GET /v1/sites/<id>/inventory?decision=&q=&cursor=&limit=` | the documents, priority 1 first and largest first, 50 a page (`next_cursor`)      |
+| `GET /v1/sites/<id>/triage`                                | items, pages and estimated cost by decision, priced on the tenant's plan          |
+| `GET /v1/sites/<id>/plan.csv`                              | the plan as a spreadsheet                                                         |
+| `GET /v1/inventory/items/<id>/decisions`                   | an item's decision history                                                        |
+| `POST /v1/inventory/items/<id>/decisions`                  | a staff override, `{"decision": "archive", "note": "..."}` (scope `triage:write`) |
 
 ### Tagging engines
 
