@@ -340,6 +340,8 @@ No on-demand entry point. Target: `GET /v1/links/{tenant}/{hash}`, served by the
 
 ## Spec 8 — HTML-first profile hardening and validation
 
+**Status:** Built (2026-12-07). The builder is `mpa_pipeline.exports.html` (route `/export-html`), run by the Workflow's export step for `html_first`; validation is `validator-html` (axe-core and the Nu checker). Builder 1.1.0 embeds each figure that has alt text as a `data:` image, cropped from a rendering of what its marked content paints (else its `/BBox`), with other content on the page left out of the crop; pictures stop at 8 MB per page of HTML, after which figures keep only their `role="img"` text alternative. The Accessible Link CSP allows `img-src data:` for this.
+
 ### Problem
 
 `services/worker/src/semantic_html_builder.py` produces good HTML but is only reachable through the Celery worker, and its output is not validated. Target: the builder runs in the Exports step for `html_first`, output validated with axe-core and the Nu HTML checker, reports stored in the evidence pack.

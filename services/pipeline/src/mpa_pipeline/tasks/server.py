@@ -22,7 +22,8 @@ so requests and responses carry bytes and small JSON only.
     POST /export-html?title=&lang=
                                   tagged PDF body (the merged output) -> {html,
                                   builder_version, title, lang, headings, tables,
-                                  figures, links, figures_without_alt}: the html_first
+                                  figures, links, figures_without_alt,
+                                  figures_with_image}: the html_first
                                   export (ADR-0005, mpa_pipeline.exports.html)
     POST /plan-pdf                JSON plan (site, totals, by_decision, rows) -> the
                                   remediation plan as PDF/UA-1 (exports.plan_pdf)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import re
 from html.parser import HTMLParser
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import pikepdf
 import pytest
+from PIL import Image
 
 from mpa_pipeline.engines.fake import FakeEngine
 from mpa_pipeline.engines.inhouse import InhouseEngine
@@ -204,3 +206,102 @@ def test_the_server_route_checks_its_input() -> None:
     assert out["builder_version"] == HTML_BUILDER_VERSION
     assert "<title>Linked</title>" in out["html"]
     assert app.info()["html_builder_version"] == HTML_BUILDER_VERSION
+
+
+def _figure_pdf(
+    *, marked: bool = True, bbox: bool = False, alt: str = "A red square"
+) -> bytes:
+    """A one-page tagged file: a heading and a red square drawn as a Figure."""
+    out = io.BytesIO()
+    with pikepdf.new() as pdf:
+        pdf.add_blank_page(page_size=(200, 200))
+        page = pdf.pages[0]
+        image = pikepdf.Stream(pdf, b"\xff\x00\x00" * 4)
+        image.Type, image.Subtype = pikepdf.Name.XObject, pikepdf.Name.Image
+        image.Width = image.Height = 2
+        image.ColorSpace, image.BitsPerComponent = pikepdf.Name.DeviceRGB, 8
+        page.Resources = pikepdf.Dictionary(XObject=pikepdf.Dictionary(Im0=image))
+        draw = b"q 80 0 0 60 50 70 cm /Im0 Do Q"
+        content = b"/Figure <</MCID 0>> BDC " + draw + b" EMC" if marked else draw
+        page.Contents = pdf.make_stream(content)
+        page.StructParents = 0
+        figure = pikepdf.Dictionary(
+            Type=pikepdf.Name.StructElem, S=pikepdf.Name.Figure, Alt=alt, Pg=page.obj
+        )
+        if marked:
+            figure.K = 0
+        if bbox:
+            figure.A = pikepdf.Dictionary(
+                O=pikepdf.Name.Layout, BBox=pikepdf.Array([50, 70, 130, 130])
+            )
+        figure = pdf.make_indirect(figure)
+        doc = pdf.make_indirect(
+            pikepdf.Dictionary(
+                Type=pikepdf.Name.StructElem,
+                S=pikepdf.Name.Document,
+                K=pikepdf.Array([figure]),
+            )
+        )
+        figure.P = doc
+        root = pdf.make_indirect(
+            pikepdf.Dictionary(Type=pikepdf.Name.StructTreeRoot, K=doc)
+        )
+        doc.P = root
+        pdf.Root.StructTreeRoot = root
+        pdf.Root.MarkInfo = pikepdf.Dictionary(Marked=True)
+        pdf.save(out)
+    return out.getvalue()
+
+
+def _image_of(page: str) -> tuple[bytes, str]:
+    match = re.search(
+        r'<img src="data:image/(png|jpeg);base64,([^"]+)" alt="([^"]*)"', page
+    )
+    assert match, page
+    return base64.b64decode(match.group(2)), match.group(3)
+
+
+def test_a_figure_embeds_the_picture_its_marked_content_paints() -> None:
+    result = export_html(_figure_pdf(), title="Figure")
+    assert result.figures == 1 and result.figures_with_image == 1
+    png, alt = _image_of(result.html)
+    assert alt == "A red square"
+    image = Image.open(io.BytesIO(png)).convert("RGB")
+    # The crop is the square itself: red right to the edges, 80x60 pt at 2x.
+    assert image.size == (160, 120)
+    for xy in ((2, 2), (80, 60), (157, 117)):
+        r, g, b = image.getpixel(xy)  # type: ignore[misc]
+        assert r > 200 and g < 60 and b < 60, (xy, (r, g, b))
+    assert 'width="107" height="80"' in result.html
+    assert 'role="img"' not in result.html
+    assert _balanced(result.html)
+
+
+def test_the_bbox_attribute_places_a_figure_without_marked_content() -> None:
+    result = export_html(_figure_pdf(marked=False, bbox=True))
+    assert result.figures_with_image == 1
+    png, _ = _image_of(result.html)
+    assert png.startswith(b"\x89PNG")
+
+
+def test_a_figure_with_nowhere_to_crop_keeps_its_text_alternative() -> None:
+    result = export_html(_figure_pdf(marked=False))
+    assert result.figures == 1 and result.figures_with_image == 0
+    assert '<div role="img" aria-label="A red square"></div>' in result.html
+
+
+def test_figures_without_alt_get_no_picture() -> None:
+    result = export_html(_figure_pdf(alt=""))
+    assert result.figures == 0 and result.figures_without_alt == 1
+    assert "<img" not in result.html
+
+
+def test_the_image_budget_falls_back_to_the_text_alternative(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mpa_pipeline.exports import html as builder
+
+    monkeypatch.setattr(builder, "MAX_IMAGE_BYTES", 10)
+    result = export_html(_figure_pdf())
+    assert result.figures == 1 and result.figures_with_image == 0
+    assert 'role="img" aria-label="A red square"' in result.html
