@@ -424,7 +424,7 @@ jobs:
             if curl -s http://localhost:3001/api/auth/get-session > /dev/null; then
               break
             fi
-            if [ $i -eq 30 ]; then
+            if [ "$i" -eq 30 ]; then
               echo "❌ Server failed to start"
               kill $SERVER_PID 2>/dev/null
               exit 1
@@ -499,6 +499,85 @@ jobs:
           base: ${{ github.event.repository.default_branch }}
           head: HEAD
 
+  # Marketing site (apps/marketing): build, banned-phrase check, unit tests and axe.
+  # marketing-site.yml runs the same checks but is path-filtered and not required, so this job
+  # is the merge gate. It never skips as a job (a skipped job fails All Required Checks): when no
+  # marketing file changed, the 'changes' step sets run=false and the later steps are skipped.
+  marketing-checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # On pull_request the checkout is GitHub's merge commit; HEAD^1 is the current base.
+          fetch-depth: 2
+
+      - name: Detect marketing changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          # Fail closed: run the checks unless this is a pull_request whose diff against the base
+          # was read and touches nothing the marketing app depends on.
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Event is $EVENT_NAME: running the marketing checks."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! changed=$(git diff --name-only HEAD^1 HEAD); then
+            echo "::warning::Could not diff HEAD^1..HEAD; running the marketing checks."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pattern='^(apps/marketing/|\.github/workflows/(marketing-site|required-checks)\.yml$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$)'
+          if grep -Eq "$pattern" <<< "$changed"; then
+            echo "Marketing-related files changed: running the marketing checks."
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No marketing file changed: skipping the marketing checks."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No marketing file changed; the marketing build, copy, unit and axe checks were not run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - if: steps.changes.outputs.run == 'true'
+        uses: pnpm/action-setup@v6
+
+      - if: steps.changes.outputs.run == 'true'
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile --filter mpa-marketing...
+
+      - name: Build static export
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm --filter mpa-marketing build
+
+      # After the build, so check:copy also scans out/. Runs check:copy, scripts/*.test.mjs and
+      # test:unit.
+      - name: Banned-phrase check, scripts tests and unit tests
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm --filter mpa-marketing test
+
+      - name: Install Playwright Chromium
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm --filter mpa-marketing exec playwright install --with-deps chromium
+
+      - name: Accessibility tests (axe on every route)
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm --filter mpa-marketing test:a11y
+
+      - name: Upload accessibility report
+        if: failure() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: required-marketing-a11y-report-${{ github.run_id }}
+          path: apps/marketing/playwright-report
+          retention-days: 7
+
   # Final status check - this is the one to use as required check
   all-checks-passed:
     name: All Required Checks
@@ -514,6 +593,7 @@ jobs:
       - dashboard-auth-tests
       - build-verification
       - security-scan
+      - marketing-checks
     if: always()
     steps:
       - name: Verify all checks passed
@@ -571,6 +651,11 @@ jobs:
             exit 1
           fi
 
+          if [ "${{ needs.marketing-checks.result }}" != "success" ]; then
+            echo "❌ Marketing checks failed or were skipped"
+            exit 1
+          fi
+
           echo "✅ All required checks passed successfully!"
           echo ""
           echo "Summary:"
@@ -581,5 +666,6 @@ jobs:
           echo "- Dashboard auth tests: ✅"
           echo "- Build verification: ✅"
           echo "- Security scan: ✅"
+          echo "- Marketing checks: ✅"
           echo ""
           echo "This PR is ready for review!"

@@ -9,7 +9,7 @@ import { CALCULATOR_RATES, PLANS } from '@/content/site';
 export const metadata: Metadata = {
   title: 'Colleges and universities',
   description:
-    'Inventory every PDF across department sites, library collections and LMS courses, triage it against the rule, fix or convert it, and keep a signed evidence pack for each document.',
+    'Inventory every PDF across department sites, library collections and LMS courses, triage it against the rule, fix or convert it, and, at launch, keep a signed evidence pack for each document.',
 };
 
 const campus = PLANS.find((plan) => plan.id === 'campus');
@@ -18,7 +18,7 @@ export default function HigherEdPage() {
   return (
     <SolutionPage
       title="Every document across campus, counted, fixed and on the record."
-      lede="Department sites, library collections, research PDFs and every course in the LMS. One inventory across all of it, a triage plan the CIO can fund, and a signed evidence pack for each document that your general counsel can review."
+      lede="Department sites, library collections, research PDFs and every course in the LMS. One inventory across all of it, a triage plan the CIO can fund, and an evidence pack for each document that your general counsel can review, signed at launch."
       challenges={[
         {
           title: 'Nobody knows the size of the backlog',
@@ -40,7 +40,7 @@ export default function HigherEdPage() {
       outcomes={[
         {
           title: 'One inventory for every site and course',
-          text: 'A polite crawler for public sites, the WordPress plugin and Drupal module for media libraries, and an LTI 1.3 tool for Canvas, Blackboard, D2L and Moodle. Siteimprove, DubBot and Pope Tech exports import directly.',
+          text: 'A polite crawler for public sites and the WordPress plugin for media libraries, with a Drupal module and an LTI 1.3 tool for Canvas, Blackboard, D2L and Moodle planned. Siteimprove, DubBot and Pope Tech exports import directly.',
         },
         {
           title: 'A plan you can fund',
@@ -48,11 +48,11 @@ export default function HigherEdPage() {
         },
         {
           title: 'Course files fixed where faculty work',
-          text: 'The LTI tool lists a course’s files, remediates on request and links the accessible version back into the course.',
+          text: 'The planned LTI tool will list a course’s files, remediate on request and link the accessible version back into the course.',
         },
         {
           title: 'Evidence for each document',
-          text: 'Validator output, per-element checks, reviewer sign-off and tool versions, signed and retained for the one to seven years you choose.',
+          text: 'Validator output, per-element checks, reviewer sign-off and tool versions. At launch, signed and retained for the period you choose.',
         },
       ]}
       start={{
@@ -82,7 +82,7 @@ export default function HigherEdPage() {
       <Section
         id="procurement"
         title="Ready for your review"
-        lede="HECVAT Full is in progress, a FERPA data processing addendum is available on request, and the Campus plan includes single sign-on."
+        lede="HECVAT Full and a FERPA data processing addendum are planned, the addendum before the first pilot, and single sign-on is planned for the Campus plan."
         tone="surface"
         layout="split"
       >

@@ -1,6 +1,6 @@
 import { PROCUREMENT } from '@/content/site';
 
-type State = (typeof PROCUREMENT)[number]['state'];
+type State = 'available' | 'progress' | 'scheduled' | 'planned';
 
 // The status text carries the meaning; the mark beside it is a visual aid only.
 const MARK: Record<State, string> = {

@@ -43,7 +43,9 @@ export const metadata: Metadata = {
     title: SITE.name,
     description: SITE.description,
   },
-  robots: { index: true, follow: true },
+  robots: SITE.indexable
+    ? { index: true, follow: true }
+    : { index: false, follow: false },
 };
 
 export const viewport: Viewport = {
