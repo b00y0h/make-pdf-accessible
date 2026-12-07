@@ -515,13 +515,53 @@ const isWebhookEvent = (type: string): type is WebhookEvent =>
   (WEBHOOK_EVENTS as readonly string[]).includes(type);
 
 /** The base URL that links in a payload point at. */
-const publicBase = (env: Env): string =>
+export const publicBase = (env: Env): string =>
   (env.PUBLIC_URL || 'http://localhost:8787').replace(/\/+$/, '');
 
+/** One event as receivers get it. */
+export interface WebhookPayload {
+  id: string;
+  type: WebhookEvent;
+  created_at: string;
+  tenant_id: string;
+  data: Record<string, unknown>;
+}
+
 /**
- * For job events some endpoint subscribes to: a delivery row per endpoint (a redelivered event
- * adds none) and a Queue message that sends it. Runs in the job-events consumer.
+ * A delivery row for each active endpoint that subscribes to `payload.type` (an event already
+ * delivered adds none), and the Queue messages that send them. The caller sends those after
+ * its transaction commits.
  */
+export async function deliveriesFor(
+  tx: Tx,
+  payload: WebhookPayload
+): Promise<WebhookAttempt[]> {
+  const endpoints = await tx.query<{ id: string }>(
+    'SELECT id FROM webhook_endpoints WHERE active AND $1 = ANY (events)',
+    [payload.type]
+  );
+  const attempts: WebhookAttempt[] = [];
+  for (const target of endpoints) {
+    const id = await insertDelivery(tx, payload.tenant_id, target.id, payload);
+    if (id)
+      attempts.push({
+        kind: 'webhook.attempt',
+        tenant_id: payload.tenant_id,
+        delivery_id: id,
+      });
+  }
+  return attempts;
+}
+
+export async function sendAttempts(
+  env: Env,
+  attempts: readonly WebhookAttempt[]
+): Promise<void> {
+  if (attempts.length)
+    await env.JOB_EVENTS.sendBatch(attempts.map((body) => ({ body })));
+}
+
+/** For job events some endpoint subscribes to. Runs in the job-events consumer. */
 export async function fanOut(
   env: Env,
   tx: Tx,
@@ -530,32 +570,23 @@ export async function fanOut(
 ): Promise<WebhookAttempt[]> {
   const wanted = events.filter((e) => e.id && isWebhookEvent(e.type));
   if (!wanted.length) return [];
-  const endpoints = await tx.query<{ id: string; events: string[] }>(
-    'SELECT id, events FROM webhook_endpoints WHERE active'
+  const any = await tx.query(
+    'SELECT 1 FROM webhook_endpoints WHERE active LIMIT 1'
   );
-  if (!endpoints.length) return [];
+  if (!any.length) return [];
   const attempts: WebhookAttempt[] = [];
   for (const event of wanted) {
-    const targets = endpoints.filter((e) => e.events.includes(event.type));
-    if (!targets.length) continue;
     const job = await getJob(tx, event.job_id);
     if (!job) continue;
-    const payload = {
-      id: event.id,
-      type: event.type,
-      created_at: event.at,
-      tenant_id: tenantId,
-      data: { job: presentJob(job, publicBase(env)) },
-    };
-    for (const target of targets) {
-      const id = await insertDelivery(tx, tenantId, target.id, payload);
-      if (id)
-        attempts.push({
-          kind: 'webhook.attempt',
-          tenant_id: tenantId,
-          delivery_id: id,
-        });
-    }
+    attempts.push(
+      ...(await deliveriesFor(tx, {
+        id: event.id,
+        type: event.type as WebhookEvent,
+        created_at: event.at,
+        tenant_id: tenantId,
+        data: { job: presentJob(job, publicBase(env)) },
+      }))
+    );
   }
   return attempts;
 }

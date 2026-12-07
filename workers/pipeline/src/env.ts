@@ -102,10 +102,22 @@ export interface WebhookAttempt {
   delivery_id: string;
 }
 
-export type QueueBody = JobEvent | WebhookAttempt;
+/** Check that a publication is live (connectors.ts), on the same Queue. */
+export interface PublicationVerify {
+  kind: 'publication.verify';
+  tenant_id: string;
+  publication_id: string;
+}
+
+export type QueueBody = JobEvent | WebhookAttempt | PublicationVerify;
 
 export const isWebhookAttempt = (body: QueueBody): body is WebhookAttempt =>
   (body as WebhookAttempt).kind === 'webhook.attempt';
+
+export const isPublicationVerify = (
+  body: QueueBody
+): body is PublicationVerify =>
+  (body as PublicationVerify).kind === 'publication.verify';
 
 /**
  * A stage event on the `job-events` Queue. The consumer mirrors each one into `job_events`

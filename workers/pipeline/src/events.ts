@@ -7,10 +7,13 @@ import {
   type Env,
   type JobEvent,
   type QueueBody,
+  type PublicationVerify,
   type WebhookAttempt,
+  isPublicationVerify,
   isWebhookAttempt,
 } from './env.ts';
-import { attemptDelivery, fanOut } from './webhooks.ts';
+import { verifyPublication } from './connectors.ts';
+import { attemptDelivery, fanOut, sendAttempts } from './webhooks.ts';
 
 /** An event with a fresh id and timestamp, ready for `JOB_EVENTS.send`. */
 export function jobEvent(
@@ -69,8 +72,13 @@ export async function handleJobEvents(
 ): Promise<void> {
   const byTenant = new Map<string, Message<JobEvent>[]>();
   const attempts: Message<WebhookAttempt>[] = [];
+  const checks: Message<PublicationVerify>[] = [];
   for (const message of batch.messages) {
     const body = message.body;
+    if (isPublicationVerify(body)) {
+      checks.push(message as Message<PublicationVerify>);
+      continue;
+    }
     if (isWebhookAttempt(body)) {
       attempts.push(message as Message<WebhookAttempt>);
       continue;
@@ -88,8 +96,7 @@ export async function handleJobEvents(
         await insertJobEvents(tx, rows);
         return fanOut(env, tx, tenantId, rows);
       });
-      if (sends.length)
-        await env.JOB_EVENTS.sendBatch(sends.map((body) => ({ body })));
+      await sendAttempts(env, sends);
       for (const message of messages) message.ack();
     } catch (error) {
       console.error('job_events insert failed', error);
@@ -109,6 +116,22 @@ export async function handleJobEvents(
         message.ack();
       } catch (error) {
         console.error('webhook attempt failed', error);
+        message.retry({ delaySeconds: 60 });
+      }
+    })
+  );
+  // Each check schedules its own next try too.
+  await Promise.all(
+    checks.map(async (message) => {
+      try {
+        await verifyPublication(
+          env,
+          message.body.tenant_id,
+          message.body.publication_id
+        );
+        message.ack();
+      } catch (error) {
+        console.error('publication check failed', error);
         message.retry({ delaySeconds: 60 });
       }
     })
