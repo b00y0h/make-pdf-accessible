@@ -10,6 +10,7 @@ export const WEBHOOK_EVENTS = [
   'job.failed',
   'job.partial',
   'publication.verified',
+  'inventory.drift',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
@@ -18,6 +19,7 @@ export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
   'job.failed': 'A document failed',
   'job.partial': 'A document finished with issues to review',
   'publication.verified': 'A published fix was checked live',
+  'inventory.drift': 'A re-crawl found new, changed or removed documents',
 };
 
 export interface WebhookEndpoint {

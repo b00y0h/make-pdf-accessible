@@ -253,12 +253,41 @@ async function fetchSource(env: Env, url: string): Promise<Uint8Array | null> {
   return bytes.byteLength > max ? null : bytes;
 }
 
+/**
+ * Whether the client may have another link response: LINK_LIMITER counts requests per
+ * client IP (CF-Connecting-IP, set by Cloudflare). No binding or no IP means no limit.
+ */
+export async function linkAllowed(
+  request: Request,
+  env: Pick<Env, 'LINK_LIMITER'>
+): Promise<boolean> {
+  const ip = request.headers.get('cf-connecting-ip');
+  if (!env.LINK_LIMITER || !ip) return true;
+  try {
+    return (await env.LINK_LIMITER.limit({ key: `link:${ip}` })).success;
+  } catch (error) {
+    // A limiter fault must not take the links down.
+    console.error('link rate limit failed', error);
+    return true;
+  }
+}
+
 export async function handleLink(
   request: Request,
   env: Env
 ): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD')
     throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'links answer GET');
+  if (!(await linkAllowed(request, env))) {
+    return new Response('Too many requests. Try again in a minute.', {
+      status: 429,
+      headers: {
+        'content-type': 'text/plain; charset=utf-8',
+        'retry-after': '60',
+        'cache-control': 'no-store',
+      },
+    });
+  }
   const url = new URL(request.url);
   const route = matchLinkRoute(url.pathname);
   if (!route) return page('not_found', 404);

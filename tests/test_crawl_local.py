@@ -413,3 +413,69 @@ def test_unknown_and_malformed_ids_are_not_found() -> None:
     assert status == 404, body
     status, body = _json("GET", f"{API}/v1/crawls/not-a-uuid")
     assert status == 404, body
+
+
+def test_a_recrawl_that_finds_a_changed_pdf_sends_inventory_drift() -> None:
+    """Inventory Spec 6 acceptance 1: one changed PDF, one inventory.drift delivery."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    received: list[dict[str, Any]] = []
+
+    class Hook(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802 (http.server's naming)
+            body = self.rfile.read(int(self.headers.get("content-length", 0)))
+            received.append(json.loads(body))
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Hook)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    hook = f"http://127.0.0.1:{server.server_address[1]}/drift"
+    status, made = _json(
+        "POST",
+        f"{API}/v1/webhooks/endpoints",
+        {"url": hook, "description": "drift e2e", "events": ["inventory.drift"]},
+    )
+    assert status == 201, made
+    endpoint_id = made["endpoint"]["id"]
+    try:
+        with serve(build_site()) as fresh:
+            site_id = _new_site(fresh.base)
+
+            def crawl() -> Any:
+                status, body = _json("POST", f"{API}/v1/sites/{site_id}/crawls")
+                assert status == 202, body
+                return _wait(body["crawl"]["id"])
+
+            first = crawl()
+            assert first["status"] == "completed" and first["pdfs_new"] == 50
+            fresh.files["/files/doc4.pdf"] = (
+                "application/pdf",
+                fresh.pdf_bytes(1004),
+            )
+            second = crawl()
+            assert second["status"] == "completed", second
+            assert (second["pdfs_new"], second["pdfs_changed"]) == (0, 1), second
+
+            deadline = time.monotonic() + 90
+            ours: list[dict[str, Any]] = []
+            while time.monotonic() < deadline and not ours:
+                ours = [e for e in received if e["data"]["site"]["id"] == site_id]
+                time.sleep(1)
+            # The first crawl of a site sends none; the re-crawl sends exactly one.
+            assert len(ours) == 1, received
+            event = ours[0]
+            assert event["type"] == "inventory.drift"
+            assert event["id"] == second["id"]
+            assert event["data"]["crawl"]["pdfs_changed"] == 1
+            assert event["data"]["new_items"] == []
+    finally:
+        try:
+            _json("DELETE", f"{API}/v1/webhooks/endpoints/{endpoint_id}")
+        except ValueError:  # no JSON body
+            pass
+        server.shutdown()

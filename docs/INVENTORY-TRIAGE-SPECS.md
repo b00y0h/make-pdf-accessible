@@ -155,6 +155,8 @@ The plugin's inventory stays local; scanner and analytics data cannot be attache
 
 ## Spec 6 — Scheduled re-crawls, drift and webhooks
 
+**Status:** Built (2026-12-07). Schedules are `sites.schedule` with an hourly cron in the pipeline Worker (`workers/pipeline/src/schedules.ts`), which also purges expired frontier rows. Drift counts (`pdfs_new`, `pdfs_changed`, `pdfs_removed`) come from the crawler's Postgres sink and show on the dashboard's site picker. After a completed re-crawl with any drift, the crawl Workflow sends `inventory.drift` to the tenant's webhook endpoints (`workers/pipeline/src/crawl.ts`): event id = crawl id, payload with the site, the counts and up to 100 new items by name (changed items are counted only, as the crawler keeps no per-crawl hash history). A site's first crawl sends none. `inventory.new_document` is not a separate event: the drift payload lists new items. `auto_enqueue_policy` is not built; its default, `none`, is today's behaviour. Acceptance 1 is `tests/test_crawl_local.py::test_a_recrawl_that_finds_a_changed_pdf_sends_inventory_drift`.
+
 ### Problem
 
 Nothing runs again. Target: schedules per site, drift detection and events.

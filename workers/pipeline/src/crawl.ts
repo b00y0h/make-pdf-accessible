@@ -7,6 +7,9 @@
 // service reports the crawl completed or cancelled. Cancelling sets crawls.status, which the
 // service checks between fetches. A completed crawl is then triaged (services/triage) through
 // the same service, a page of items per step; a failed triage leaves the crawl completed.
+// Last, a re-crawl that found new, changed or removed documents sends `inventory.drift` to the
+// tenant's webhook endpoints (Inventory Spec 6). A site's first crawl sends none: everything
+// in it is new.
 import { Container, getRandom } from '@cloudflare/containers';
 import {
   WorkflowEntrypoint,
@@ -14,9 +17,10 @@ import {
   type WorkflowStep,
   type WorkflowStepConfig,
 } from 'cloudflare:workers';
-import { withTenant } from './db.ts';
+import { type Tx, withTenant } from './db.ts';
 import type { Env, Tier } from './env.ts';
 import { ensureOk, errorCodeOf } from './pipeline.ts';
+import { deliveriesFor, publicBase, sendAttempts } from './webhooks.ts';
 
 export interface CrawlParams {
   tenantId: string;
@@ -79,6 +83,8 @@ export interface CrawlDeps {
   fail(reason: string): Promise<void>;
   /** Triages one page of the site's items, after the item id `after`. */
   triage(after: string | null, limit: number): Promise<TriageAnswer>;
+  /** Sends `inventory.drift` when the crawl found changes; the deliveries queued. */
+  announce(): Promise<number>;
 }
 
 export interface CrawlOutcome {
@@ -86,6 +92,8 @@ export interface CrawlOutcome {
   batches: number;
   /** Decisions written after a completed crawl; null when triage did not run or failed. */
   triaged: { items: number; decided: number } | null;
+  /** inventory.drift deliveries queued; null when none was due or sending failed. */
+  drift?: number | null;
 }
 
 /** The Workflow's loop, apart from the runtime so it can be unit tested. */
@@ -117,7 +125,91 @@ export async function runCrawl(
     return { status, batches, triaged: null };
   }
   if (status !== 'completed') return { status, batches, triaged: null };
-  return { status, batches, triaged: await triageSite(step, deps) };
+  const triaged = await triageSite(step, deps);
+  let drift: number | null = null;
+  try {
+    drift = await step.do('announce drift', BATCH_STEP, () => deps.announce());
+  } catch (error) {
+    // The crawl is complete either way; only the receivers miss this one.
+    console.error('inventory.drift failed', error);
+  }
+  return { status, batches, triaged, drift };
+}
+
+/** New items listed by name in an inventory.drift payload; the counts cover the rest. */
+export const DRIFT_ITEMS = 100;
+
+interface DriftRow extends Record<string, unknown> {
+  site_id: string;
+  base_url: string;
+  started_at: string;
+  finished_at: string | null;
+  pdfs_found: number;
+  pdfs_new: number;
+  pdfs_changed: number;
+  pdfs_removed: number;
+  earlier: boolean;
+}
+
+/**
+ * Queues inventory.drift for a completed re-crawl that found new, changed or removed
+ * documents. The crawl id is the event id, so a retried step adds no second delivery.
+ */
+export async function driftDeliveries(
+  tx: Tx,
+  tenantId: string,
+  crawlId: string,
+  base: string
+): Promise<Awaited<ReturnType<typeof deliveriesFor>>> {
+  const rows = await tx.query<DriftRow>(
+    `SELECT c.site_id, s.base_url, c.started_at, c.finished_at, c.pdfs_found, c.pdfs_new,
+            c.pdfs_changed, c.pdfs_removed,
+            EXISTS (SELECT 1 FROM crawls p
+                     WHERE p.site_id = c.site_id AND p.id <> c.id
+                       AND p.status = 'completed' AND p.finished_at <= c.started_at) AS earlier
+       FROM crawls c JOIN sites s ON s.id = c.site_id
+      WHERE c.id = $1 AND c.status = 'completed'`,
+    [crawlId]
+  );
+  const crawl = rows[0];
+  if (!crawl || !crawl.earlier) return [];
+  if (!crawl.pdfs_new && !crawl.pdfs_changed && !crawl.pdfs_removed) return [];
+  // New rows are the ones first seen in this crawl; changed ones are only counted, as the
+  // crawler keeps no per-crawl history of a row's hash.
+  const items = await tx.query<{
+    id: string;
+    url: string;
+    title: string | null;
+  }>(
+    `SELECT id, url, title FROM inventory_items
+      WHERE site_id = $1 AND removed_at IS NULL AND first_seen_at >= $2
+      ORDER BY first_seen_at, url
+      LIMIT ${DRIFT_ITEMS}`,
+    [crawl.site_id, crawl.started_at]
+  );
+  return deliveriesFor(tx, {
+    id: crawlId,
+    type: 'inventory.drift',
+    created_at: new Date().toISOString(),
+    tenant_id: tenantId,
+    data: {
+      site: {
+        id: crawl.site_id,
+        base_url: crawl.base_url,
+        inventory_url: `${base}/v1/sites/${crawl.site_id}/inventory`,
+      },
+      crawl: {
+        id: crawlId,
+        finished_at: crawl.finished_at,
+        pdfs_found: crawl.pdfs_found,
+        pdfs_new: crawl.pdfs_new,
+        pdfs_changed: crawl.pdfs_changed,
+        pdfs_removed: crawl.pdfs_removed,
+      },
+      new_items: items,
+      new_items_truncated: crawl.pdfs_new > items.length,
+    },
+  });
 }
 
 async function triageSite(
@@ -184,6 +276,13 @@ export class CrawlWorkflow extends WorkflowEntrypoint<Env, CrawlParams> {
           'triage'
         );
         return (await response.json()) as TriageAnswer;
+      },
+      async announce() {
+        const sends = await withTenant(env, tenantId, (tx) =>
+          driftDeliveries(tx, tenantId, crawlId, publicBase(env))
+        );
+        await sendAttempts(env, sends);
+        return sends.length;
       },
       async fail(reason) {
         console.error(`crawl ${crawlId} failed: ${reason}`);
