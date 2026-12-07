@@ -106,6 +106,27 @@ def _num(value: object, default: float = 0.0) -> float:
         return default
 
 
+def _form_text(xobject: pikepdf.Object) -> tuple[bool, bool]:
+    """Whether a form XObject shows text, and whether all of it is invisible."""
+    try:
+        instructions = pikepdf.parse_content_stream(xobject)
+    except (pikepdf.PdfError, TypeError, ValueError):
+        return False, False
+    shows = False
+    visible_mode = True  # the text rendering mode starts at 0, visible
+    any_visible = False
+    for instruction in instructions:
+        if isinstance(instruction, pikepdf.ContentStreamInlineImage):
+            continue
+        op = str(instruction.operator)
+        if op == "Tr" and instruction.operands:
+            visible_mode = int(_num(instruction.operands[0])) not in (3, 7)
+        elif op in TEXT_SHOW:
+            shows = True
+            any_visible = any_visible or visible_mode
+    return shows, shows and not any_visible
+
+
 def _matrix(operands: Iterable[object]) -> Matrix:
     values = [_num(v) for v in list(operands)[:6]]
     while len(values) < 6:
@@ -210,6 +231,9 @@ class ContentItem:
     text: str = ""
     #: True for text drawn in rendering mode 3 (invisible), as OCR layers are.
     invisible: bool = False
+    #: A form XObject that shows text of its own (OCRmyPDF puts its text layer in one).
+    #: It is tagged as one block: its own content stream is shared and left unmarked.
+    has_text: bool = False
     #: True for text whose baseline is not horizontal.
     rotated: bool = False
 
@@ -545,7 +569,15 @@ def interpret(page: pikepdf.Page) -> PageContent:
                     apply(m, vals[0], vals[3]),
                     apply(m, vals[2], vals[3]),
                 ]
-                add("form", index, index, bbox_of(corners))
+                has_text, invisible = _form_text(xobject)
+                add(
+                    "form",
+                    index,
+                    index,
+                    bbox_of(corners),
+                    has_text=has_text,
+                    invisible=invisible,
+                )
     return PageContent(
         instructions=instructions,
         items=items,

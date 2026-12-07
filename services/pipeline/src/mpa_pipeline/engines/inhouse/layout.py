@@ -576,12 +576,20 @@ def heuristic_layout(content: PageContent) -> PageLayout:
     page_area = max(area(page_box), 1.0)
     texts = [i for i in content.items if i.kind == "text" and i.text.strip()]
     visible = [i for i in texts if not i.invisible]
-    images = [i for i in content.items if i.kind in ("image", "form")]
+    # Text inside a form XObject (an OCR text layer, a stamped form) is one block.
+    text_forms = [
+        i for i in content.items if i.kind == "form" and i.has_text and i.text.strip()
+    ]
+    images = [
+        i
+        for i in content.items
+        if i.kind in ("image", "form") and not (i.kind == "form" and i.has_text)
+    ]
     regions: list[Region] = []
 
     # A scan: images cover the page and there is no text layer at all.
     image_cover = sum(area(i.bbox) for i in images) / page_area
-    if not texts and image_cover >= 0.5:
+    if not texts and not text_forms and image_cover >= 0.5:
         box = union(i.bbox for i in images) or page_box
         return PageLayout(
             regions=[
@@ -592,7 +600,12 @@ def heuristic_layout(content: PageContent) -> PageLayout:
             provider=HeuristicLayout.NAME,
             scanned=True,
         )
-    ocr_layer = bool(texts) and not visible and image_cover >= 0.5
+    ocr_layer = (
+        bool(texts or text_forms)
+        and not visible
+        and all(f.invisible for f in text_forms)
+        and image_cover >= 0.5
+    )
 
     # Figures: images big enough to mean something. Text over a figure is its label.
     figures: list[Region] = []
@@ -705,6 +718,17 @@ def heuristic_layout(content: PageContent) -> PageLayout:
                 items=[item.index],
                 text=item.text,
                 artifact="Pagination",
+            )
+        )
+
+    for item in text_forms:
+        candidates.append(
+            Region(
+                id=f"x{item.index}",
+                role="P",
+                bbox=item.bbox,
+                items=[item.index],
+                text=item.text,
             )
         )
 

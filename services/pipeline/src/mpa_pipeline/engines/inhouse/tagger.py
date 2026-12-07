@@ -34,7 +34,11 @@ SCANNED_PAGE_ALT = "Scanned page; text not recognised"
 
 def fill_text(page_pdf: bytes, content: PageContent) -> None:
     """Give each text item the characters pdfium places inside its box."""
-    texts = [i for i in content.items if i.kind == "text"]
+    texts = [
+        i
+        for i in content.items
+        if i.kind == "text" or (i.kind == "form" and i.has_text)
+    ]
     if not texts:
         return
     import pypdfium2 as pdfium  # imported here: the engine module loads without it

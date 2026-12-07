@@ -464,3 +464,62 @@ def test_pages_can_be_tagged_on_many_threads(engine: InhouseEngine) -> None:
         together = [t.result().struct_elements for t in tagged]
         assert all(r.result().startswith(b"\x89PNG") for r in renders)
     assert together == alone * 3
+
+
+def _ocr_style_page() -> bytes:
+    """A page image with an invisible text layer in a form XObject, as OCRmyPDF writes."""
+    pdf = pikepdf.new()
+    page = pdf.add_blank_page(page_size=(612, 792))
+    image = pikepdf.Stream(pdf, bytes([200]) * 64)
+    image.update(
+        pikepdf.Dictionary(
+            Type=pikepdf.Name.XObject,
+            Subtype=pikepdf.Name.Image,
+            Width=8,
+            Height=8,
+            ColorSpace=pikepdf.Name.DeviceGray,
+            BitsPerComponent=8,
+        )
+    )
+    font = pikepdf.Dictionary(
+        Type=pikepdf.Name.Font,
+        Subtype=pikepdf.Name.Type1,
+        BaseFont=pikepdf.Name.Helvetica,
+    )
+    form = pikepdf.Stream(
+        pdf, b"BT /F1 12 Tf 3 Tr 72 700 Td (Recognised words from the scan) Tj ET"
+    )
+    form.update(
+        pikepdf.Dictionary(
+            Type=pikepdf.Name.XObject,
+            Subtype=pikepdf.Name.Form,
+            BBox=[0, 0, 612, 792],
+            Resources=pikepdf.Dictionary(Font=pikepdf.Dictionary(F1=font)),
+        )
+    )
+    page.obj.Resources = pikepdf.Dictionary(
+        XObject=pikepdf.Dictionary(
+            Im0=pdf.make_indirect(image), Fm0=pdf.make_indirect(form)
+        )
+    )
+    page.obj.Contents = pdf.make_stream(b"q 612 0 0 792 0 0 cm /Im0 Do Q /Fm0 Do")
+    buffer = io.BytesIO()
+    pdf.save(buffer)
+    return buffer.getvalue()
+
+
+def test_ocr_text_layer_in_a_form_is_tagged_as_text(engine: InhouseEngine) -> None:
+    page = engine.tag_page(
+        _ocr_style_page(),
+        None,
+        TagOptions(profile=Profile.PDF_UA1_STANDARD, page_number=1),
+    )
+    assert not page.ocr_required
+    pdf = pikepdf.open(io.BytesIO(page.pdf))
+    assert _types(pdf) == ["Document", "P"]
+    ops = [
+        (str(i.operator), list(i.operands))
+        for i in pikepdf.parse_content_stream(pdf.pages[0])
+        if str(i.operator) == "BDC"
+    ]
+    assert [str(o[1][0]) for o in ops] == ["/Artifact", "/P"]
