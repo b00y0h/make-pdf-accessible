@@ -225,6 +225,35 @@ def test_partial_job_and_html_first(signer: LocalKeySigner) -> None:
     assert "validator/verapdf.json" not in [f.path for f in pack.files]
 
 
+def test_html_first_pack_keeps_the_axe_and_nu_reports(signer: LocalKeySigner) -> None:
+    from mpa_pipeline.validation.html import parse_report as parse_html
+
+    raw = {
+        "axe": {"version": "4.14.1", "violations": [], "passes": 9, "incomplete": []},
+        "nu": {"version": "26.11.28", "messages": []},
+    }
+    validation = parse_html(raw, duration_ms=3).model_dump(mode="json")
+    request = EvidenceRequest.model_validate(
+        request_body(profile="html_first", validation=validation)
+    )
+    pack = assemble(
+        request,
+        signer=signer,
+        lock_mode="GOVERNANCE",
+        retain_until=NOW + timedelta(days=1),
+        created_at=NOW,
+    )
+    jsonschema.validate(pack.evidence, SCHEMA)
+    paths = {f.path for f in pack.files}
+    assert {
+        "validator/html.json",
+        "validator/axe.json",
+        "validator/html-validator.json",
+    } <= paths
+    assert "validator/verapdf.json" not in paths
+    assert pack.evidence["reports"]["validator"] == "validator/html.json"
+
+
 @pytest.mark.parametrize(
     "overrides",
     [

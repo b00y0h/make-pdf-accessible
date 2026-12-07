@@ -1,4 +1,6 @@
-# validator-verapdf: veraPDF CLI behind a small HTTP service (Pipeline Spec 4).
+# validator-verapdf: veraPDF CLI behind a small HTTP service (Pipeline Spec 4), and the
+# html_first validator (axe-core in jsdom and the Nu HTML Checker, validator-html/) on
+# the same /validate route (Pipeline Spec 8).
 #
 #   docker build -f Dockerfile.validator-verapdf -t validator-verapdf services/pipeline
 #   docker run --rm -p 8090:8080 validator-verapdf
@@ -28,16 +30,27 @@ RUN curl -fsSLo installer.zip \
     && java -jar "verapdf-greenfield-${VERAPDF_VERSION}/verapdf-izpack-installer-${VERAPDF_VERSION}.jar" auto-install.xml \
     && /opt/verapdf/verapdf --version
 
+# axe-core, jsdom and vnu.jar, pinned by validator-html/package-lock.json.
+FROM node:24-bookworm-slim AS validator-html
+WORKDIR /opt/validator-html
+COPY validator-html/package.json validator-html/package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+COPY validator-html/check.mjs ./
+
 FROM python:3.11-slim-bookworm
 ARG VERAPDF_VERSION
 ENV JAVA_HOME=/opt/java/openjdk \
     PATH="/opt/java/openjdk/bin:/opt/verapdf:${PATH}" \
     VERAPDF_BIN=/opt/verapdf/verapdf \
     VERAPDF_VERSION=${VERAPDF_VERSION} \
+    HTML_VALIDATOR_DIR=/opt/validator-html \
+    NODE_BIN=/usr/local/bin/node \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1
 COPY --from=verapdf /opt/java/openjdk /opt/java/openjdk
 COPY --from=verapdf /opt/verapdf /opt/verapdf
+COPY --from=validator-html /usr/local/bin/node /usr/local/bin/node
+COPY --from=validator-html /opt/validator-html /opt/validator-html
 WORKDIR /app
 COPY pyproject.toml README.md ./
 COPY src ./src

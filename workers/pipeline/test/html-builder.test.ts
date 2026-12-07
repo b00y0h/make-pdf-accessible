@@ -50,3 +50,18 @@ describe('HTML builder version', () => {
     );
   });
 });
+
+describe('HTML validator version', () => {
+  it('names the axe-core and vnu-jar versions validator-html pins', () => {
+    const pkg = JSON.parse(
+      read('services/pipeline/validator-html/package.json')
+    ) as { dependencies: Record<string, string> };
+    const version = `${pkg.dependencies['axe-core']}+${pkg.dependencies['vnu-jar']}`;
+    expect(read('workers/pipeline/wrangler.jsonc')).toContain(
+      `"HTML_VALIDATOR_VERSION": "${version}"`
+    );
+    expect(read('infra/alchemy/src/platform/pipeline.ts')).toContain(
+      `HTML_VALIDATOR_VERSION: '${version}'`
+    );
+  });
+});

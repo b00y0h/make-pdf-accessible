@@ -74,6 +74,10 @@ export interface Env {
    * part of the html_first recipe; test/recipe.test.ts checks the two agree.
    */
   HTML_BUILDER_VERSION: string;
+  /** The html_first validator (services/pipeline validator-html): axe-core and Nu. */
+  HTML_VALIDATOR_NAME: string;
+  /** "<axe-core>+<vnu>", as validator-html/package.json pins them. */
+  HTML_VALIDATOR_VERSION: string;
   BEDROCK_MODEL_ALT_TEXT: string;
   BEDROCK_MODEL_SEMANTIC_QA: string;
   BEDROCK_MODEL_CLASSIFY: string;

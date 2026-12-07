@@ -210,6 +210,10 @@ export interface Submission {
  * Ingest PDF bytes for a tenant: store the original, then answer from the cache or start a
  * `remediate` instance. Every entry point (jobs API, Accessible Link) comes through here.
  */
+/** The file a finished job's output_key names: the page for html_first, else the PDF. */
+export const outputFile = (profile: Profile): 'output.pdf' | 'output.html' =>
+  profile === 'html_first' ? 'output.html' : 'output.pdf';
+
 export async function submitJob(
   env: Env,
   submission: Submission
@@ -269,7 +273,7 @@ export async function submitJob(
           tx,
           { ...newJob, documentId },
           {
-            outputKey: `${cached.artifact_prefix}output.pdf`,
+            outputKey: `${cached.artifact_prefix}${outputFile(profile)}`,
             pageCount: source?.page_count ?? null,
           }
         );

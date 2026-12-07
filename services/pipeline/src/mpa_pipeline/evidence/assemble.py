@@ -5,6 +5,9 @@ A pack is a directory under ``{tenant}/evidence/{sha256}/{recipe}/{job_id}/``:
     evidence.json            schema evidence.v1 (schema/evidence.v1.json)
     timeline.jsonl           one stage event per line
     validator/verapdf.json   the validator step's full result, raw report included
+                             (html_first: validator/html.json, with the raw axe-core and
+                             Nu output also as validator/axe.json and
+                             validator/html-validator.json)
     qa/elements.jsonl        per-element semantic QA scores (empty until Spec 6)
     manifest.json            every file above, and every artifact, with its SHA-256
     manifest.sig             RSASSA-PKCS1-v1_5 SHA-256 signature of manifest.json
@@ -30,6 +33,7 @@ from mpa_pipeline.models import (
     PROFILE_PDFUA_PART,
     EvidenceManifest,
     ManifestEntry,
+    Profile,
 )
 from mpa_pipeline.signing import Signer
 from mpa_pipeline.storage.keys import artifact_prefix, evidence_prefix
@@ -39,6 +43,9 @@ QA_FLAG_THRESHOLD = 0.75
 EVIDENCE_JSON = "evidence.json"
 TIMELINE = "timeline.jsonl"
 VALIDATOR_REPORT = "validator/verapdf.json"
+HTML_VALIDATOR_REPORT = "validator/html.json"
+AXE_REPORT = "validator/axe.json"
+NU_REPORT = "validator/html-validator.json"
 QA_ELEMENTS = "qa/elements.jsonl"
 MANIFEST = "manifest.json"
 SIGNATURE = "manifest.sig"
@@ -163,7 +170,7 @@ def build_evidence(
             for ref in request.files
         ],
         "reports": {
-            "validator": VALIDATOR_REPORT if validation else None,
+            "validator": _validator_path(request) if validation else None,
             "qa": QA_ELEMENTS,
         },
         "timeline": TIMELINE,
@@ -205,11 +212,16 @@ def assemble(
     if request.validation is not None:
         files.append(
             PackFile(
-                VALIDATOR_REPORT,
+                _validator_path(request),
                 _json(request.validation.model_dump(mode="json")),
                 "application/json",
             )
         )
+        if request.profile is Profile.HTML_FIRST:
+            report = request.validation.report
+            for path, key in ((AXE_REPORT, "axe"), (NU_REPORT, "nu")):
+                if isinstance(report.get(key), dict):
+                    files.append(PackFile(path, _json(report[key]), "application/json"))
 
     entries = [
         ManifestEntry(path=item.path, sha256=item.sha256, bytes=len(item.body))
@@ -234,3 +246,9 @@ def assemble(
     return EvidencePack(
         prefix=prefix, evidence=evidence, manifest=manifest, files=tuple(files)
     )
+
+
+def _validator_path(request: EvidenceRequest) -> str:
+    if request.profile is Profile.HTML_FIRST:
+        return HTML_VALIDATOR_REPORT
+    return VALIDATOR_REPORT
