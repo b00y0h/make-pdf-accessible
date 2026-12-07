@@ -13,6 +13,7 @@ import {
 } from 'cloudflare:workers';
 import { type Tx, withTenant } from './db.ts';
 import { type Env, type JobEvent, type Tier, pageConcurrency } from './env.ts';
+import { jobEvent } from './events.ts';
 import { artifactPrefix, originalKey, pageKey, taggedPageKey } from './keys.ts';
 import {
   StepError,
@@ -144,13 +145,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     const db = <T>(fn: Parameters<typeof withTenant<T>>[2]) =>
       withTenant(env, p.tenantId, fn);
     const emit = (type: JobEvent['type'], detail?: Record<string, unknown>) =>
-      env.JOB_EVENTS.send({
-        type,
-        job_id: p.jobId,
-        tenant_id: p.tenantId,
-        at: now(),
-        detail,
-      });
+      env.JOB_EVENTS.send(
+        jobEvent({ type, job_id: p.jobId, tenant_id: p.tenantId, detail })
+      );
     const prefix = artifactPrefix(p.tenantId, p.sha256, p.recipe);
     const started = await step.do('start', async () => {
       await db((tx) =>
@@ -165,7 +162,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       const split = await step.do(
         'split',
         STEP_RETRIES,
-        async (): Promise<SplitResult> => {
+        this.timed(p, 'split', async (): Promise<SplitResult> => {
           const original = await env.ORIGINALS.get(
             originalKey(p.tenantId, p.sha256)
           );
@@ -211,7 +208,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             lang: body.lang,
             at: now(),
           };
-        }
+        })
       );
 
       // 5B. Page fan-out: at most page_concurrency page steps in flight.
@@ -235,129 +232,156 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       const output = await step.do(
         'merge',
         STEP_RETRIES,
-        async (): Promise<FileEntry & { at: string }> => {
-          await db((tx) =>
-            updateJob(tx, p.jobId, { status: 'merging', failed_pages: failed })
-          );
-          const pages = await Promise.all(
-            succeeded.map(async (page) => {
-              const object = await env.PAGES.get(
-                taggedPageKey(p.tenantId, p.jobId, page)
-              );
-              if (!object)
-                throw new StepError(
-                  'TAGGED_PAGE_MISSING',
-                  `page ${page} is not in R2`
+        this.timed(
+          p,
+          'merge',
+          async (): Promise<FileEntry & { at: string }> => {
+            await db((tx) =>
+              updateJob(tx, p.jobId, {
+                status: 'merging',
+                failed_pages: failed,
+              })
+            );
+            const pages = await Promise.all(
+              succeeded.map(async (page) => {
+                const object = await env.PAGES.get(
+                  taggedPageKey(p.tenantId, p.jobId, page)
                 );
-              const bytes = await object.arrayBuffer();
-              return {
-                page_number: page,
-                pdf_b64: Buffer.from(bytes).toString('base64'),
-              };
-            })
-          );
-          const response = await ensureOk(
-            await callPipeline(env, '/merge', {
-              method: 'POST',
-              headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({
-                doc_meta: {
-                  title: p.title ?? split.title ?? 'Untitled document',
-                  lang,
-                  profile: p.profile,
-                },
-                pages,
+                if (!object)
+                  throw new StepError(
+                    'TAGGED_PAGE_MISSING',
+                    `page ${page} is not in R2`
+                  );
+                const bytes = await object.arrayBuffer();
+                return {
+                  page_number: page,
+                  pdf_b64: Buffer.from(bytes).toString('base64'),
+                };
+              })
+            );
+            const response = await ensureOk(
+              await callPipeline(env, '/merge', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  doc_meta: {
+                    title: p.title ?? split.title ?? 'Untitled document',
+                    lang,
+                    profile: p.profile,
+                  },
+                  pages,
+                }),
               }),
-            }),
-            'merge'
-          );
-          const merged = new Uint8Array(await response.arrayBuffer());
-          await env.ARTIFACTS.put(`${prefix}${outputPath}`, merged, {
-            httpMetadata: { contentType: 'application/pdf' },
-            customMetadata: { job_id: p.jobId, status },
-          });
-          return {
-            path: outputPath,
-            sha256: await sha256Hex(merged),
-            bytes: merged.byteLength,
-            at: now(),
-          };
-        }
+              'merge'
+            );
+            const merged = new Uint8Array(await response.arrayBuffer());
+            await env.ARTIFACTS.put(`${prefix}${outputPath}`, merged, {
+              httpMetadata: { contentType: 'application/pdf' },
+              customMetadata: { job_id: p.jobId, status },
+            });
+            return {
+              path: outputPath,
+              sha256: await sha256Hex(merged),
+              bytes: merged.byteLength,
+              at: now(),
+            };
+          }
+        )
       );
 
-      const validation = await step.do('validate', STEP_RETRIES, () =>
-        this.validate(p, prefix, output.path, status)
+      const validation = await step.do(
+        'validate',
+        STEP_RETRIES,
+        this.timed(p, 'validate', () =>
+          this.validate(p, prefix, output.path, status)
+        )
       );
-      const evidence = await step.do('evidence', STEP_RETRIES, () =>
-        this.evidence(p, {
-          status,
-          started,
-          pages: { total: split.pages, succeeded: succeeded.length, failed },
-          files: [
-            { path: output.path, sha256: output.sha256, bytes: output.bytes },
-            ...(validation.file ? [validation.file] : []),
-          ],
-          validation,
-          timeline: [
-            { at: started, step: 'start', status: 'done' },
-            {
-              at: split.at,
-              step: 'split',
-              status: 'done',
-              detail: { pages: split.pages },
-            },
-            {
-              at: pagesDone,
-              step: 'pages',
-              status: failed.length ? 'partial' : 'done',
-              detail: { succeeded: succeeded.length, failed },
-            },
-            { at: output.at, step: 'merge', status: 'done' },
-            { at: validation.at, step: 'validate', status: validation.status },
-          ],
+      const evidence = await step.do(
+        'evidence',
+        STEP_RETRIES,
+        this.timed(p, 'evidence', () =>
+          this.evidence(p, {
+            status,
+            started,
+            pages: { total: split.pages, succeeded: succeeded.length, failed },
+            files: [
+              { path: output.path, sha256: output.sha256, bytes: output.bytes },
+              ...(validation.file ? [validation.file] : []),
+            ],
+            validation,
+            timeline: [
+              { at: started, step: 'start', status: 'done' },
+              {
+                at: split.at,
+                step: 'split',
+                status: 'done',
+                detail: { pages: split.pages },
+              },
+              {
+                at: pagesDone,
+                step: 'pages',
+                status: failed.length ? 'partial' : 'done',
+                detail: { succeeded: succeeded.length, failed },
+              },
+              { at: output.at, step: 'merge', status: 'done' },
+              {
+                at: validation.at,
+                step: 'validate',
+                status: validation.status,
+              },
+            ],
+          })
+        )
+      );
+
+      await step.do(
+        'finish',
+        STEP_RETRIES,
+        this.timed(p, 'finish', async () => {
+          await db(async (tx) => {
+            await updateJob(tx, p.jobId, {
+              status,
+              output_key: `${prefix}${output.path}`,
+              failed_pages: failed,
+              completed: true,
+            });
+            await setJobSummary(tx, p.jobId, validation, {
+              status: 'run',
+              engine: { name: env.ENGINE_NAME, version: env.ENGINE_VERSION },
+              pages: {
+                total: split.pages,
+                succeeded: succeeded.length,
+                failed,
+              },
+              ...(env.ENGINE_NAME === 'fake'
+                ? {
+                    reason:
+                      'fake engine: structure tree only, the output is not PDF/UA compliant',
+                  }
+                : {}),
+            });
+            await updateDocumentAfterJob(tx, p.documentId, {
+              pageCount: split.pages,
+              textLayer: split.hasTextLayer,
+              job: status === 'completed' ? 'completed' : 'partial',
+            });
+            // Only a complete output joins the cache; a partial one is re-run next time.
+            if (status === 'completed') {
+              await recordArtifact(tx, {
+                tenantId: p.tenantId,
+                sha256: p.sha256,
+                recipe: p.recipe,
+                prefix,
+                jobId: p.jobId,
+              });
+            }
+          });
+          await emit(status === 'completed' ? 'job.completed' : 'job.partial', {
+            failed_pages: failed,
+            evidence: evidence.status,
+          });
         })
       );
-
-      await step.do('finish', STEP_RETRIES, async () => {
-        await db(async (tx) => {
-          await updateJob(tx, p.jobId, {
-            status,
-            output_key: `${prefix}${output.path}`,
-            failed_pages: failed,
-            completed: true,
-          });
-          await setJobSummary(tx, p.jobId, validation, {
-            status: 'run',
-            engine: { name: env.ENGINE_NAME, version: env.ENGINE_VERSION },
-            pages: { total: split.pages, succeeded: succeeded.length, failed },
-            ...(env.ENGINE_NAME === 'fake'
-              ? {
-                  reason:
-                    'fake engine: structure tree only, the output is not PDF/UA compliant',
-                }
-              : {}),
-          });
-          await updateDocumentAfterJob(tx, p.documentId, {
-            pageCount: split.pages,
-            textLayer: split.hasTextLayer,
-            job: status === 'completed' ? 'completed' : 'partial',
-          });
-          // Only a complete output joins the cache; a partial one is re-run next time.
-          if (status === 'completed') {
-            await recordArtifact(tx, {
-              tenantId: p.tenantId,
-              sha256: p.sha256,
-              recipe: p.recipe,
-              prefix,
-              jobId: p.jobId,
-            });
-          }
-        });
-        await emit(status === 'completed' ? 'job.completed' : 'job.partial', {
-          failed_pages: failed,
-          evidence: evidence.status,
-        });
-      });
       return { status, pages: split.pages, failed };
     } catch (error) {
       const code = errorCodeOf(error);
@@ -378,6 +402,57 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     }
   }
 
+  /** Send a timeline event; a Queue hiccup must not fail or retry the step it describes. */
+  private async send(event: JobEvent): Promise<void> {
+    try {
+      await this.env.JOB_EVENTS.send(event);
+    } catch (error) {
+      console.error('job event not sent', event.type, error);
+    }
+  }
+
+  /** Wrap a step body so every attempt records step.started and step.finished or step.failed. */
+  private timed<T>(
+    p: RemediateParams,
+    name: string,
+    body: () => Promise<T>
+  ): (ctx: { attempt: number }) => Promise<T> {
+    return async (ctx) => {
+      const base = {
+        job_id: p.jobId,
+        tenant_id: p.tenantId,
+        step: name,
+        attempt: ctx.attempt,
+      };
+      await this.send(jobEvent({ type: 'step.started', ...base }));
+      const began = Date.now();
+      try {
+        const value = await body();
+        const status = (value as { status?: unknown } | undefined)?.status;
+        await this.send(
+          jobEvent({
+            type: 'step.finished',
+            ...base,
+            duration_ms: Date.now() - began,
+            ...(typeof status === 'string' ? { detail: { status } } : {}),
+          })
+        );
+        return value;
+      } catch (error) {
+        await this.send(
+          jobEvent({
+            type: 'step.failed',
+            ...base,
+            duration_ms: Date.now() - began,
+            error_code: errorCodeOf(error),
+            detail: { message: errorMessageOf(error) },
+          })
+        );
+        throw error;
+      }
+    };
+  }
+
   /** One page: tag it, or record it failed once its retries run out. */
   private async tagPage(
     step: WorkflowStep,
@@ -393,57 +468,95 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         `page ${page}`,
         { retries: PAGE_RETRIES, timeout: '5 minutes' },
         async (ctx): Promise<PageOutcome> => {
-          await db((tx) =>
-            updatePageTask(tx, p.jobId, page, {
-              status: 'running',
-              stage: 'tag',
-              attempts: ctx.attempt,
-            })
-          );
-          const source = await env.PAGES.get(
-            pageKey(p.tenantId, p.jobId, page)
-          );
-          if (!source)
-            throw permanent('PAGE_MISSING', `page ${page} is not in R2`);
-          const query = new URLSearchParams({
-            page: String(page),
-            profile: p.profile,
-            lang,
-          });
-          if (p.debugFailPages?.includes(page)) query.set('fail', '1');
+          const base = {
+            job_id: p.jobId,
+            tenant_id: p.tenantId,
+            step: `page ${page}`,
+            page,
+            attempt: ctx.attempt,
+            engine: env.ENGINE_NAME,
+          };
+          await this.send(jobEvent({ type: 'page.attempt', ...base }));
           const began = Date.now();
-          const response = await ensureOk(
-            await callPipeline(env, `/tag-page?${query}`, {
-              method: 'POST',
-              headers: { 'content-type': 'application/pdf' },
-              body: await source.arrayBuffer(),
-            }),
-            `tag page ${page}`
-          );
-          const engine = response.headers.get('x-engine');
-          const version = response.headers.get('x-engine-version');
-          if (engine !== env.ENGINE_NAME || version !== env.ENGINE_VERSION) {
-            // The recipe names the engine; output from another one must not be cached under it.
-            throw permanent(
-              'ENGINE_VERSION_MISMATCH',
-              `expected ${env.ENGINE_NAME} ${env.ENGINE_VERSION}, got ${engine} ${version}`
+          try {
+            await db((tx) =>
+              updatePageTask(tx, p.jobId, page, {
+                status: 'running',
+                stage: 'tag',
+                attempts: ctx.attempt,
+              })
             );
-          }
-          await env.PAGES.put(
-            taggedPageKey(p.tenantId, p.jobId, page),
-            await response.arrayBuffer(),
-            {
-              httpMetadata: { contentType: 'application/pdf' },
+            const source = await env.PAGES.get(
+              pageKey(p.tenantId, p.jobId, page)
+            );
+            if (!source)
+              throw permanent('PAGE_MISSING', `page ${page} is not in R2`);
+            const query = new URLSearchParams({
+              page: String(page),
+              profile: p.profile,
+              lang,
+            });
+            if (p.debugFailPages?.includes(page)) query.set('fail', '1');
+            const response = await ensureOk(
+              await callPipeline(env, `/tag-page?${query}`, {
+                method: 'POST',
+                headers: { 'content-type': 'application/pdf' },
+                body: await source.arrayBuffer(),
+              }),
+              `tag page ${page}`
+            );
+            const engine = response.headers.get('x-engine');
+            const version = response.headers.get('x-engine-version');
+            if (engine !== env.ENGINE_NAME || version !== env.ENGINE_VERSION) {
+              // The recipe names the engine; output from another one must not be cached under it.
+              throw permanent(
+                'ENGINE_VERSION_MISMATCH',
+                `expected ${env.ENGINE_NAME} ${env.ENGINE_VERSION}, got ${engine} ${version}`
+              );
             }
-          );
-          await db((tx) =>
-            updatePageTask(tx, p.jobId, page, {
-              status: 'succeeded',
-              attempts: ctx.attempt,
-              engineMs: Date.now() - began,
-            })
-          );
-          return { page, ok: true };
+            await env.PAGES.put(
+              taggedPageKey(p.tenantId, p.jobId, page),
+              await response.arrayBuffer(),
+              {
+                httpMetadata: { contentType: 'application/pdf' },
+              }
+            );
+            const engineMs = Date.now() - began;
+            await db((tx) =>
+              updatePageTask(tx, p.jobId, page, {
+                status: 'succeeded',
+                attempts: ctx.attempt,
+                engineMs,
+              })
+            );
+            await this.send(
+              jobEvent({
+                type: 'page.tagged',
+                ...base,
+                engine: engine ?? env.ENGINE_NAME,
+                duration_ms: engineMs,
+                detail: {
+                  engine_version: version,
+                  struct_elements: Number(
+                    response.headers.get('x-struct-elements') ?? 0
+                  ),
+                  ocr_required: response.headers.get('x-ocr-required') === '1',
+                },
+              })
+            );
+            return { page, ok: true };
+          } catch (error) {
+            await this.send(
+              jobEvent({
+                type: 'page.attempt_failed',
+                ...base,
+                duration_ms: Date.now() - began,
+                error_code: errorCodeOf(error),
+                detail: { message: errorMessageOf(error) },
+              })
+            );
+            throw error;
+          }
         }
       );
     } catch (error) {
@@ -460,13 +573,18 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               errorMessage: message,
             })
           );
-          await env.JOB_EVENTS.send({
-            type: 'page.failed',
-            job_id: p.jobId,
-            tenant_id: p.tenantId,
-            at: now(),
-            detail: { page, error_code: code },
-          });
+          await this.send(
+            jobEvent({
+              type: 'page.failed',
+              job_id: p.jobId,
+              tenant_id: p.tenantId,
+              step: `page ${page}`,
+              page,
+              engine: env.ENGINE_NAME,
+              error_code: code,
+              detail: { message },
+            })
+          );
           return { page, ok: false, errorCode: code };
         }
       );

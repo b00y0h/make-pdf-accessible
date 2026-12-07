@@ -1,5 +1,11 @@
-// A small test console served at / when ENVIRONMENT is local: upload a PDF, watch the job and
-// download the output. It calls the same /v1/jobs API as any client.
+// The local test console, served at / when ENVIRONMENT is local: upload a PDF, list jobs and
+// inspect one (step timings, pages with retries, veraPDF rule failures, the evidence check
+// and downloads). A developer tool, not the product: no sign-in, no styling beyond legible.
+// It reads only the public API: GET /v1/jobs and GET /v1/jobs/:id/inspect, whose shape is
+// JobInspection in inspection.ts, so the dashboard can render the same data.
+//
+// The page script lives in this template string: it must not contain backticks, "${" or
+// backslash escapes.
 export const consolePage = `<!doctype html>
 <html lang="en">
 <head>
@@ -7,25 +13,44 @@ export const consolePage = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Make PDF Accessible: local pipeline</title>
 <style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
-  body { max-width: 60rem; margin: 2rem auto; padding: 0 1rem; }
-  fieldset { border: 1px solid #8888; border-radius: .5rem; padding: 1rem; }
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.45; }
+  body { max-width: 80rem; margin: 1.5rem auto; padding: 0 1rem; }
+  fieldset { border: 1px solid #8888; border-radius: .5rem; padding: .75rem 1rem; }
   label { display: block; margin: .5rem 0 .25rem; font-weight: 600; }
   input, select, button { font: inherit; }
-  button { margin-top: 1rem; padding: .4rem 1rem; }
-  table { width: 100%; border-collapse: collapse; margin-top: 1rem; }
-  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #8884; }
+  button { margin-top: .75rem; padding: .3rem .9rem; }
+  table { width: 100%; border-collapse: collapse; margin: .5rem 0 1rem; font-size: .95em; }
+  th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #8884; vertical-align: top; }
+  code, pre, .mono { font-family: ui-monospace, monospace; font-size: .9em; overflow-wrap: anywhere; }
+  pre { overflow: auto; max-height: 30rem; padding: .5rem; border: 1px solid #8884; }
   .hint { font-size: .9em; opacity: .8; }
+  .bad { color: #c0392b; font-weight: 600; }
+  .good { color: #1e8449; font-weight: 600; }
+  .warn { color: #b9770e; font-weight: 600; }
+  .bar { position: relative; height: 1rem; min-width: 12rem; background: #8882; }
+  .bar span { position: absolute; top: 0; bottom: 0; background: #4a90e2; min-width: 2px; }
+  .bar span.failed { background: #c0392b; }
+  nav a { margin-right: 1rem; }
+  section { margin-top: 1.5rem; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; }
+  dt { font-weight: 600; }
+  dd { margin: 0; }
   :focus-visible { outline: 3px solid #4a90e2; outline-offset: 2px; }
 </style>
 </head>
 <body>
-<main>
+<header>
 <h1>Local remediation pipeline</h1>
+<nav aria-label="Console"><a href="#/">Jobs</a><a href="#/new">New job</a></nav>
+</header>
+<main id="main"></main>
+<p id="status" role="status" aria-live="polite" class="hint"></p>
+<template id="new-job">
+<h2>New job</h2>
 <p class="hint">Uploads go to <code>POST /v1/jobs</code>. The engine is the fake engine, so output is tagged but not PDF/UA compliant.</p>
 <form id="upload">
   <fieldset>
-    <legend>New job</legend>
+    <legend>Upload a PDF</legend>
     <label for="file">PDF file</label>
     <input id="file" name="file" type="file" accept="application/pdf" required>
     <label for="profile">Profile</label>
@@ -47,63 +72,219 @@ export const consolePage = `<!doctype html>
     <button type="submit">Upload and remediate</button>
   </fieldset>
 </form>
-<p id="status" role="status" aria-live="polite"></p>
-<h2>Jobs</h2>
-<table>
-  <caption class="hint">Refreshes every two seconds while a job is running.</caption>
-  <thead><tr><th scope="col">Created</th><th scope="col">Status</th><th scope="col">Pages</th><th scope="col">Cache hit</th><th scope="col">Output</th></tr></thead>
-  <tbody id="jobs"></tbody>
-</table>
-</main>
+</template>
 <script>
+const main = document.getElementById("main");
 const statusEl = document.getElementById("status");
-const tbody = document.getElementById("jobs");
-const done = new Set(["completed", "partial", "failed", "cancelled"]);
+const TERMINAL = new Set(["completed", "partial", "failed", "cancelled"]);
 let timer;
 
-function cell(row, content) {
-  const td = document.createElement("td");
-  if (content instanceof Node) td.append(content); else td.textContent = content;
-  row.append(td);
-}
-
-async function refresh() {
-  const res = await fetch("/v1/jobs");
-  const { jobs } = await res.json();
-  tbody.replaceChildren();
-  for (const job of jobs) {
-    const tr = document.createElement("tr");
-    cell(tr, new Date(job.created_at).toLocaleTimeString());
-    cell(tr, job.status + (job.error ? " (" + job.error.code + ")" : ""));
-    const failed = job.failed_pages.length ? ", failed: " + job.failed_pages.join(", ") : "";
-    cell(tr, (job.page_count ?? "?") + failed);
-    cell(tr, job.cache_hit ? "yes" : "no");
-    if (job.links.output) {
-      const a = document.createElement("a");
-      a.href = job.links.output;
-      a.textContent = "Download PDF";
-      cell(tr, a);
-    } else {
-      cell(tr, "");
-    }
-    tbody.append(tr);
+// h("tag", {attr: value}, child, ...): children are nodes, strings or arrays of them.
+function h(tag, attrs, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style") el.setAttribute("style", v);
+    else el.setAttribute(k, v === true ? "" : v);
   }
+  for (const c of children.flat(Infinity)) {
+    if (c === null || c === undefined || c === false) continue;
+    el.append(c instanceof Node ? c : String(c));
+  }
+  return el;
+}
+const link = (href, text) => href ? h("a", { href }, text) : "";
+const fmtMs = (ms) => ms === null || ms === undefined ? "" : ms < 1000 ? ms + " ms" : (ms / 1000).toFixed(2) + " s";
+const fmtTime = (t) => t ? new Date(t).toLocaleTimeString() : "";
+const yes = (v, good, bad) => v === true ? h("span", { class: "good" }, good || "yes") : v === false ? h("span", { class: "bad" }, bad || "no") : "n/a";
+const statusTag = (s) => h("span", { class: ["failed", "error"].includes(s) ? "bad" : ["partial", "running", "not_run"].includes(s) ? "warn" : ["done", "completed", "succeeded", "run"].includes(s) ? "good" : "" }, s);
+function table(caption, head, rows) {
+  return h("table", {},
+    caption ? h("caption", { class: "hint" }, caption) : "",
+    h("thead", {}, h("tr", {}, head.map((c) => h("th", { scope: "col" }, c)))),
+    h("tbody", {}, rows.map((r) => h("tr", {}, r.map((c) => h("td", {}, c))))));
+}
+function schedule(fn, again) {
   clearTimeout(timer);
-  if (jobs.some((j) => !done.has(j.status))) timer = setTimeout(refresh, 2000);
+  if (again) timer = setTimeout(fn, 2000);
 }
 
-document.getElementById("upload").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  statusEl.textContent = "Uploading…";
-  const res = await fetch("/v1/jobs", { method: "POST", body: new FormData(event.target) });
+async function getJson(url) {
+  const res = await fetch(url);
   const body = await res.json();
-  statusEl.textContent = res.ok
-    ? (body.cache_hit ? "Served from the cache: job " : "Job started: ") + body.id
-    : "Upload failed: " + body.error_code + ", " + body.message;
-  refresh();
-});
+  if (!res.ok) throw new Error((body.error_code || res.status) + ": " + (body.message || ""));
+  return body;
+}
 
-refresh();
+// ---- job list ----
+async function showJobs() {
+  const { jobs } = await getJson("/v1/jobs");
+  const rows = jobs.map((job) => {
+    const took = job.started_at && job.completed_at ? Date.parse(job.completed_at) - Date.parse(job.started_at) : null;
+    const v = job.validation || {};
+    return [
+      link("#/jobs/" + job.id, job.id.slice(0, 8)),
+      fmtTime(job.created_at),
+      [statusTag(job.status), job.error ? " " + job.error.code : ""],
+      (job.page_count ?? "?") + (job.failed_pages.length ? " (failed: " + job.failed_pages.join(", ") + ")" : ""),
+      job.cache_hit ? "yes" : "no",
+      fmtMs(took),
+      v.status === "run" ? yes(v.compliant, "compliant", "not compliant") : (v.status || ""),
+      link(job.links.output, "Output PDF"),
+    ];
+  });
+  main.replaceChildren(
+    h("h2", {}, "Jobs"),
+    jobs.length ? table("Newest first. Refreshes every two seconds while a job is running.",
+      ["Job", "Created", "Status", "Pages", "Cache hit", "Took", "veraPDF", "Download"], rows)
+      : h("p", {}, "No jobs yet. ", link("#/new", "Upload a PDF"), "."));
+  schedule(route, jobs.some((j) => !TERMINAL.has(j.status)));
+}
+
+// ---- one job ----
+function stepsSection(x) {
+  const start = x.steps.find((s) => s.started_at);
+  const t0 = start ? Date.parse(start.started_at) : 0;
+  const ends = x.steps.map((s) => s.finished_at ? Date.parse(s.finished_at) : Date.now());
+  const span = Math.max(1, Math.max(...ends) - t0);
+  const rows = x.steps.map((s) => {
+    const from = s.started_at ? Date.parse(s.started_at) - t0 : null;
+    const to = s.finished_at ? Date.parse(s.finished_at) - t0 : from !== null ? Date.now() - t0 : null;
+    const bar = from === null ? "" : h("div", { class: "bar", "aria-hidden": "true" },
+      h("span", { class: s.status === "failed" ? "failed" : "", style: "left:" + (100 * from / span) + "%;width:" + (100 * (to - from) / span) + "%" }));
+    const extra = Object.entries(s.detail || {}).map(([k, v]) => k + " " + v).join(", ");
+    return [s.step, statusTag(s.status), s.attempts > 1 ? h("span", { class: "warn" }, s.attempts) : s.attempts,
+      from === null ? "" : "+" + fmtMs(from), fmtMs(s.duration_ms), bar,
+      [s.error_code ? h("span", { class: "bad" }, s.error_code) : "", s.error_message ? " " + s.error_message : "", extra]];
+  });
+  return h("section", { "aria-labelledby": "h-steps" }, h("h3", { id: "h-steps" }, "Steps"),
+    table("Times are from the first step's start. A step with more than one attempt was retried.",
+      ["Step", "Status", "Attempts", "Started", "Took", "Timeline", "Detail"], rows));
+}
+
+function pagesSection(x) {
+  const engines = [...new Set(x.pages.flatMap((p) => p.runs.map((r) => r.engine)))];
+  const ps = x.page_summary;
+  const head = ["Page", "Status", "Attempts"];
+  for (const e of engines) head.push(e + ": result", e + ": took", e + ": elements");
+  head.push("Error", "Files");
+  const rows = x.pages.map((p) => {
+    const row = [p.page, statusTag(p.status), p.retried ? h("span", { class: "warn" }, p.attempts + " (retried)") : p.attempts];
+    for (const e of engines) {
+      const r = p.runs.find((run) => run.engine === e);
+      if (!r) { row.push("", "", ""); continue; }
+      const tries = r.attempts.length > 1 || r.status === "failed"
+        ? h("details", {}, h("summary", {}, statusTag(r.status)),
+            h("ol", {}, r.attempts.map((a) => h("li", {}, a.outcome + " after " + fmtMs(a.duration_ms) + (a.error_code ? ": " + a.error_code : "") + (a.error_message ? " " + a.error_message : "")))))
+        : statusTag(r.status);
+      row.push(tries, fmtMs(r.duration_ms), r.struct_elements ?? "");
+    }
+    row.push(p.error_code ? [h("span", { class: "bad" }, p.error_code), " ", p.error_message || ""] : "",
+      [link(p.links.source, "source"), p.links.tagged ? " " : "", link(p.links.tagged, "tagged")]);
+    return row;
+  });
+  return h("section", { "aria-labelledby": "h-pages" }, h("h3", { id: "h-pages" }, "Pages"),
+    h("p", {}, ps.total + " pages: " + ps.succeeded + " tagged, ", ps.failed ? h("span", { class: "bad" }, ps.failed + " failed") : "0 failed",
+      ", " + ps.retried + " retried. At most " + ps.max_in_flight + " in flight at once."),
+    x.pages.length ? table("One column group per engine, so engines can be compared page by page.", head, rows) : h("p", { class: "hint" }, "No pages yet."));
+}
+
+function validationSection(x) {
+  const v = x.validation;
+  const body = [h("dl", {},
+    h("dt", {}, "Status"), h("dd", {}, statusTag(v.status), v.reason ? " " + v.reason : ""),
+    h("dt", {}, "Compliant"), h("dd", {}, yes(v.compliant)),
+    h("dt", {}, "Validator"), h("dd", {}, v.validator ? v.validator.name + " " + v.validator.version + (v.flavour ? ", profile " + v.flavour : "") : "none"),
+    h("dt", {}, "Rules"), h("dd", {}, v.failed_rules === null ? "" : (v.passed_rules ?? "?") + " passed, " + v.failed_rules + " failed"),
+    h("dt", {}, "Checks"), h("dd", {}, v.failed_checks === null ? "" : (v.passed_checks ?? "?") + " passed, " + v.failed_checks + " failed"),
+    h("dt", {}, "Report"), h("dd", {}, link(x.links.validation, "veraPDF report (JSON)") || "none"))];
+  if (v.failures.length) {
+    body.push(table("Failed rules, most failed checks first.", ["Clause", "Test", "Failed checks", "Description", "Specification"],
+      v.failures.map((f) => [f.clause, f.test_number, f.failed_checks, f.description, f.specification])));
+  }
+  return h("section", { "aria-labelledby": "h-val" }, h("h3", { id: "h-val" }, "Validation"), body);
+}
+
+function evidenceSection(x) {
+  const e = x.evidence;
+  if (e.status !== "run") return h("section", { "aria-labelledby": "h-ev" }, h("h3", { id: "h-ev" }, "Evidence pack"), h("p", {}, "Not written for this job."));
+  const c = e.check || {};
+  const body = [h("dl", {},
+    h("dt", {}, "Prefix"), h("dd", { class: "mono" }, e.evidence_prefix),
+    h("dt", {}, "Manifest SHA-256"), h("dd", { class: "mono" }, e.manifest_sha256),
+    h("dt", {}, "Retained until"), h("dd", {}, e.retain_until ? new Date(e.retain_until).toLocaleDateString() : ""),
+    h("dt", {}, "Signature"), h("dd", {}, c.checked ? [yes(c.signature_valid, "valid", "INVALID"), " (" + c.signature_alg + ", key " + c.signing_key + ")"] : h("span", { class: "bad" }, "not checked: " + (c.error || "unknown"))),
+    h("dt", {}, "Pack files"), h("dd", {}, c.checked ? [c.files_checked.length + " match", c.files_mismatched.length ? h("span", { class: "bad" }, ", mismatched: " + c.files_mismatched.join(", ")) : "", c.files_missing.length ? h("span", { class: "bad" }, ", missing: " + c.files_missing.join(", ")) : ""] : ""),
+    h("dt", {}, "Overall"), h("dd", {}, c.checked ? yes(c.ok, "verified", "FAILED") : ""))];
+  if (c.artifacts && c.artifacts.length) {
+    body.push(table("Artifacts the manifest lists, compared with the copies in R2.", ["Path", "Bytes", "SHA-256", "Matches R2"],
+      c.artifacts.map((a) => [h("span", { class: "mono" }, a.path), a.bytes, h("span", { class: "mono" }, a.sha256.slice(0, 16) + "…"), yes(a.matches)])));
+  }
+  if (c.manifest) body.push(h("details", {}, h("summary", {}, "Manifest"), h("pre", {}, JSON.stringify(c.manifest, null, 2))));
+  return h("section", { "aria-labelledby": "h-ev" }, h("h3", { id: "h-ev" }, "Evidence pack"), body);
+}
+
+function eventsSection(x) {
+  return h("section", { "aria-labelledby": "h-events" }, h("details", {}, h("summary", { id: "h-events" }, "All events (" + x.events.length + ")"),
+    table("", ["Time", "Type", "Step", "Attempt", "Engine", "Took", "Error"],
+      x.events.map((e) => [fmtTime(e.at) + "." + String(new Date(e.at).getMilliseconds()).padStart(3, "0"), e.type, e.step || "", e.attempt ?? "", e.engine || "", fmtMs(e.duration_ms), e.error_code || ""]))));
+}
+
+async function showJob(id) {
+  const x = await getJson("/v1/jobs/" + encodeURIComponent(id) + "/inspect");
+  const j = x.job;
+  const d = x.document || {};
+  const took = j.started_at && j.completed_at ? Date.parse(j.completed_at) - Date.parse(j.started_at) : null;
+  // Keep open disclosures open across the two-second refresh.
+  const open = new Set([...main.querySelectorAll("details[open] > summary")].map((s) => s.textContent));
+  main.replaceChildren(
+    h("p", {}, link("#/", "All jobs")),
+    h("h2", {}, "Job ", h("span", { class: "mono" }, j.id)),
+    h("dl", {},
+      h("dt", {}, "Status"), h("dd", {}, statusTag(j.status), j.error ? [" ", h("span", { class: "bad" }, j.error.code), " " + (j.error.message || "")] : ""),
+      h("dt", {}, "Document"), h("dd", {}, (d.filename || d.title || "untitled") + (d.byte_size ? ", " + Math.round(d.byte_size / 1024) + " KB" : "") + (d.document_class ? ", " + d.document_class : "")),
+      h("dt", {}, "Profile"), h("dd", {}, j.profile),
+      h("dt", {}, "Engine"), h("dd", {}, j.engine ? j.engine.name + " " + j.engine.version : ""),
+      h("dt", {}, "Cache hit"), h("dd", {}, j.cache_hit ? "yes: served from an earlier job's output, nothing ran" : "no"),
+      h("dt", {}, "Created"), h("dd", {}, new Date(j.created_at).toLocaleString()),
+      h("dt", {}, "Took"), h("dd", {}, fmtMs(took)),
+      h("dt", {}, "SHA-256"), h("dd", { class: "mono" }, j.source_sha256),
+      h("dt", {}, "Recipe"), h("dd", { class: "mono" }, j.recipe),
+      h("dt", {}, "Downloads"), h("dd", {}, [link(x.links.original, "Original PDF"), " ", link(x.links.output, "Output PDF"), " ", link(x.links.validation, "veraPDF report"), " ", link(x.links.self, "This view as JSON")])),
+    stepsSection(x), pagesSection(x), validationSection(x), evidenceSection(x), eventsSection(x));
+  for (const s of main.querySelectorAll("details > summary")) if (open.has(s.textContent)) s.parentElement.open = true;
+  schedule(route, !TERMINAL.has(j.status));
+}
+
+// ---- new job ----
+function showNew() {
+  main.replaceChildren(document.getElementById("new-job").content.cloneNode(true));
+  document.getElementById("upload").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    statusEl.textContent = "Uploading…";
+    const res = await fetch("/v1/jobs", { method: "POST", body: new FormData(event.target) });
+    const body = await res.json();
+    if (!res.ok) { statusEl.textContent = "Upload failed: " + body.error_code + ", " + body.message; return; }
+    statusEl.textContent = body.cache_hit ? "Served from the cache." : "Job started.";
+    location.hash = "#/jobs/" + body.id;
+  });
+  schedule(route, false);
+}
+
+async function route() {
+  const hash = location.hash || "#/";
+  try {
+    if (hash.startsWith("#/jobs/")) await showJob(hash.slice(7));
+    else if (hash === "#/new") showNew();
+    else await showJobs();
+  } catch (error) {
+    main.replaceChildren(h("p", { class: "bad" }, "Could not load: " + error.message));
+    schedule(route, false);
+  }
+}
+window.addEventListener("hashchange", () => { statusEl.textContent = ""; route(); });
+route();
 </script>
 </body>
 </html>

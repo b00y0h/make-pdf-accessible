@@ -41,6 +41,7 @@ TENANT_TABLES = (
     "idempotency_keys",
     "demo_sessions",
     "api_records",
+    "job_events",
 )
 
 
@@ -155,5 +156,11 @@ def build_tenant(engine: Engine, label: str) -> TenantGraph:
             "INSERT INTO api_records (tenant_id, collection, id, data)"
             " VALUES (:t, 'ai_feedback', :rid, '{}')",
             rid=f"feedback-{label}",
+        )
+        run(
+            conn,
+            "INSERT INTO job_events (id, tenant_id, job_id, type, step, at)"
+            " VALUES (:e, :t, :j, 'step.finished', 'split', now())",
+            e=uuid.uuid4(),
         )
     return TenantGraph(tenant_id, user_id, document_id, job_id, api_key)

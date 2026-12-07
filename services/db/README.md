@@ -105,6 +105,7 @@ Alembic, with each revision running a plain SQL file from
 | `0001_core`           | `app_rw`; `tenants`, `users`, `user_identities`, `memberships`, `api_keys`; context helpers and policies                                                                                                                                                                        |
 | `0002_documents_jobs` | `documents`, `jobs`, `page_tasks`, `artifact_index`, `artifacts`, `review_items`, `evidence_packs`, `document_locations`, `idempotency_keys`                                                                                                                                    |
 | `0003_api_cutover`    | The columns the existing API reads on `documents` and `api_keys` (`documents.sha256` becomes nullable until the bytes are hashed); `demo_sessions`; `api_records` (alt text, AI feedback and calibration, client registrations); the `public-demo` tenant for anonymous uploads |
+| `0004_job_events`     | `job_events`: the job timeline the job-events Queue consumer mirrors (stage, page attempt and retry events, with timings and the engine per page)                                                                                                                               |
 
 To add one: write `sql/NNNN_name.sql` and a revision file beside the others
 (copy one; `down_revision` is the previous revision). Every new table needs
