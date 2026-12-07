@@ -395,6 +395,19 @@ def test_advisor_and_layout_selection_from_env(
     monkeypatch.setenv("MPA_INHOUSE_LAYOUT", "crystal-ball")
     with pytest.raises(EngineError):
         layout_from_env()
+    # The default is hybrid where Docling is installed, else the heuristic.
+    monkeypatch.delenv("MPA_INHOUSE_LAYOUT")
+    try:
+        import docling  # noqa: F401
+
+        expected = "hybrid"
+    except ImportError:
+        expected = "heuristic"
+    assert layout_from_env().name == expected
+    if expected == "heuristic":
+        monkeypatch.setenv("MPA_INHOUSE_LAYOUT", "hybrid")
+        with pytest.raises(EngineError):
+            layout_from_env()
 
 
 # --- Docling mapping (docling-core only; the models are not needed) -------------------------

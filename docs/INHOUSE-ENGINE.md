@@ -125,12 +125,43 @@ MPA_INHOUSE_LAYOUT=hybrid python eval/run_eval.py --engines inhouse \
     --validator-url http://127.0.0.1:8090 --out /tmp/eval-hybrid
 ```
 
+## Memory and cost
+
+`hybrid` is the default layout wherever Docling is installed (`MPA_INHOUSE_LAYOUT=auto`):
+the pipeline image bakes Docling's models in and runs offline, and `make local` installs the
+`layout` extra (about 1 GB of downloads on the first run). `MPA_INHOUSE_LAYOUT=heuristic`
+turns it off.
+
+Docling holds about 2 GB of memory while it tags a page and the image is about 3 GB, so the
+`pipeline` Container is `standard-1` (1/2 vCPU, 4 GiB, 8 GB disk) in
+`infra/alchemy/src/config.ts` and `workers/pipeline/wrangler.jsonc`. The **Docling layout
+eval** workflow's `pipeline-image` job builds the image and tags pages in it under the same
+limits, and reports seconds a page and peak memory in its annotations.
+
+Cloudflare bills Containers by the 10 ms while they run
+([pricing](https://developers.cloudflare.com/containers/pricing/)): $0.000020 per vCPU-second
+actually used, $0.0000025 per GiB-second and $0.00000007 per GB-second of disk provisioned.
+For `standard-1` that is at most about $0.000021 a second while busy and $0.0000106 a
+second while idle and awake. Estimates, before any deployment:
+
+| | Heuristic on `lite` (before) | Hybrid on `standard-1` (now) |
+| --- | --- | --- |
+| Time a page | about 0.2 s | TIMING |
+| Cost a page | under $0.000001 | PERPAGE |
+| Each wake (5 min idle before sleep, `sleepAfter`) | about $0.0002 | about $0.003 |
+| Loading the models on a cold start | none | COLD |
+
+A busy month of 100,000 pages would be about MONTH plus the wakes, against the PRD's
+target of $0.055 a page for the whole job, so the Container stays a small part of the cost
+of a page. The $5 Workers Paid plan includes 25 GiB-hours of memory a month, which at
+4 GiB is about 6 hours of Container time (FREEPAGES pages, fewer with idle tails); after that
+the rates above apply. A busy queue keeps instances awake, so the idle tail matters only for
+sparse traffic; shortening `sleepAfter` would cut it at the price of more cold starts.
+
 ## Next steps
 
-1. Make `hybrid` the default layout where the `layout` extra is installed if it beats the
-   heuristic on the held-out set, and size the container for Docling (CPU, about 2 GB RAM).
-2. Grow the held-out set again before the next round of changes; move documents to `seen`
+1. Grow the held-out set again before the next round of changes; move documents to `seen`
    once their results inform a change.
-3. Run the eval with the OCR step for scans, and the Claude advisor on a dev machine.
-4. Route by difficulty: our engine for pages it handles, PDFix (Spec 3) for what the checks
+2. Run the eval with the OCR step for scans, and the Claude advisor on a dev machine.
+3. Route by difficulty: our engine for pages it handles, PDFix (Spec 3) for what the checks
    flag, once PDFix is wired in.

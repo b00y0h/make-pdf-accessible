@@ -8,14 +8,15 @@ writes a PDF/UA structure tree with pikepdf.
 
 Layout providers (``MPA_INHOUSE_LAYOUT``):
 
-- ``heuristic`` (default): built in, no model. Headings, paragraphs, lists,
+- ``auto`` (default): ``hybrid`` when Docling is installed (the pipeline
+  image installs it and sets ``hybrid`` explicitly), else ``heuristic``.
+- ``heuristic``: built in, no model. Headings, paragraphs, lists,
   figures, captions, running headers and footers, columns. No tables.
 - ``docling``: IBM's open Docling layout and table models (MIT code, models
   downloaded from Hugging Face on first use). Needs the ``layout`` extra.
 - ``hybrid``: Docling's regions, with the heuristic's tables where its cells
   hold more of the text, its reading order and its running heads
   (``layout_hybrid``). Needs the ``layout`` extra.
-- ``auto``: ``docling`` when it is installed, else ``heuristic``.
 
 Advisor (``MPA_INHOUSE_ADVISOR``): ``off`` (default), ``canned`` (answers read
 from ``MPA_INHOUSE_CANNED_DIR``, no network), ``anthropic`` or ``bedrock`` (real
@@ -75,19 +76,26 @@ def _save(pdf: Pdf) -> bytes:
 
 
 def layout_from_env() -> LayoutProvider:
-    choice = os.environ.get("MPA_INHOUSE_LAYOUT", "heuristic").strip().lower()
-    if choice in ("docling", "auto"):
+    choice = os.environ.get("MPA_INHOUSE_LAYOUT", "auto").strip().lower()
+    if choice == "auto":
+        # Hybrid where Docling is installed (the pipeline image), else the heuristic.
+        try:
+            from mpa_pipeline.engines.inhouse.layout_hybrid import HybridLayout
+
+            return HybridLayout()
+        except ImportError:
+            return HeuristicLayout()
+    if choice == "docling":
         try:
             from mpa_pipeline.engines.inhouse.layout_docling import DoclingLayout
 
             return DoclingLayout()
         except ImportError:
-            if choice == "docling":
-                raise EngineError(
-                    "ENGINE_NOT_CONFIGURED",
-                    "MPA_INHOUSE_LAYOUT=docling needs the layout extra: "
-                    "pip install 'mpa-pipeline[layout]'",
-                ) from None
+            raise EngineError(
+                "ENGINE_NOT_CONFIGURED",
+                "MPA_INHOUSE_LAYOUT=docling needs the layout extra: "
+                "pip install 'mpa-pipeline[layout]'",
+            ) from None
     elif choice == "hybrid":
         try:
             from mpa_pipeline.engines.inhouse.layout_hybrid import HybridLayout

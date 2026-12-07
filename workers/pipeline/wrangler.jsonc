@@ -81,6 +81,11 @@
       "class_name": "PipelineContainer",
       "image": "../../services/pipeline/Dockerfile.pipeline",
       "image_build_context": "../../services/pipeline",
+      // standard-1: 1/2 vCPU, 4 GiB, 8 GB disk. The in-house engine's hybrid layout runs
+      // Docling, which holds about 2 GB while it works, and the image (CPU PyTorch plus the
+      // baked-in models) is about 3 GB; lite and basic are too small. Matches
+      // infra/alchemy/src/config.ts. Cost per page: docs/INHOUSE-ENGINE.md.
+      "instance_type": "standard-1",
       "max_instances": 4
     }
   ],

@@ -25,7 +25,8 @@
 # (default inhouse when ENGINE is fake, else fake; COMPARE= turns it off):
 #   make local                          fake, with the in-house engine beside it
 #   make local ENGINE=inhouse COMPARE=  the in-house engine alone
-# The in-house engine reads MPA_INHOUSE_LAYOUT (heuristic, docling: needs the layout extra) and
+# The in-house engine reads MPA_INHOUSE_LAYOUT (default hybrid: Docling plus the heuristic, installed
+# here on first run; heuristic skips Docling; docling) and
 # MPA_INHOUSE_ADVISOR (off, canned, anthropic, bedrock: the last two call Claude and cost money).
 #
 # OCR needs the tesseract binary (brew install tesseract); without it scanned pages are tagged
@@ -133,14 +134,22 @@ if [ ! -x "$VENV/bin/python" ]; then
     "$PYTHON" -m venv "$VENV"
   fi
 fi
+# The in-house engine's default layout is hybrid, which needs Docling (the layout extra: about
+# 1 GB of PyTorch and Docling the first time, then its models from Hugging Face on the first
+# page). MPA_INHOUSE_LAYOUT=heuristic make local skips it.
+extras="dev,aws"
 stamp="$VENV/.installed"
+if [ "${MPA_INHOUSE_LAYOUT:-auto}" != "heuristic" ]; then
+  extras="dev,aws,layout"
+  stamp="$VENV/.installed-layout"
+fi
 if [ ! -f "$stamp" ] || [ "$PIPELINE/pyproject.toml" -nt "$stamp" ]; then
-  say "Installing services/pipeline into its venv"
+  say "Installing services/pipeline[$extras] into its venv"
   if [ -n "$UV" ]; then
-    "$UV" pip install --quiet --python "$VENV/bin/python" -e "$PIPELINE[dev,aws]"
+    "$UV" pip install --quiet --python "$VENV/bin/python" -e "$PIPELINE[$extras]"
   else
     "$VENV/bin/python" -m pip install --quiet --upgrade pip
-    "$VENV/bin/python" -m pip install --quiet -e "$PIPELINE[dev,aws]"
+    "$VENV/bin/python" -m pip install --quiet -e "$PIPELINE[$extras]"
   fi
   touch "$stamp"
 fi

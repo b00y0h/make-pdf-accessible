@@ -21,7 +21,18 @@ WORKDIR /app
 
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install ".[aws,ocr,llm]"
+# The in-house engine's hybrid layout needs Docling (the `layout` extra). CPU-only PyTorch
+# keeps the image small enough for the instance disk (no CUDA wheels).
+RUN pip install --extra-index-url https://download.pytorch.org/whl/cpu ".[aws,ocr,llm,layout]"
+
+# Docling's layout and table models are baked into the image at build time, so a Container
+# never downloads anything at run time (HF_HUB_OFFLINE). Docling holds about 2 GB of memory
+# while it runs: the Container needs instance type standard-1 (4 GiB) or larger.
+ENV HF_HOME=/app/hf-cache \
+    MPA_INHOUSE_LAYOUT=hybrid
+RUN python -m mpa_pipeline.engines.inhouse.layout_docling \
+    && chmod -R a+rX /app/hf-cache
+ENV HF_HUB_OFFLINE=1
 
 USER pipeline
 EXPOSE 8080

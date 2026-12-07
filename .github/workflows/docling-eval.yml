@@ -17,6 +17,8 @@ on:
       - 'services/pipeline/src/mpa_pipeline/tasks/split.py'
       - 'services/pipeline/eval/**'
       - 'services/pipeline/pyproject.toml'
+      - 'services/pipeline/Dockerfile.pipeline'
+      - 'services/pipeline/scripts/image_smoke.py'
       - '.github/workflows/docling-eval.yml'
   workflow_dispatch:
 
@@ -92,3 +94,44 @@ jobs:
       - name: Validator logs
         if: failure()
         run: docker compose --profile pipeline logs validator-verapdf
+
+  # The pipeline Container image with Docling baked in: builds it, tags pages with the
+  # in-house engine's hybrid layout offline, and reports image size, seconds a page and peak
+  # memory, which size the Container (standard-1, 4 GiB) and its cost per page.
+  pipeline-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Build the pipeline image
+        run: docker build -f services/pipeline/Dockerfile.pipeline -t mpa-pipeline:ci services/pipeline
+
+      - name: Start it offline, limited to standard-1 (1/2 vCPU, 4 GiB)
+        run: |
+          docker run -d --name pipeline --cpus 0.5 --memory 4g -p 8080:8080 \
+            -e MPA_ENGINE=inhouse mpa-pipeline:ci
+          for _ in $(seq 1 120); do
+            curl -sf http://127.0.0.1:8080/healthz >/dev/null && exit 0
+            sleep 1
+          done
+          docker logs pipeline
+          exit 1
+
+      - name: Tag pages with the hybrid layout
+        run: |
+          pip install -e services/pipeline
+          (while true; do docker stats --no-stream --format '{{.MemUsage}}' pipeline >> "$RUNNER_TEMP/mem.txt"; sleep 1; done) &
+          python services/pipeline/scripts/image_smoke.py http://127.0.0.1:8080
+          size=$(docker image inspect mpa-pipeline:ci --format '{{.Size}}')
+          peak=$(python -c "import re,sys;v=[float(re.match(r'([\d.]+)(\w+)',l).group(1))*(1024 if l.split('/')[0].strip().endswith('GiB') else 1) for l in open(sys.argv[1]) if l.strip()];print(f'{max(v):.0f} MiB')" "$RUNNER_TEMP/mem.txt")
+          echo "::notice title=image size and memory::image $((size / 1000000)) MB; peak memory $peak"
+
+      - name: Container logs
+        if: always()
+        run: docker logs pipeline || true

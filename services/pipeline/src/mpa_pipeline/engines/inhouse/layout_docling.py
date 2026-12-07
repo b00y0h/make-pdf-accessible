@@ -142,3 +142,19 @@ class DoclingLayout:
             DocumentStream(name="page.pdf", stream=io.BytesIO(page_pdf))
         )
         return layout_from_docling(result.document, content)
+
+
+def prefetch_models() -> None:
+    """Download Docling's models now (the pipeline image does this at build time).
+
+    Builds the PDF pipeline once, which fetches the layout and table models into
+    the Hugging Face cache (``HF_HOME``); at run time the image sets
+    ``HF_HUB_OFFLINE=1`` so nothing is downloaded per request.
+    """
+    from docling.datamodel.base_models import InputFormat
+
+    DoclingLayout()._converter.initialize_pipeline(InputFormat.PDF)
+
+
+if __name__ == "__main__":
+    prefetch_models()
