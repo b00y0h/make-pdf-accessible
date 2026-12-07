@@ -60,6 +60,11 @@ fi
 for stage in dev staging prod; do plan stacks/platform.ts "$stage"; done
 for stage in dev staging prod; do plan stacks/marketing.ts "$stage"; done
 for stage in dev staging prod; do plan stacks/api.ts "$stage"; done
+# The pipeline stack binds the platform stack's buckets by name; offline they "exist".
+for stage in dev staging prod; do
+  MPA_OFFLINE_R2_BUCKETS="$(printf 'pdf-accessibility-%s-%s,' "$stage" incoming "$stage" originals "$stage" artifacts "$stage" pages)" \
+    plan stacks/pipeline.ts "$stage"
+done
 plan stacks/marketing-preview.ts dev
 
 if [ "$status" -ne 0 ]; then

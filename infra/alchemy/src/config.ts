@@ -54,7 +54,8 @@ export type ContainerName =
   | "validator-verapdf"
   | "validator-html"
   | "ocr"
-  | "pipeline";
+  | "pipeline"
+  | "crawler";
 
 export interface EnvironmentConfig {
   readonly name: EnvironmentName;
@@ -135,6 +136,8 @@ const containersFor = (scale: number): Record<ContainerName, ContainerSizing> =>
   "validator-html": { instanceType: "basic", maxInstances: 5 * scale },
   ocr: { instanceType: "standard-1", maxInstances: 10 * scale },
   pipeline: { instanceType: "standard-1", maxInstances: 10 * scale },
+  // Network-bound: one batch of a crawl per request (services/crawler).
+  crawler: { instanceType: "basic", maxInstances: 2 * scale },
 });
 
 export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {

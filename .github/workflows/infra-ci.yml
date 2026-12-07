@@ -13,12 +13,14 @@ on:
     paths:
       - 'infra/alchemy/**'
       - 'workers/edge/**'
+      - 'workers/pipeline/**'
       - '.github/workflows/infra-ci.yml'
   push:
     branches: [main]
     paths:
       - 'infra/alchemy/**'
       - 'workers/edge/**'
+      - 'workers/pipeline/**'
       - '.github/workflows/infra-ci.yml'
   workflow_dispatch:
     inputs:
@@ -41,6 +43,7 @@ on:
           - account
           - marketing
           - api
+          - pipeline
           - marketing-preview
       action:
         description: 'plan reads the real account with the plan role; deploy changes it'
@@ -50,6 +53,11 @@ on:
         options:
           - plan
           - deploy
+      test_api_key_sha256:
+        description: 'pipeline only, optional: SHA-256 (hex) of an API key for the dev-test tenant; the key itself never goes in'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -94,6 +102,7 @@ jobs:
         run: |
           pnpm install --ignore-workspace --frozen-lockfile
           (cd ../../workers/edge && pnpm install --ignore-workspace --frozen-lockfile)
+          (cd ../../workers/pipeline && pnpm install --ignore-workspace --frozen-lockfile)
           python -m pip install "moto[server]==${MOTO_VERSION}"
 
       - name: Typecheck
@@ -181,6 +190,40 @@ jobs:
         working-directory: workers/edge
         run: pnpm install --ignore-workspace --frozen-lockfile
 
+      - name: Install the pipeline Worker
+        if: inputs.stack == 'pipeline'
+        working-directory: workers/pipeline
+        run: pnpm install --ignore-workspace --frozen-lockfile
+
+      - uses: actions/setup-python@v7
+        if: inputs.stack == 'pipeline'
+        with:
+          python-version: '3.12'
+
+      # The pipeline stack needs the database migrated and the app role's URLs (mpa_db.deployed
+      # derives them from DATABASE_MIGRATOR_URL). A plan only reads; a deploy migrates first.
+      - name: Migrate the database and export the app URLs
+        if: inputs.stack == 'pipeline'
+        working-directory: .
+        env:
+          DATABASE_MIGRATOR_URL: ${{ secrets.DATABASE_MIGRATOR_URL }}
+          ACTION: ${{ inputs.action }}
+          TEST_KEY_SHA256: ${{ inputs.test_api_key_sha256 }}
+        run: |
+          if [ -z "$DATABASE_MIGRATOR_URL" ]; then
+            echo "::error::DATABASE_MIGRATOR_URL is not set on the ${{ inputs.environment }}-infrastructure environment."
+            exit 1
+          fi
+          python -m pip install --quiet ./services/db
+          if [ "$ACTION" = deploy ]; then
+            mpa-db deploy
+            if [ -n "$TEST_KEY_SHA256" ]; then
+              mpa-db provision-test-tenant --slug dev-test --name "Dev test tenant" \
+                --plan team --api-key-sha256 "$TEST_KEY_SHA256"
+            fi
+          fi
+          mpa-db app-env
+
       - name: Build the marketing site
         if: inputs.stack == 'marketing'
         working-directory: .
@@ -201,7 +244,7 @@ jobs:
           # The api stack binds it to the edge Worker as a secret (leads to Attio); unset = off.
           ATTIO_API_KEY: ${{ inputs.stack == 'api' && secrets.ATTIO_API_KEY || '' }}
         run: |
-          if [ "$STACK" = platform ] || [ "$STACK" = marketing ] || [ "$STACK" = api ]; then
+          if [ "$STACK" = platform ] || [ "$STACK" = marketing ] || [ "$STACK" = api ] || [ "$STACK" = pipeline ]; then
             if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
               echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set on the ${{ inputs.environment }}-infrastructure environment (infra/alchemy/README.md, Cloudflare)."
               exit 1
@@ -228,3 +271,17 @@ jobs:
             ORIGIN="https://pdf-accessibility-$STAGE-marketing.pdf-accessible-nonprod.workers.dev"
           fi
           node scripts/smoke-api.mjs "$API" "$ORIGIN"
+
+      - name: Smoke-test the pipeline
+        if: inputs.stack == 'pipeline' && inputs.action == 'deploy' && inputs.environment != 'prod'
+        working-directory: .
+        env:
+          STAGE: ${{ steps.target.outputs.stage }}
+          DATABASE_MIGRATOR_URL: ${{ secrets.DATABASE_MIGRATOR_URL }}
+        run: |
+          # A small crawl of this environment's marketing site and a one-page remediation, as
+          # the ci-smoke tenant (its API key is derived and masked; mpa_db.deployed).
+          SITE="https://pdf-accessibility-$STAGE-marketing.pdf-accessible-nonprod.workers.dev"
+          mpa-db smoke-env --site "$SITE"
+          node infra/alchemy/scripts/smoke-pipeline.mjs \
+            "https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev"

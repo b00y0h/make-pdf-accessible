@@ -35,9 +35,45 @@ const isCollection = (url: URL) => {
  */
 const NOT_FOUND_CODES: ReadonlyArray<readonly [RegExp, number]> = [
   [/\/workers\/scripts\/[^/]+/, 10007],
+  [/\/workflows\/[^/]+$/, 10200],
 ];
 const notFoundCode = (url: URL) =>
   NOT_FOUND_CODES.find(([pattern]) => pattern.test(url.pathname))?.[1] ?? 10006;
+
+/**
+ * R2 buckets another stack owns (the platform stack's), which a stack binds with
+ * `Bucket.lookup`: MPA_OFFLINE_R2_BUCKETS lists their names, comma-separated, and the fake answers
+ * a read of one as an existing bucket instead of "not found".
+ */
+const existingBucket = (url: URL) => {
+  const match = /\/r2\/buckets\/([^/]+)(\/.*)?$/.exec(url.pathname);
+  if (!match) return undefined;
+  const names = (process.env.MPA_OFFLINE_R2_BUCKETS ?? "").split(",").map((n) => n.trim());
+  const name = decodeURIComponent(match[1] ?? "");
+  return names.includes(name) ? { name, sub: match[2] ?? "" } : undefined;
+};
+
+/** An existing bucket's settings, all empty. */
+const bucketResult = (name: string, sub: string): unknown => {
+  switch (sub) {
+    case "":
+      return {
+        name,
+        creation_date: "2026-12-07T00:00:00.000Z",
+        location: "ENAM",
+        storage_class: "Standard",
+      };
+    case "/lifecycle":
+    case "/cors":
+      return { rules: [] };
+    case "/domains/custom":
+      return { domains: [] };
+    case "/domains/managed":
+      return { bucketId: name, domain: `${name}.r2.dev`, enabled: false };
+    default:
+      return {};
+  }
+};
 
 /** The answer the fake gives one Cloudflare API request. */
 export const offlineCloudflareResponse = (method: string, url: URL): Response => {
@@ -52,6 +88,15 @@ export const offlineCloudflareResponse = (method: string, url: URL): Response =>
       ],
       messages: [],
       result: null,
+    });
+  }
+  const bucket = method === "GET" ? existingBucket(url) : undefined;
+  if (bucket) {
+    return json(200, {
+      success: true,
+      errors: [],
+      messages: [],
+      result: bucketResult(bucket.name, bucket.sub),
     });
   }
   if (isCollection(url)) {
