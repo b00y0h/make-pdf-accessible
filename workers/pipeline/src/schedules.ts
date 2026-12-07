@@ -86,3 +86,33 @@ export async function runSchedules(
   console.log(JSON.stringify({ event: 'schedules.run', ...run }));
   return run;
 }
+
+/** Frontier rows deleted per statement, and statements per cron run. */
+export const PURGE_BATCH = 5000;
+export const PURGE_BATCHES = 20;
+
+/**
+ * Delete expired crawl_frontier rows of finished crawls (services/db 0010: the policies apply
+ * only while app.purge_frontier is on). Each batch is its own transaction, so a long purge
+ * holds no lock for long; whatever is left waits for the next hour.
+ */
+export async function purgeFrontier(env: Env): Promise<number> {
+  let purged = 0;
+  for (let i = 0; i < PURGE_BATCHES; i++) {
+    const rows = await withLookup(env, { 'app.purge_frontier': 'on' }, (tx) =>
+      tx.query<{ n: number }>(
+        `WITH gone AS (
+           DELETE FROM crawl_frontier WHERE ctid IN (
+             SELECT ctid FROM crawl_frontier WHERE expires_at <= now()
+              LIMIT ${PURGE_BATCH})
+           RETURNING 1)
+         SELECT count(*)::int AS n FROM gone`
+      )
+    );
+    const n = rows[0]?.n ?? 0;
+    purged += n;
+    if (n < PURGE_BATCH) break;
+  }
+  console.log(JSON.stringify({ event: 'frontier.purged', rows: purged }));
+  return purged;
+}
