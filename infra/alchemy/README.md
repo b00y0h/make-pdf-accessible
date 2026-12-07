@@ -164,15 +164,18 @@ not do) and `jq`.
    scripts/roles-anywhere-ca.sh ca prod ~/ra-ca-tmp
 
    export BW_SESSION=$(bw unlock --raw)
-   ITEM=$(bw get template item \
-     | jq '.type = 2 | .secureNote = {type: 0} | .notes = "" | .name = "Roles Anywhere CA keys (Make PDF Accessible)"' \
-     | bw encode | bw create item | jq -r .id)
-   bw create attachment --file ~/ra-ca-tmp/roles-anywhere-ca-nonprod.key --itemid "$ITEM"
-   bw create attachment --file ~/ra-ca-tmp/roles-anywhere-ca-prod.key --itemid "$ITEM"
+   for account in nonprod prod; do
+     bw get template item \
+       | jq --rawfile key ~/ra-ca-tmp/roles-anywhere-ca-$account.key \
+           --arg name "Roles Anywhere CA key ($account)" \
+           '.type = 2 | .secureNote = {type: 0} | .name = $name | .notes = $key' \
+       | bw encode | bw create item >/dev/null
+   done
    ```
 
-   The script asks for a passphrase that encrypts each key; save the passphrases in that
-   Bitwarden item too. The certificate is P-384, valid five years, CN `pdf-accessibility-<account>
+   Each encrypted key is the notes text of its own secure note (attachments need Bitwarden
+   Premium). The script asks for a passphrase that encrypts each key; add it to the same note
+   in the Bitwarden app as a hidden field. The certificate is P-384, valid five years, CN `pdf-accessibility-<account>
    roles-anywhere-ca` (every workload role checks this CN), written to
    `certs/roles-anywhere-ca-<account>.pem`. Keep `~/ra-ca-tmp` until step 4, then
    `rm -rf ~/ra-ca-tmp`.
@@ -204,10 +207,9 @@ not do) and `jq`.
 
    ```bash
    export BW_SESSION=$(bw unlock --raw) && bw sync
-   ITEM=$(bw get item "Roles Anywhere CA keys (Make PDF Accessible)" | jq -r .id)
    mkdir -m 700 ~/ra-ca-tmp
-   bw get attachment roles-anywhere-ca-nonprod.key --itemid "$ITEM" --output ~/ra-ca-tmp/
-   bw get attachment roles-anywhere-ca-prod.key --itemid "$ITEM" --output ~/ra-ca-tmp/
+   bw get notes "Roles Anywhere CA key (nonprod)" > ~/ra-ca-tmp/roles-anywhere-ca-nonprod.key
+   bw get notes "Roles Anywhere CA key (prod)" > ~/ra-ca-tmp/roles-anywhere-ca-prod.key
    # step 4 for dev, staging (nonprod key) and prod (prod key), then:
    rm -rf ~/ra-ca-tmp
    ```
