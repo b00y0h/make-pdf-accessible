@@ -169,7 +169,7 @@ def test_r_scan_01_no_text_layer() -> None:
         "R-SCAN-01",
     )
     # priced as its proposal
-    assert result.estimated_cost_cents == 12 * 95
+    assert result.estimated_cost_cents == 12 * 90
 
 
 @pytest.mark.parametrize("label", ["math", "science_paper"])
@@ -204,7 +204,7 @@ def test_r_pdf_01_print_fidelity() -> None:
     assert (result.decision, result.rule_id) == ("remediate_pdf", "R-PDF-01")
     assert result.priority == 3
     assert (result.estimated_cost_cents, result.estimated_manual_cost_cents) == (
-        12 * 95,
+        12 * 90,
         12 * 500,
     )
 
