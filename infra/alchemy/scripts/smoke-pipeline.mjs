@@ -6,6 +6,9 @@
 // 1. /healthz answers
 // 2. a crawl of the smoke site runs through the `crawl` Workflow and the crawler Container
 // 3. a one-page PDF goes through the `remediate` Workflow and the pipeline Container
+// 4. the pipeline Container gets AWS credentials through IAM Roles Anywhere (GET /v1/diag/aws:
+//    sts:GetCallerIdentity answers with the environment's pipeline workload role), where the
+//    environment has a Roles Anywhere profile
 /** A minimal valid one-page PDF (as in smoke-api.mjs, which runs on import). */
 const onePagePdf = () => {
   const objects = [
@@ -125,6 +128,22 @@ const waitFor = async (path, pick, done, minutes) => {
       20,
     );
     check(job?.status === "completed", "remediation job completed", `status ${job?.status}`);
+  }
+}
+
+// 4. AWS credentials through Roles Anywhere (after step 3, so the Container is warm)
+{
+  const { status, json } = await call("GET", "/v1/diag/aws");
+  if (status === 200 && json.configured === false) {
+    console.log("skip GET /v1/diag/aws (no Roles Anywhere profile in this environment)");
+  } else {
+    // arn:aws:iam::<account>:role/<name> -> arn:aws:sts::<account>:assumed-role/<name>/<session>
+    const role = String(json.expected_role_arn ?? "").split(":role/")[1];
+    check(
+      status === 200 && Boolean(role) && String(json.arn).includes(`:assumed-role/${role}/`),
+      "GET /v1/diag/aws: the pipeline Container is its workload role in AWS",
+      status === 200 ? json.arn : `HTTP ${status} ${json.error_code ?? ""} ${json.message ?? ""}`,
+    );
   }
 }
 

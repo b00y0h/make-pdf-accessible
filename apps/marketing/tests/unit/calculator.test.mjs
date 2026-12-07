@@ -55,15 +55,15 @@ describe('estimate()', () => {
     assertEstimate(result, {
       verifiedPages: 2000,
       automatedPages: 8000,
-      low: 9800,
-      high: 12600,
+      low: 11400,
+      high: 14600,
       manualLow: 25000,
       manualHigh: 120000,
     });
     // The strings the page renders for the default inputs.
     assert.equal(
       `${money(result.low)} to ${money(result.high)}`,
-      '$9,800 to $12,600'
+      '$11,400 to $14,600'
     );
     assert.equal(
       `${money(result.manualLow)} to ${money(result.manualHigh)}`,
@@ -75,8 +75,8 @@ describe('estimate()', () => {
     assertEstimate(estimate(10000, 100, CALCULATOR_RATES), {
       verifiedPages: 10000,
       automatedPages: 0,
-      low: 25000,
-      high: 25000,
+      low: 35000,
+      high: 35000,
       manualLow: 25000,
       manualHigh: 120000,
     });

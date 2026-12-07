@@ -531,15 +531,15 @@ class TestRunCheck:
         candidate = summary["has_text_layer"] and not summary["is_form"]
         assert summary["estimated_cost"] == {
             # same price per page on both paths, shown for HTML candidates only
-            "convert_html": 1.8 if candidate else None,
-            "remediate_pdf": 1.8,
-            "verified": 7.5,
+            "convert_html": 1.65 if candidate else None,
+            "remediate_pdf": 1.65,
+            "verified": 10.5,
         }
 
     @pytest.mark.parametrize(
         ("kwargs", "html"),
         [
-            ({"pages": 3, "text": True}, 1.8),
+            ({"pages": 3, "text": True}, 1.65),
             ({"pages": 3}, None),
             ({"pages": 3, "text": True, "form_fields": 1}, None),
             ({"pages": 31, "text": True}, None),

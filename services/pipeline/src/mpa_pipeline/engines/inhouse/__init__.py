@@ -58,7 +58,7 @@ from mpa_pipeline.models import (
 )
 from mpa_pipeline.xobjects import inline_text_forms
 
-ENGINE_VERSION = "0.2.2"
+ENGINE_VERSION = "0.2.3"
 
 
 def _open(data: bytes) -> Pdf:

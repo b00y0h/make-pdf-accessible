@@ -59,3 +59,48 @@ def test_helper_failure_is_reported(tmp_path: Path) -> None:
     helper.chmod(0o755)
     with pytest.raises(aws.AwsConfigError, match="bad certificate"):
         aws.session({**FULL, "AWS_SIGNING_HELPER": str(helper)})
+
+
+def test_pem_values_are_written_to_owner_only_files() -> None:
+    env = {
+        **{k: v for k, v in FULL.items() if k not in aws.PEM_ENV},
+        "AWS_ROLES_ANYWHERE_CERTIFICATE_PEM": "-----BEGIN CERTIFICATE-----\nAAA",
+        "AWS_ROLES_ANYWHERE_PRIVATE_KEY_PEM": "-----BEGIN PRIVATE KEY-----\nBBB\n",
+    }
+    resolved = aws.with_pem_files(env)
+    cert = Path(resolved["AWS_ROLES_ANYWHERE_CERTIFICATE"])
+    key = Path(resolved["AWS_ROLES_ANYWHERE_PRIVATE_KEY"])
+    assert cert.read_text() == "-----BEGIN CERTIFICATE-----\nAAA\n"
+    assert key.read_text() == "-----BEGIN PRIVATE KEY-----\nBBB\n"
+    assert key.stat().st_mode & 0o777 == 0o600
+    # The same value reuses its file; a renewed certificate gets a new one.
+    assert aws.with_pem_files(env)["AWS_ROLES_ANYWHERE_PRIVATE_KEY"] == str(key)
+    command = aws.roles_anywhere_command(resolved)
+    assert command is not None
+    assert command[command.index("--private-key") + 1] == str(key)
+
+
+def test_paths_win_over_pem_values() -> None:
+    env = {**FULL, "AWS_ROLES_ANYWHERE_CERTIFICATE_PEM": "x"}
+    assert aws.with_pem_files(env) == env
+
+
+def test_identity_reports_the_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeSts:
+        def get_caller_identity(self) -> dict[str, str]:
+            return {
+                "Arn": "arn:aws:sts::1:assumed-role/pipeline/session",
+                "Account": "1",
+            }
+
+    class FakeSession:
+        def client(self, name: str) -> FakeSts:
+            assert name == "sts"
+            return FakeSts()
+
+    monkeypatch.setattr(aws, "session", lambda env=None: FakeSession())
+    assert aws.identity({}) == {
+        "arn": "arn:aws:sts::1:assumed-role/pipeline/session",
+        "account": "1",
+        "credentials": "default",
+    }

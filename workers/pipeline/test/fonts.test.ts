@@ -7,6 +7,7 @@ describe('fontsFrom', () => {
       headers: {
         'x-fonts-substituted':
           'Helvetica=LiberationSans,Arial%2CBold=LiberationSans-Bold',
+        'x-fonts-fitted': 'Tahoma=LiberationSans',
         'x-fonts-unembedded': 'Calibri,Symbol',
       },
     });
@@ -15,6 +16,7 @@ describe('fontsFrom', () => {
         { original: 'Helvetica', substitute: 'LiberationSans' },
         { original: 'Arial,Bold', substitute: 'LiberationSans-Bold' },
       ],
+      fitted: [{ original: 'Tahoma', substitute: 'LiberationSans' }],
       unembedded: ['Calibri', 'Symbol'],
     });
   });
@@ -22,6 +24,7 @@ describe('fontsFrom', () => {
   it('is empty when the engine reports nothing', () => {
     expect(fontsFrom(new Response(''))).toEqual({
       substituted: [],
+      fitted: [],
       unembedded: [],
     });
   });

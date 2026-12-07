@@ -56,7 +56,7 @@ on:
           - plan
           - deploy
       test_api_key_sha256:
-        description: 'pipeline only, optional: SHA-256 (hex) of an API key for the dev-test tenant; the key itself never goes in'
+        description: 'pipeline only, optional: SHA-256 (hex) of an API key for the dev-test tenant; the key itself never goes in. Adds a key; earlier ones keep working'
         required: false
         default: ''
         type: string

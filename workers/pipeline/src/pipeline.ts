@@ -5,6 +5,7 @@
 // credentials, so a Container never holds storage access.
 import { Container, getRandom } from '@cloudflare/containers';
 import { NonRetryableError } from 'cloudflare:workflows';
+import { rolesAnywhereEnv } from './aws.ts';
 import type { Env } from './env.ts';
 
 export class PipelineContainer extends Container<Env> {
@@ -22,6 +23,17 @@ export class PipelineContainer extends Container<Env> {
       ALT_TEXT_MODE: env.ALT_TEXT_MODE || 'stub',
       BEDROCK_MODEL_ALT_TEXT: env.BEDROCK_MODEL_ALT_TEXT,
     };
+  }
+
+  /** Whether the AWS settings (aws.ts) are in envVars, which apply when the Container starts. */
+  private awsLoaded = false;
+
+  override async fetch(request: Request): Promise<Response> {
+    if (!this.awsLoaded) {
+      this.envVars = { ...this.envVars, ...(await rolesAnywhereEnv(this.env)) };
+      this.awsLoaded = true;
+    }
+    return super.fetch(request);
   }
 }
 
@@ -63,13 +75,17 @@ export function permanent(
 }
 
 /** Throw for a failed response: 4xx stops retries, 5xx and network errors are retried. */
-/** Fonts the merge step replaced with an embedded substitute, and fonts it left unembedded. */
+/**
+ * Fonts the merge step replaced with a same-width substitute, fonts it gave a
+ * width-fitted stand-in (letter shapes differ), and fonts it left unembedded.
+ */
 export interface FontsSummary {
   substituted: { original: string; substitute: string }[];
+  fitted: { original: string; substitute: string }[];
   unembedded: string[];
 }
 
-/** The merge response's X-Fonts-Substituted and X-Fonts-Unembedded headers. */
+/** The merge response's X-Fonts-Substituted, -Fitted and -Unembedded headers. */
 export function fontsFrom(response: Response): FontsSummary {
   // Names are percent-encoded by the pipeline service, so `,` and `=` only separate.
   const decode = (value: string): string => {
@@ -81,11 +97,14 @@ export function fontsFrom(response: Response): FontsSummary {
   };
   const list = (name: string): string[] =>
     (response.headers.get(name) ?? '').split(',').filter(Boolean);
-  return {
-    substituted: list('x-fonts-substituted').map((pair) => {
+  const pairs = (name: string) =>
+    list(name).map((pair) => {
       const [original = '', substitute = ''] = pair.split('=');
       return { original: decode(original), substitute: decode(substitute) };
-    }),
+    });
+  return {
+    substituted: pairs('x-fonts-substituted'),
+    fitted: pairs('x-fonts-fitted'),
     unembedded: list('x-fonts-unembedded').map(decode),
   };
 }

@@ -18,6 +18,14 @@ RUN apt-get update \
         libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
+# AWS's IAM Roles Anywhere credential helper (mpa_pipeline.aws): it trades the workload
+# certificate the Worker passes in for short-lived AWS credentials. Pinned by checksum.
+ARG AWS_SIGNING_HELPER_VERSION=1.8.3
+ARG AWS_SIGNING_HELPER_SHA256=2517d3b7853c39c0004d27cbb03c51a5ec0e87b12f4046c86929f5c8fca4c9c1
+RUN python -c "import urllib.request; urllib.request.urlretrieve('https://rolesanywhere.amazonaws.com/releases/${AWS_SIGNING_HELPER_VERSION}/X86_64/Linux/Amzn2023/aws_signing_helper', '/usr/local/bin/aws_signing_helper')" \
+    && echo "${AWS_SIGNING_HELPER_SHA256}  /usr/local/bin/aws_signing_helper" | sha256sum -c - \
+    && chmod 0755 /usr/local/bin/aws_signing_helper
+
 RUN useradd --create-home --uid 10001 pipeline
 WORKDIR /app
 

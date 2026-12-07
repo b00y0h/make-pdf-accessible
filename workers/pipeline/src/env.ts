@@ -36,6 +36,17 @@ export interface Env {
    * itself because it cannot use HYPERDRIVE.
    */
   CRAWLER_DATABASE_URL?: string;
+  /**
+   * AWS credentials for the pipeline Container (IAM Roles Anywhere, ADR-0013): its workload
+   * certificate and key from the Secrets Store, and what aws_signing_helper needs. All unset
+   * locally and where the environment has no Roles Anywhere profile yet (aws.ts).
+   */
+  AWS_RA_CERT?: SecretsStoreSecret;
+  AWS_RA_KEY?: SecretsStoreSecret;
+  AWS_REGION?: string;
+  AWS_RA_TRUST_ANCHOR_ARN?: string;
+  AWS_RA_PROFILE_ARN?: string;
+  AWS_RA_ROLE_ARN?: string;
   /** veraPDF validator (Pipeline Spec 4). Unset: validation is recorded as not_run. */
   VALIDATOR_URL?: string;
   /** "1" to run the evidence step (Pipeline Spec 4) in the pipeline service. */

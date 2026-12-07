@@ -8,7 +8,7 @@
 //
 // runtime.ts installs this only when MPA_AWS_ENDPOINT is set (scripts/plan-offline.sh).
 
-export const CLOUDFLARE_API_ORIGIN = "https://api.cloudflare.com";
+export const CLOUDFLARE_API_ORIGIN = 'https://api.cloudflare.com';
 
 /** Requests answered offline, for tests and for the plan log. */
 export const offlineCloudflareCalls: string[] = [];
@@ -16,7 +16,7 @@ export const offlineCloudflareCalls: string[] = [];
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: { 'content-type': 'application/json' },
   });
 
 /**
@@ -25,8 +25,8 @@ const json = (status: number, body: unknown) =>
  * hex, so a bare lowercase plural is never a name.
  */
 const isCollection = (url: URL) => {
-  const last = url.pathname.split("/").filter(Boolean).pop() ?? "";
-  return /^[a-z_]+s$/.test(last) || url.searchParams.has("name");
+  const last = url.pathname.split('/').filter(Boolean).pop() ?? '';
+  return /^[a-z_]+s$/.test(last) || url.searchParams.has('name');
 };
 
 /**
@@ -48,36 +48,62 @@ const notFoundCode = (url: URL) =>
 const existingBucket = (url: URL) => {
   const match = /\/r2\/buckets\/([^/]+)(\/.*)?$/.exec(url.pathname);
   if (!match) return undefined;
-  const names = (process.env.MPA_OFFLINE_R2_BUCKETS ?? "").split(",").map((n) => n.trim());
-  const name = decodeURIComponent(match[1] ?? "");
-  return names.includes(name) ? { name, sub: match[2] ?? "" } : undefined;
+  const names = (process.env.MPA_OFFLINE_R2_BUCKETS ?? '')
+    .split(',')
+    .map((n) => n.trim());
+  const name = decodeURIComponent(match[1] ?? '');
+  return names.includes(name) ? { name, sub: match[2] ?? '' } : undefined;
 };
 
 /** An existing bucket's settings, all empty. */
 const bucketResult = (name: string, sub: string): unknown => {
   switch (sub) {
-    case "":
+    case '':
       return {
         name,
-        creation_date: "2026-12-07T00:00:00.000Z",
-        location: "ENAM",
-        storage_class: "Standard",
+        creation_date: '2026-12-07T00:00:00.000Z',
+        location: 'ENAM',
+        storage_class: 'Standard',
       };
-    case "/lifecycle":
-    case "/cors":
+    case '/lifecycle':
+    case '/cors':
       return { rules: [] };
-    case "/domains/custom":
+    case '/domains/custom':
       return { domains: [] };
-    case "/domains/managed":
+    case '/domains/managed':
       return { bucketId: name, domain: `${name}.r2.dev`, enabled: false };
     default:
       return {};
   }
 };
 
+/**
+ * Secrets Store secrets a stack binds with `Secret.lookup` (the Roles Anywhere workload
+ * certificates, written by scripts/roles-anywhere-ca.sh): a search by name finds one active
+ * secret of that name, so offline plans bind them as they exist in the real accounts.
+ */
+const existingSecret = (url: URL) => {
+  const match = /\/secrets_store\/stores\/([^/]+)\/secrets$/.exec(url.pathname);
+  const name = url.searchParams.get('search');
+  if (!match || !name) return undefined;
+  return {
+    id: `offline${name.length.toString(16).padStart(4, '0')}`,
+    name,
+    store_id: decodeURIComponent(match[1] ?? ''),
+    status: 'active',
+    comment: '',
+    scopes: ['workers'],
+    created: '2026-12-07T00:00:00.000Z',
+    modified: '2026-12-07T00:00:00.000Z',
+  };
+};
+
 /** The answer the fake gives one Cloudflare API request. */
-export const offlineCloudflareResponse = (method: string, url: URL): Response => {
-  if (method !== "GET" && method !== "HEAD") {
+export const offlineCloudflareResponse = (
+  method: string,
+  url: URL
+): Response => {
+  if (method !== 'GET' && method !== 'HEAD') {
     return json(405, {
       success: false,
       errors: [
@@ -90,7 +116,7 @@ export const offlineCloudflareResponse = (method: string, url: URL): Response =>
       result: null,
     });
   }
-  const bucket = method === "GET" ? existingBucket(url) : undefined;
+  const bucket = method === 'GET' ? existingBucket(url) : undefined;
   if (bucket) {
     return json(200, {
       success: true,
@@ -99,18 +125,45 @@ export const offlineCloudflareResponse = (method: string, url: URL): Response =>
       result: bucketResult(bucket.name, bucket.sub),
     });
   }
+  const secret = method === 'GET' ? existingSecret(url) : undefined;
+  if (secret) {
+    return json(200, {
+      success: true,
+      errors: [],
+      messages: [],
+      result: [secret],
+      result_info: {
+        page: 1,
+        per_page: 50,
+        count: 1,
+        total_count: 1,
+        total_pages: 1,
+      },
+    });
+  }
   if (isCollection(url)) {
     return json(200, {
       success: true,
       errors: [],
       messages: [],
       result: [],
-      result_info: { page: 1, per_page: 50, count: 0, total_count: 0, total_pages: 0 },
+      result_info: {
+        page: 1,
+        per_page: 50,
+        count: 0,
+        total_count: 0,
+        total_pages: 0,
+      },
     });
   }
   return json(404, {
     success: false,
-    errors: [{ code: notFoundCode(url), message: "Not found (offline plan: the account is empty)" }],
+    errors: [
+      {
+        code: notFoundCode(url),
+        message: 'Not found (offline plan: the account is empty)',
+      },
+    ],
     messages: [],
     result: null,
   });
@@ -120,16 +173,24 @@ export const offlineCloudflareResponse = (method: string, url: URL): Response =>
 export const installOfflineCloudflare = () => {
   const original = globalThis.fetch;
   if ((original as { offlineCloudflare?: boolean }).offlineCloudflare) return;
-  const offlineFetch = async (input: string | URL | Request, init?: RequestInit) => {
+  const offlineFetch = async (
+    input: string | URL | Request,
+    init?: RequestInit
+  ) => {
     const request = input instanceof Request ? input : undefined;
     const url = new URL(request ? request.url : input.toString());
-    if (url.origin !== CLOUDFLARE_API_ORIGIN && !url.hostname.endsWith(".r2.cloudflarestorage.com")) {
+    if (
+      url.origin !== CLOUDFLARE_API_ORIGIN &&
+      !url.hostname.endsWith('.r2.cloudflarestorage.com')
+    ) {
       return original(input, init);
     }
-    const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
+    const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();
     offlineCloudflareCalls.push(`${method} ${url.pathname}${url.search}`);
     if (process.env.MPA_OFFLINE_CLOUDFLARE_DEBUG) {
-      console.error(`[offline cloudflare] ${method} ${url.pathname}${url.search}`);
+      console.error(
+        `[offline cloudflare] ${method} ${url.pathname}${url.search}`
+      );
     }
     return offlineCloudflareResponse(method, url);
   };

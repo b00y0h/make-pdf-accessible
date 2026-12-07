@@ -379,3 +379,62 @@ export const databaseFor = (env: EnvironmentConfig) => ({
   migratorRole: 'migrator',
   appRole: 'app_rw',
 });
+
+/** The Cloudflare Secrets Store of each account (one per account; created by roles-anywhere-ca.sh). */
+export const SECRETS_STORE_IDS: Record<AccountName, string> = {
+  nonprod: '491e413b219a45b0a5877dc99d464f89',
+  prod: '12bc57ea55e24d1b9072e0ce5d30a3d5',
+};
+
+/** The issuing CA's trust anchor in each account (account stack output). */
+export const ROLES_ANYWHERE_ISSUING_TRUST_ANCHOR_IDS: Record<
+  AccountName,
+  string
+> = {
+  nonprod: '6fd0f203-d672-4782-ba44-1c5ab5acb748',
+  prod: '372c0320-a216-45c0-af1c-374751baf291',
+};
+
+/**
+ * Roles Anywhere profile ids per environment and workload (platform stack output `rolesAnywhere`).
+ * A workload gets AWS credentials only where its profile is recorded here; add an environment's
+ * ids after its first platform deploy.
+ */
+export const ROLES_ANYWHERE_PROFILE_IDS: Partial<
+  Record<EnvironmentName, Partial<Record<'pipeline' | 'api' | 'edge', string>>>
+> = {
+  dev: {
+    pipeline: '906d8937-2f84-4f6e-a38d-dd08753caee9',
+    api: '55207ac6-a3fc-46bc-a592-0e702c771396',
+    edge: 'c032e21c-9433-4e66-96e7-e13de4b405a1',
+  },
+};
+
+/**
+ * What a workload needs at run time to exchange its certificate for AWS credentials: the Secrets
+ * Store secrets the renewal workflow writes, and the ARNs aws_signing_helper takes. Undefined
+ * until the environment's profile ids are recorded above.
+ */
+export const rolesAnywhereRuntime = (
+  env: EnvironmentConfig,
+  workload: 'pipeline' | 'api' | 'edge'
+) => {
+  const profileId = ROLES_ANYWHERE_PROFILE_IDS[env.name]?.[workload];
+  if (!profileId) return undefined;
+  const account = accountOf(env);
+  const arn = (service: string, resource: string) =>
+    `arn:aws:${service}:${account.region}:${account.accountId}:${resource}`;
+  const secret = `${namePrefix(env)}-${workload}-roles-anywhere`;
+  return {
+    storeId: SECRETS_STORE_IDS[account.name],
+    certSecret: `${secret}-cert`,
+    keySecret: `${secret}-key`,
+    region: account.region,
+    trustAnchorArn: arn(
+      'rolesanywhere',
+      `trust-anchor/${ROLES_ANYWHERE_ISSUING_TRUST_ANCHOR_IDS[account.name]}`
+    ),
+    profileArn: arn('rolesanywhere', `profile/${profileId}`),
+    roleArn: `arn:aws:iam::${account.accountId}:role/${namePrefix(env)}-${workload}-workload`,
+  };
+};

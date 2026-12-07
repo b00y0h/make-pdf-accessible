@@ -27,6 +27,7 @@ import {
   type EnvironmentConfig,
   namePrefix,
   r2BucketNames,
+  rolesAnywhereRuntime,
 } from '../config.ts';
 import { COMPATIBILITY_DATE } from './marketing.ts';
 
@@ -99,6 +100,37 @@ export const pipelineVars = (env: EnvironmentConfig) => ({
   PAGE_CONCURRENCY_BY_TIER: JSON.stringify(env.pageConcurrencyByTier),
   MAX_UPLOAD_BYTES: String(100 * 1024 * 1024),
 });
+
+/**
+ * The pipeline Container's AWS credentials (IAM Roles Anywhere, ADR-0013): its workload
+ * certificate and key as Secrets Store bindings (the renewal workflow,
+ * .github/workflows/roles-anywhere-renew.yml, rewrites them monthly) and the ARNs that
+ * aws_signing_helper needs. Empty where the environment's profile ids are not yet recorded in
+ * config.ts, and the Container then runs without AWS credentials.
+ */
+export const pipelineAwsBindings = (
+  env: EnvironmentConfig
+): Record<
+  string,
+  string | ReturnType<typeof Cloudflare.SecretsStore.Secret.lookup>
+> => {
+  const runtime = rolesAnywhereRuntime(env, 'pipeline');
+  if (!runtime) return {};
+  return {
+    AWS_RA_CERT: Cloudflare.SecretsStore.Secret.lookup({
+      storeId: runtime.storeId,
+      name: runtime.certSecret,
+    }),
+    AWS_RA_KEY: Cloudflare.SecretsStore.Secret.lookup({
+      storeId: runtime.storeId,
+      name: runtime.keySecret,
+    }),
+    AWS_REGION: runtime.region,
+    AWS_RA_TRUST_ANCHOR_ARN: runtime.trustAnchorArn,
+    AWS_RA_PROFILE_ARN: runtime.profileArn,
+    AWS_RA_ROLE_ARN: runtime.roleArn,
+  };
+};
 
 /**
  * Hourly cron for scheduled re-crawls (Inventory Spec 6): the Worker's `scheduled` handler
@@ -190,6 +222,7 @@ export const PipelineWorker = (
         ...stripeSecretsFromEnv(),
         ...(auth ? { AUTH: auth.worker, AUTH_URL: auth.url } : {}),
         PUBLIC_URL: pipelinePublicUrl(env),
+        ...pipelineAwsBindings(env),
         ...pipelineVars(env),
       },
       workersDev: env.account !== 'prod',

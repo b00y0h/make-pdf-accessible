@@ -198,11 +198,12 @@ function stepsSection(x) {
       ["Step", "Status", "Attempts", "Started", "Took", "Timeline", "Detail"], rows));
 }
 
-// Fonts the merge embedded a same-width substitute for, and missing fonts left for review.
+// Fonts the merge embedded a same-width substitute or a width-fitted stand-in for, and missing fonts left for review.
 function fontsCell(f) {
   if (!f) return "";
   const parts = [];
   if (f.substituted.length) parts.push(h("div", {}, "embedded: " + f.substituted.map((s) => s.original + " as " + s.substitute).join(", ")));
+  if ((f.fitted || []).length) parts.push(h("div", { class: "warn" }, "review, stand-in fitted to the original widths: " + f.fitted.map((s) => s.original + " as " + s.substitute).join(", ")));
   if (f.unembedded.length) parts.push(h("div", { class: "warn" }, "review, not embedded: " + f.unembedded.join(", ")));
   return parts.length ? parts : "all embedded";
 }
