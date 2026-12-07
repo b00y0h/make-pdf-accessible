@@ -55,6 +55,7 @@ jobs:
       python: ${{ steps.diff.outputs.python }}
       pipeline: ${{ steps.diff.outputs.pipeline }}
       triage: ${{ steps.diff.outputs.triage }}
+      crawler: ${{ steps.diff.outputs.crawler }}
       db: ${{ steps.diff.outputs.db }}
       pipeline_containers: ${{ steps.diff.outputs.pipeline_containers }}
       pipeline_worker: ${{ steps.diff.outputs.pipeline_worker }}
@@ -87,6 +88,8 @@ jobs:
             [pipeline]='^services/pipeline/'
             # triage-tests: the triage rules engine package (Inventory Spec 3).
             [triage]='^services/triage/'
+            # crawler-tests: the crawler (Inventory Spec 2) against a fixture site and Postgres.
+            [crawler]='^services/(crawler|db)/'
             # db-tests also tests services/shared against the migrated database, including
             # the API's triage service over the inventory tables.
             [db]='^services/(db|shared|triage)/|^services/api/app/services/triage\.py$'
@@ -272,6 +275,71 @@ jobs:
 
       - name: Test
         run: pytest -q
+
+  # Crawler: strict typing, the fixture-site crawl, the Postgres batches and the image
+  crawler-tests:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.crawler == 'true' }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+        ports:
+          - 5432:5432
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      MPA_DB_TEST_URL: postgresql://migrator:migrator_dev@localhost:5432/postgres
+      MPA_DB_REQUIRE_DATABASE: '1'
+    defaults:
+      run:
+        working-directory: services/crawler
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install the packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install ../db ".[dev]"
+
+      - name: Lint
+        run: |
+          ruff check .
+          black --check .
+
+      - name: Type-check (mypy --strict)
+        run: mypy
+
+      - name: Create the migrator role (as on Neon)
+        run: psql -v ON_ERROR_STOP=1 -f ../db/docker/init-migrator.sql
+
+      - name: Test
+        run: pytest -q
+
+      - name: Build the crawler image and check it starts
+        working-directory: .
+        run: |
+          docker build -f services/crawler/Dockerfile -t test-crawler services
+          docker run -d --name crawler -p 8081:8081 test-crawler
+          for _ in $(seq 1 30); do
+            curl -fsS http://localhost:8081/healthz && exit 0
+            sleep 1
+          done
+          docker logs crawler
+          exit 1
 
   # Database package: migrations, row-level security and tenant isolation
   # against a real Postgres 17, migrated by a non-superuser owner as on Neon
@@ -814,6 +882,7 @@ jobs:
       - python-tests
       - pipeline-tests
       - triage-tests
+      - crawler-tests
       - pipeline-containers
       - pipeline-worker
       - auth-worker
@@ -835,6 +904,7 @@ jobs:
             python-tests ${{ needs.python-tests.result }} ${{ needs.changes.outputs.python }}
             pipeline-tests ${{ needs.pipeline-tests.result }} ${{ needs.changes.outputs.pipeline }}
             triage-tests ${{ needs.triage-tests.result }} ${{ needs.changes.outputs.triage }}
+            crawler-tests ${{ needs.crawler-tests.result }} ${{ needs.changes.outputs.crawler }}
             db-tests ${{ needs.db-tests.result }} ${{ needs.changes.outputs.db }}
             pipeline-containers ${{ needs.pipeline-containers.result }} ${{ needs.changes.outputs.pipeline_containers }}
             pipeline-worker ${{ needs.pipeline-worker.result }} ${{ needs.changes.outputs.pipeline_worker }}

@@ -1,0 +1,122 @@
+"""HTTP server for the ``crawler`` Container (Inventory Spec 2).
+
+The ``crawl`` Workflow calls it once per batch until the crawl is no longer
+``running``; all state is in Postgres (``crawl_frontier``, ``inventory_*``,
+``crawls``), so any instance can serve any batch.
+
+    GET  /healthz            liveness
+    POST /crawl-batch        {tenant_id, crawl_id, budget?} -> {crawl_id, status, stats}
+
+Errors are JSON ``{error_code, message}``: 404 for an unknown crawl (or one in
+another tenant), 422 for bad input (the Workflow does not retry those), 500
+for anything else. ``DATABASE_URL`` is the app role's connection string.
+
+Run locally with ``python -m mpa_crawler.server --port 8081``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+from functools import lru_cache
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
+from uuid import UUID
+
+logger = logging.getLogger(__name__)
+
+MAX_BUDGET = 1000
+DEFAULT_BUDGET = 200
+
+
+@lru_cache(maxsize=1)
+def _engine() -> Any:
+    from mpa_db import make_engine
+
+    url = os.environ.get("DATABASE_URL")
+    if not url:
+        raise RuntimeError("DATABASE_URL is not set")
+    return make_engine(url)
+
+
+class BadRequest(ValueError):
+    pass
+
+
+def handle_batch(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+    from .pgsink import run_batch
+
+    try:
+        tenant = UUID(str(body["tenant_id"]))
+        crawl = UUID(str(body["crawl_id"]))
+    except (KeyError, ValueError) as exc:
+        raise BadRequest("tenant_id and crawl_id must be UUIDs") from exc
+    budget = body.get("budget", DEFAULT_BUDGET)
+    if not isinstance(budget, int) or not 1 <= budget <= MAX_BUDGET:
+        raise BadRequest(f"budget must be an integer from 1 to {MAX_BUDGET}")
+    try:
+        result = run_batch(_engine(), tenant, crawl, budget=budget)
+    except LookupError:
+        return 404, {"error_code": "CRAWL_NOT_FOUND", "message": "no such crawl"}
+    return 200, {
+        "crawl_id": str(result.crawl_id),
+        "status": result.status,
+        "stats": result.stats,
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "mpa-crawler"
+
+    def log_message(self, fmt: str, *args: Any) -> None:
+        logger.info("%s %s", self.address_string(), fmt % args)
+
+    def _send(self, code: int, payload: dict[str, Any]) -> None:
+        data = json.dumps(payload).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:  # noqa: N802
+        if self.path == "/healthz":
+            self._send(200, {"ok": True})
+        else:
+            self._send(404, {"error_code": "NOT_FOUND", "message": "no such route"})
+
+    def do_POST(self) -> None:  # noqa: N802
+        if self.path != "/crawl-batch":
+            self._send(404, {"error_code": "NOT_FOUND", "message": "no such route"})
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(min(length, 65536)) or b"{}")
+            if not isinstance(body, dict):
+                raise BadRequest("body must be a JSON object")
+            code, payload = handle_batch(body)
+        except (BadRequest, json.JSONDecodeError) as exc:
+            code, payload = 422, {"error_code": "INVALID_INPUT", "message": str(exc)}
+        except Exception:  # noqa: BLE001 - reported, the Workflow retries
+            logger.exception("crawl batch failed")
+            code = HTTPStatus.INTERNAL_SERVER_ERROR
+            payload = {"error_code": "INTERNAL", "message": "crawl batch failed"}
+        self._send(int(code), payload)
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(description="crawler Container server")
+    parser.add_argument("--host", default="0.0.0.0")  # noqa: S104 - container port
+    parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8081")))
+    args = parser.parse_args(argv)
+    logging.basicConfig(level=logging.INFO)
+    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    logger.info("crawler listening on %s:%s", args.host, args.port)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

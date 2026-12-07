@@ -1,0 +1,313 @@
+"""Crawl one site: discover pages and PDFs, probe each PDF once.
+
+Politeness (Inventory & Triage PRD, Feature 1): robots.txt is honoured for our
+user agent, requests to a host are spaced to ``rps`` (or the site's
+``Crawl-delay`` if slower), 429 and 503 back off (``Retry-After`` respected),
+and the user agent is documented. PDFs on other hosts are listed but never
+fetched. A crawl stops when the frontier is empty, a cap is reached, or
+``should_stop`` returns True (checked between batches; this is how a crawl is
+cancelled).
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
+from urllib.parse import urlsplit
+
+import httpx
+
+from .canonical import canonicalize, host_of, looks_like_pdf, same_site
+from .extract import extract_links, parse_sitemap
+from .frontier import Frontier, MemoryFrontier
+from .probe import probe_bytes
+from .robots import Robots
+from .sink import MemorySink, Sink
+
+logger = logging.getLogger(__name__)
+
+USER_AGENT = "MakePDFAccessibleBot/1.0 (+https://makepdfaccessible.com/bot)"
+HTML_TYPES = ("text/html", "application/xhtml+xml")
+MAX_HTML_BYTES = 5 * 1024 * 1024
+
+
+@dataclass
+class CrawlConfig:
+    base_url: str
+    sitemap_urls: list[str] = field(default_factory=list)
+    include: list[str] = field(default_factory=list)  # regexes on the URL
+    exclude: list[str] = field(default_factory=list)
+    max_depth: int = 10
+    max_pages: int = 20_000  # every fetch counts (Team plan cap by default)
+    rps: float = 4.0
+    max_pdf_bytes: int = 50 * 1024 * 1024
+    timeout: float = 30.0
+    user_agent: str = USER_AGENT
+    retries: int = 3
+    max_backoff: float = 60.0
+
+    @classmethod
+    def from_site(cls, base_url: str, config: dict[str, object]) -> CrawlConfig:
+        """From ``sites.crawl_config`` (unknown keys are ignored)."""
+        out = cls(base_url=base_url)
+        for name in ("sitemap_urls", "include", "exclude"):
+            value = config.get(name)
+            if isinstance(value, list):
+                setattr(out, name, [str(v) for v in value])
+        for name in ("max_depth", "max_pages", "max_pdf_bytes"):
+            value = config.get(name)
+            if isinstance(value, int) and value > 0:
+                setattr(out, name, value)
+        rps = config.get("rps")
+        if isinstance(rps, int | float) and 0 < rps <= 4:
+            out.rps = float(rps)  # never faster than the documented default
+        return out
+
+
+@dataclass
+class CrawlStats:
+    pages_fetched: int = 0
+    pdfs_found: int = 0
+    errors: int = 0
+    skipped_robots: int = 0
+    finished: bool = False
+    cancelled: bool = False
+
+
+class HostClock:
+    """Spaces requests to one host by a minimum interval."""
+
+    def __init__(
+        self,
+        interval: float,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.interval = interval
+        self._clock = clock
+        self._sleep = sleep
+        self._next: dict[str, float] = {}
+
+    def wait(self, host: str) -> None:
+        now = self._clock()
+        ready = self._next.get(host, now)
+        if ready > now:
+            self._sleep(ready - now)
+            now = ready
+        self._next[host] = now + self.interval
+
+    def defer(self, host: str, seconds: float) -> None:
+        self._next[host] = max(self._next.get(host, 0.0), self._clock() + seconds)
+
+
+def _origin(url: str) -> str:
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def _retry_after(response: httpx.Response, default: float) -> float:
+    value = response.headers.get("retry-after")
+    if not value:
+        return default
+    try:
+        return float(value)
+    except ValueError:
+        try:
+            return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (TypeError, ValueError):
+            return default
+
+
+class Crawler:
+    def __init__(
+        self,
+        config: CrawlConfig,
+        *,
+        sink: Sink | None = None,
+        frontier: Frontier | None = None,
+        client: httpx.Client | None = None,
+        clock: HostClock | None = None,
+    ) -> None:
+        base = canonicalize(config.base_url)
+        if base is None:
+            raise ValueError(f"not an http(s) URL: {config.base_url!r}")
+        self.config = config
+        self.base = base
+        self.base_host = host_of(base)
+        self.sink: Sink = sink if sink is not None else MemorySink()
+        self.frontier: Frontier = frontier if frontier is not None else MemoryFrontier()
+        self.client = client or httpx.Client(
+            headers={"User-Agent": config.user_agent},
+            timeout=config.timeout,
+            follow_redirects=True,
+        )
+        self.clock = clock or HostClock(1.0 / config.rps)
+        self.stats = CrawlStats()
+        self._robots: dict[str, Robots] = {}
+        self._include = [re.compile(p) for p in config.include]
+        self._exclude = [re.compile(p) for p in config.exclude]
+        self._sitemap_pdfs: set[str] = set()
+
+    # -- setup ---------------------------------------------------------------
+
+    def seed(self) -> None:
+        """Queue the base URL and everything the sitemaps list."""
+        self.frontier.add(self.base, 0)
+        robots = self.robots_for(self.base)
+        sitemaps = list(self.config.sitemap_urls) + robots.sitemaps
+        if not sitemaps:
+            sitemaps = [f"{_origin(self.base)}/sitemap.xml"]
+        seen: set[str] = set()
+        while sitemaps and len(seen) < 1000:
+            url = canonicalize(sitemaps.pop(0))
+            if not url or url in seen or not same_site(url, self.base_host):
+                continue
+            seen.add(url)
+            response = self._get(url)
+            if response is None or response.status_code != 200:
+                continue
+            try:
+                pages, children = parse_sitemap(response.content)
+            except ValueError:
+                continue
+            sitemaps.extend(children)
+            for page in pages:
+                if same_site(page, self.base_host) and self._wanted(page):
+                    if looks_like_pdf(page):
+                        self._sitemap_pdfs.add(page)
+                    self.frontier.add(page, 1)
+
+    def robots_for(self, url: str) -> Robots:
+        origin = _origin(url)
+        if origin not in self._robots:
+            robots = Robots.allow_all()
+            try:
+                self.clock.wait(host_of(url))
+                response = self.client.get(f"{origin}/robots.txt")
+                if response.status_code >= 500:
+                    robots = Robots.deny_all()
+                elif response.status_code == 200:
+                    robots = Robots.parse(response.text, self.config.user_agent)
+            except httpx.HTTPError:
+                robots = Robots.allow_all()
+            if robots.crawl_delay and robots.crawl_delay > self.clock.interval:
+                self.clock.interval = min(robots.crawl_delay, 60.0)
+            self._robots[origin] = robots
+        return self._robots[origin]
+
+    # -- the loop ------------------------------------------------------------
+
+    def run(
+        self,
+        *,
+        budget: int | None = None,
+        should_stop: Callable[[], bool] = lambda: False,
+        batch: int = 25,
+    ) -> CrawlStats:
+        """Fetch until done, ``budget`` fetches, or ``should_stop()``."""
+        fetched_here = 0
+        while True:
+            if should_stop():
+                self.stats.cancelled = True
+                return self.stats
+            remaining = self.config.max_pages - self.stats.pages_fetched
+            if budget is not None:
+                remaining = min(remaining, budget - fetched_here)
+            if remaining <= 0:
+                self.stats.finished = self.stats.pages_fetched >= self.config.max_pages
+                return self.stats
+            work = self.frontier.take(min(batch, remaining))
+            if not work:
+                self.stats.finished = True
+                return self.stats
+            for url, depth in work:
+                self._visit(url, depth)
+                fetched_here += 1
+
+    def _wanted(self, url: str) -> bool:
+        if self._include and not any(p.search(url) for p in self._include):
+            return url == self.base
+        return not any(p.search(url) for p in self._exclude)
+
+    def _get(self, url: str) -> httpx.Response | None:
+        host = host_of(url)
+        for attempt in range(self.config.retries + 1):
+            self.clock.wait(host)
+            try:
+                response = self.client.get(url)
+            except httpx.HTTPError as exc:
+                logger.info("fetch failed: %s (%s)", url, type(exc).__name__)
+                if attempt == self.config.retries:
+                    return None
+                continue
+            if response.status_code in (429, 503) and attempt < self.config.retries:
+                wait = min(
+                    _retry_after(response, 2.0**attempt), self.config.max_backoff
+                )
+                self.clock.defer(host, wait)
+                continue
+            return response
+        return None
+
+    def _visit(self, url: str, depth: int) -> None:
+        if not self.robots_for(url).allowed(url):
+            self.stats.skipped_robots += 1
+            self.frontier.done(url, "skipped")
+            return
+        response = self._get(url)
+        self.stats.pages_fetched += 1
+        if response is None or response.status_code >= 400:
+            self.stats.errors += 1
+            self.frontier.done(url, "failed")
+            return
+        final = canonicalize(str(response.url)) or url
+        if final != url and not (
+            same_site(final, self.base_host) and self.robots_for(final).allowed(final)
+        ):
+            self.frontier.done(url, "skipped")
+            return
+        content_type = response.headers.get("content-type", "").split(";")[0].lower()
+        body = response.content
+        if content_type == "application/pdf" or body[:5] == b"%PDF-":
+            self._found_pdf(url, final, body)
+        elif content_type in HTML_TYPES and len(body) <= MAX_HTML_BYTES:
+            # resolve links against the URL as served: canonical form drops a
+            # directory's trailing slash, which relative links depend on
+            self._found_page(final, depth, response.text, str(response.url))
+        self.frontier.done(url, "fetched")
+
+    def _found_pdf(self, url: str, final: str, body: bytes) -> None:
+        if len(body) > self.config.max_pdf_bytes:
+            self.stats.errors += 1
+            return
+        probe = probe_bytes(body)
+        flags = ("sitemap",) if url in self._sitemap_pdfs else ()
+        item = self.sink.record_pdf(final, probe, flags=flags)
+        if url != final:
+            self.sink.record_pdf(url, probe, flags=flags)  # alias the linked URL
+        for page, text in self.frontier.referrers(url):
+            self.sink.record_link(url, page, text)
+        self.stats.pdfs_found += 1
+        logger.debug("pdf %s -> %s", url, item)
+
+    def _found_page(self, page: str, depth: int, html: str, served: str) -> None:
+        links, nofollow = extract_links(html, served)
+        for link in links:
+            if not same_site(link.url, self.base_host):
+                if looks_like_pdf(link.url):
+                    self.sink.record_external(link.url, page)
+                continue
+            if not self._wanted(link.url):
+                continue
+            pdf_like = looks_like_pdf(link.url)
+            if nofollow and not pdf_like:
+                continue
+            if not pdf_like and depth >= self.config.max_depth:
+                continue
+            added = self.frontier.add(link.url, depth + 1, (page, link.text))
+            if added == "done" and self.sink.canonical_for(link.url):
+                self.sink.record_link(link.url, page, link.text)
