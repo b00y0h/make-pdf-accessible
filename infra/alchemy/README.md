@@ -20,9 +20,10 @@ is PostgreSQL on Neon (ADR-0006, ADR-0013), migrated by `services/db`; the old
 | `stacks/account.ts`           | Once per AWS account (stage `nonprod` or `prod`): GitHub OIDC provider and the IAM Roles Anywhere trust anchor. No VPC or NAT    |
 | `stacks/platform.ts`          | Once per environment (stage `dev`, `staging` or `prod`): GitHub deploy and plan roles, Roles Anywhere workload roles, R2 buckets |
 | `stacks/marketing.ts`         | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export             |
+| `stacks/api.ts`               | Once per environment: the API's edge Worker (`workers/edge`), the `api` Container and the public R2 bucket (free PDF check, leads) |
 | `stacks/marketing-preview.ts` | Stage `dev`: the marketing site on CloudFront with its deploy role (live today, created by Terraform; retired after the Worker)  |
 | `src/config.ts`               | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here        |
-| `src/platform/`               | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`; later specs add the API, Workflow, Queues and keys   |
+| `src/platform/`               | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`, `api.ts`; later specs add the Workflow, Queues and keys |
 | `src/constructs/`             | The CloudFront `StaticSite` (preview only), its viewer-request function, and the security headers both sites send                |
 | `src/runtime.ts`              | Providers, state tables and the wrong-account guards (AWS and Cloudflare)                                                        |
 | `src/offline-cloudflare.ts`   | Offline answers for the Cloudflare API: an empty account, writes refused                                                         |
@@ -106,7 +107,11 @@ Order for a new account:
 4. Marketing site: build it (`pnpm --filter mpa-marketing build` at the repository root), then
    `pnpm alchemy deploy --config stacks/marketing.ts --stage dev --profile pdf-dev`. Its custom
    domain needs the zone on Cloudflare (below).
-5. Prod: the same with `--stage prod` and the `pdf-prod` profile.
+5. API: `(cd ../../workers/edge && pnpm install --ignore-workspace)`, then
+   `pnpm alchemy deploy --config stacks/api.ts --stage dev --profile pdf-dev`. It builds the
+   Container image with Docker, so Docker must be running. In CI: Infrastructure CI, stack `api`.
+   Then redeploy the marketing site, whose CSP and API base URL point at it.
+6. Prod: the same with `--stage prod` and the `pdf-prod` profile.
 
 Every stack refuses AWS credentials for another account than its stage belongs to, and, once the
 Cloudflare account ids are recorded in `src/config.ts` (`cloudflare.accountId`), Cloudflare
@@ -119,7 +124,8 @@ credentials for another Cloudflare account.
    each on Workers Paid, enable R2, and require two-factor sign-in for every member.
 2. Create one API token per GitHub environment (`<env>-infrastructure`, `<env>-web`), scoped to
    that environment's account: Workers Scripts, Workers R2 Storage, Containers, Queues,
-   Hyperdrive and Secrets Store (Edit), Account Settings (Read); in `prod` also, on the zone, Zone
+   Hyperdrive and Secrets Store (Edit), Account API Tokens (Edit: the api stack mints the
+   bucket-scoped R2 token its Container uses), Account Settings (Read); in `prod` also, on the zone, Zone
    (Read), DNS, Workers Routes and Dynamic URL Redirects (Edit).
    Rotate them every 90 days; they are the only long-lived deploy credentials (ADR-0013).
 3. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to each of those GitHub environments.

@@ -413,6 +413,36 @@ services:
   # Note: Dashboard and Web apps now run with pnpm dev (see Makefile)
   # This provides better hot reload and development experience
 
+  # Local campus identity providers for SSO (ADR-0007), started by `make local-sso`:
+  # realm `stateu` is a SAML IdP set up the way a Shibboleth campus is (persistent
+  # NameID, InCommon OID attribute names); realm `northwind` is an OIDC IdP standing
+  # in for Microsoft Entra ID. Test users are in scripts/local/keycloak/*-realm.json.
+  # Admin console: http://localhost:8180 (admin / admin).
+  keycloak:
+    image: keycloak/keycloak:26.4
+    profiles: ['sso']
+    container_name: pdf-accessibility-keycloak
+    command: ['start-dev', '--import-realm']
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=admin
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=admin
+      - KC_HOSTNAME=http://localhost:8180
+      - KC_HEALTH_ENABLED=true
+    ports:
+      - '8180:8080'
+    volumes:
+      - ./scripts/local/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      # The image has no curl: ask the management port's readiness check directly.
+      test:
+        [
+          'CMD-SHELL',
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+
 volumes:
   postgres17_data:
     name: pdf_accessibility_postgres17_data

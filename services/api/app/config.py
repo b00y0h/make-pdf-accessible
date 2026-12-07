@@ -86,8 +86,14 @@ class Settings(BaseSettings):
     public_pdf_check_prefix: str = Field(
         "public-checks/", env="PUBLIC_PDF_CHECK_PREFIX"
     )
-    # Lead forwarding and CAPTCHA vendors are not chosen yet; only "none" exists.
+    # Lead forwarding and CAPTCHA vendors are not chosen yet. CRM_PROVIDER is
+    # "none" (log only) or "store" (keep each request in a bucket); CAPTCHA only "none".
     crm_provider: str = Field("none", env="CRM_PROVIDER")
+    # CRM_PROVIDER=store writes each accepted request to this bucket, under
+    # <PUBLIC_INTAKE_PREFIX><kind>/<date>/<id>.json. Same credentials as the
+    # PDF check (boto3's default chain, AWS_ENDPOINT_URL).
+    public_intake_bucket: str = Field("", env="PUBLIC_INTAKE_BUCKET")
+    public_intake_prefix: str = Field("intake/", env="PUBLIC_INTAKE_PREFIX")
     captcha_provider: str = Field("none", env="CAPTCHA_PROVIDER")
     captcha_secret_key: Optional[str] = Field(None, env="CAPTCHA_SECRET_KEY")
 

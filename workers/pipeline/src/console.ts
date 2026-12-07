@@ -1,6 +1,8 @@
 // The local test console, served at / when ENVIRONMENT is local: upload a PDF, list jobs and
 // inspect one (step timings, pages with retries and OCR, machine alt text waiting for review,
-// veraPDF rule failures, the evidence check and downloads). A developer tool, not the product: no sign-in, no styling beyond legible.
+// veraPDF rule failures, the evidence check and downloads). A developer tool, not the product:
+// no styling beyond legible. It signs in through the auth Worker like any app (session cookie);
+// the tenant picker sends X-Tenant-Id when the person belongs to several.
 // It reads only the public API: GET /v1/jobs and GET /v1/jobs/:id/inspect, whose shape is
 // JobInspection in inspection.ts, so the dashboard can render the same data.
 //
@@ -11,6 +13,7 @@ export const consolePage = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="mpa-auth-url" content="http://localhost:8788">
 <title>Make PDF Accessible: local pipeline</title>
 <style>
   :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.45; }
@@ -42,12 +45,13 @@ export const consolePage = `<!doctype html>
 <header>
 <h1>Local remediation pipeline</h1>
 <nav aria-label="Console"><a href="#/">Jobs</a><a href="#/new">New job</a></nav>
+<p id="who" class="hint"></p>
 </header>
 <main id="main"></main>
 <p id="status" role="status" aria-live="polite" class="hint"></p>
 <template id="new-job">
 <h2>New job</h2>
-<p class="hint">Uploads go to <code>POST /v1/jobs</code>. The engine is the fake engine, so output is tagged but not PDF/UA compliant.</p>
+<p class="hint">Uploads go to <code>POST /v1/jobs</code>. <code>make local ENGINE=…</code> picks the tagging engine and <code>COMPARE=…</code> runs others beside it; the fake engine's output is tagged but not PDF/UA compliant.</p>
 <form id="upload">
   <fieldset>
     <legend>Upload a PDF</legend>
@@ -110,9 +114,39 @@ function schedule(fn, again) {
   if (again) timer = setTimeout(fn, 2000);
 }
 
+// ---- sign-in ----
+const AUTH_URL = document.querySelector('meta[name="mpa-auth-url"]').content;
+function tenantHeaders() {
+  const t = localStorage.getItem("mpa-tenant");
+  return t ? { "x-tenant-id": t } : {};
+}
+function signInLink() {
+  return link(AUTH_URL + "/sign-in?redirect=" + encodeURIComponent(location.href), "Sign in");
+}
+async function showWho() {
+  const who = document.getElementById("who");
+  try {
+    const res = await fetch(AUTH_URL + "/v1/session", { credentials: "include", headers: tenantHeaders() });
+    if (res.status === 403) { localStorage.removeItem("mpa-tenant"); return showWho(); }
+    if (!res.ok) { who.replaceChildren("Not signed in. ", signInLink()); return; }
+    const s = await res.json();
+    const pick = h("select", { id: "tenant", "aria-label": "Organization" },
+      s.memberships.map((m) => {
+        const o = h("option", { value: m.tenantId }, m.name + " (" + m.role + ")");
+        if (s.active && m.tenantId === s.active.tenantId) o.selected = true;
+        return o;
+      }));
+    pick.addEventListener("change", () => { localStorage.setItem("mpa-tenant", pick.value); route(); showWho(); });
+    who.replaceChildren("Signed in as " + s.user.email + " · ", pick, " · ", link(AUTH_URL + "/account", "Account"));
+  } catch (error) {
+    who.replaceChildren("Sign-in service not reachable (" + AUTH_URL + "). API keys still work.");
+  }
+}
+
 async function getJson(url) {
-  const res = await fetch(url);
+  const res = await fetch(url, { headers: tenantHeaders() });
   const body = await res.json();
+  if (res.status === 401) throw Object.assign(new Error("sign in to see jobs"), { signIn: true });
   if (!res.ok) throw new Error((body.error_code || res.status) + ": " + (body.message || ""));
   return body;
 }
@@ -163,11 +197,36 @@ function stepsSection(x) {
       ["Step", "Status", "Attempts", "Started", "Took", "Timeline", "Detail"], rows));
 }
 
+function enginesSection(x) {
+  const es = x.engines || [];
+  if (es.length < 2) return "";
+  const rows = es.map((e) => {
+    const v = e.validation;
+    const top = v && v.failures && v.failures.length
+      ? h("details", {}, h("summary", {}, "show"),
+          h("ul", {}, v.failures.map((f) => h("li", {}, f.clause + "-" + f.test_number + " (" + f.failed_checks + "): " + f.description))))
+      : "";
+    return [e.engine + (e.role === "compare" ? " (compare)" : ""), e.engine_version || "", statusTag(e.status),
+      e.pages_tagged + (e.pages_failed ? " (" + e.pages_failed + " failed)" : ""), e.struct_elements, fmtMs(e.tag_ms),
+      v ? (v.status === "run" ? yes(v.compliant) : statusTag(v.status)) : "",
+      v && v.failed_rules !== null ? v.failed_rules + (v.failed_rules === 1 ? " rule, " : " rules, ") + v.failed_checks + (v.failed_checks === 1 ? " check" : " checks") : "", top,
+      [e.error_code ? h("span", { class: "bad" }, e.error_code + " ") : "", e.error_message || ""],
+      [link(e.links.output, "output"), e.links.validation ? " " : "", link(e.links.validation, "veraPDF")]];
+  });
+  return h("section", { "aria-labelledby": "h-eng" }, h("h3", { id: "h-eng" }, "Engines"),
+    table("Each engine tagged every page. Only the main engine's output is the job's output; the others are for comparison.",
+      ["Engine", "Version", "Status", "Pages", "Elements", "Tag time", "PDF/UA", "Failed", "Rules", "Error", "Files"], rows));
+}
+
 function pagesSection(x) {
   const engines = [...new Set(x.pages.flatMap((p) => p.runs.map((r) => r.engine)))];
+  const compare = new Set(x.pages.flatMap((p) => p.runs.filter((r) => r.compare).map((r) => r.engine)));
   const ps = x.page_summary;
   const head = ["Page", "Status", "Attempts"];
-  for (const e of engines) head.push(e + ": result", e + ": took", e + ": elements");
+  for (const e of engines) {
+    const label = compare.has(e) ? e + " (compare)" : e;
+    head.push(label + ": result", label + ": took", label + ": elements");
+  }
   head.push("OCR", "Figures", "Error", "Files");
   const rows = x.pages.map((p) => {
     const row = [p.page, statusTag(p.status), p.retried ? h("span", { class: "warn" }, p.attempts + " (retried)") : p.attempts];
@@ -178,7 +237,10 @@ function pagesSection(x) {
         ? h("details", {}, h("summary", {}, statusTag(r.status)),
             h("ol", {}, r.attempts.map((a) => h("li", {}, a.outcome + " after " + fmtMs(a.duration_ms) + (a.error_code ? ": " + a.error_code : "") + (a.error_message ? " " + a.error_message : "")))))
         : statusTag(r.status);
-      row.push(tries, fmtMs(r.duration_ms), r.struct_elements ?? "");
+      const file = r.compare && r.status === "succeeded" && p.links.source
+        ? [" ", link(p.links.source.slice(0, -6) + "tagged?engine=" + encodeURIComponent(e), "pdf")]
+        : "";
+      row.push([tries, file], fmtMs(r.duration_ms), r.struct_elements ?? "");
     }
     row.push(ocrCell(p.ocr), figuresCell(p.alt_text));
     row.push(p.error_code ? [h("span", { class: "bad" }, p.error_code), " ", p.error_message || ""] : "",
@@ -289,7 +351,7 @@ async function showJob(id) {
       h("dt", {}, "SHA-256"), h("dd", { class: "mono" }, j.source_sha256),
       h("dt", {}, "Recipe"), h("dd", { class: "mono" }, j.recipe),
       h("dt", {}, "Downloads"), h("dd", {}, [link(x.links.original, "Original PDF"), " ", link(x.links.output, "Output PDF"), " ", link(x.links.validation, "veraPDF report"), " ", link(x.links.self, "This view as JSON")])),
-    stepsSection(x), pagesSection(x), altTextSection(x), validationSection(x), evidenceSection(x), eventsSection(x));
+    stepsSection(x), enginesSection(x), pagesSection(x), altTextSection(x), validationSection(x), evidenceSection(x), eventsSection(x));
   for (const s of main.querySelectorAll("details > summary")) if (open.has(s.textContent)) s.parentElement.open = true;
   schedule(route, !TERMINAL.has(j.status));
 }
@@ -300,7 +362,7 @@ function showNew() {
   document.getElementById("upload").addEventListener("submit", async (event) => {
     event.preventDefault();
     statusEl.textContent = "Uploading…";
-    const res = await fetch("/v1/jobs", { method: "POST", body: new FormData(event.target) });
+    const res = await fetch("/v1/jobs", { method: "POST", body: new FormData(event.target), headers: tenantHeaders() });
     const body = await res.json();
     if (!res.ok) { statusEl.textContent = "Upload failed: " + body.error_code + ", " + body.message; return; }
     statusEl.textContent = body.cache_hit ? "Served from the cache." : "Job started.";
@@ -316,11 +378,13 @@ async function route() {
     else if (hash === "#/new") showNew();
     else await showJobs();
   } catch (error) {
+    if (error.signIn) { main.replaceChildren(h("p", {}, "You are not signed in. ", signInLink())); return; }
     main.replaceChildren(h("p", { class: "bad" }, "Could not load: " + error.message));
     schedule(route, false);
   }
 }
 window.addEventListener("hashchange", () => { statusEl.textContent = ""; route(); });
+showWho();
 route();
 </script>
 </body>

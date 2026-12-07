@@ -6,13 +6,14 @@ One command starts the whole pipeline on your machine: upload a PDF, watch it go
 make local
 ```
 
-Then open **http://localhost:8787/**, choose **New job**, pick a PDF and press **Upload and remediate**. The console opens that job's page and refreshes it while the job runs.
+Then open **http://localhost:8787/**, sign in as **demo@example.com** with the password **demo-password-1**, choose **New job**, pick a PDF and press **Upload and remediate**. The console opens that job's page and refreshes it while the job runs. Sign-in, campus SSO and API keys are described in [SIGN-IN.md](SIGN-IN.md).
 
 ## Inspect a job
 
 The console's **Jobs** list links each job to its page (`http://localhost:8787/#/jobs/<id>`), which shows:
 
 - **Steps**: split, pages, merge, validate, evidence and finish, each with its status, number of attempts, start time, duration and a timeline bar. A step with more than one attempt was retried; a failed attempt shows its error code.
+- **Engines** (when `COMPARE` is set): each engine's result for the whole document, side by side.
 - **Pages**: every page's status and attempts, with retried and failed pages marked. Open a failed page's result to see each attempt and its error. There is one group of columns per engine, so when a second engine runs the same page the two sit side by side. **source** and **tagged** download the page before and after tagging; **ocr** and **described** download it after OCR and after alt text. The **OCR** column shows a scanned page's mean word confidence and word count, and the **Figures** column how many figures got alt text and how many wait for review.
 - **Alt text and review**: every figure's alt text (or long description, or a decorative mark), its confidence, who wrote it (the stub or Claude) and the crop it was written from, plus the scanned pages whose OCR needs a check. Machine alt text is never final: each figure becomes an open `review_items` row, and the page says so.
 - **Validation**: whether veraPDF judged the output compliant, rules and checks passed and failed, and a table of the failed rules (clause, test, failed checks, description).
@@ -64,15 +65,31 @@ FakeEngine, Tesseract
 | Database              | Postgres 17 in Docker, migrated by `services/db`           | Neon through Hyperdrive                                  |
 | Files                 | local R2 under `workers/pipeline/.wrangler/state`          | R2 buckets `incoming`, `originals`, `artifacts`, `pages` |
 
-The tagging engine is the **fake engine**: it builds a real structure tree but does not tag page content, so veraPDF reports the output as non-compliant. That is expected until the PDFix engine (Pipeline Spec 3) is wired in. Every job says so in its `remediation.reason`.
+### Tagging engines
+
+`ENGINE` picks the engine whose output is the job's, and `COMPARE` lists others that tag every page beside it:
+
+```bash
+make local                           # fake engine, with the in-house engine beside it (the default)
+make local ENGINE=inhouse COMPARE=   # the in-house engine alone
+make local ENGINE=inhouse COMPARE=fake
+```
+
+- **fake** builds a real structure tree but does not tag page content, so veraPDF reports the output as non-compliant. Every job made with it says so in its `remediation.reason`.
+- **inhouse** is the prototype in-house engine (`mpa_pipeline.engines.inhouse`, see [INHOUSE-ENGINE.md](INHOUSE-ENGINE.md)): it marks every piece of page content and builds headings, paragraphs, lists, tables, figures and links. `MPA_INHOUSE_LAYOUT` and `MPA_INHOUSE_ADVISOR` pass through to it; the advisor's `anthropic` and `bedrock` modes call Claude and cost money, the default `off` does not.
+
+A comparison engine never changes the job: its pages are merged and validated separately, kept in the short-lived `pages` bucket, and shown in the job view's **Engines** table (pages, structure elements, tag time, veraPDF result and failed rules for each engine) and in its own column group under **Pages**. Its files are at `/v1/jobs/:id/compare/:engine/output`, `/v1/jobs/:id/compare/:engine/validation` and `/v1/jobs/:id/pages/:n/tagged?engine=:engine`. A cache hit runs no engine, so upload changed bytes to compare again.
 
 ## Use the API
 
-The console is a thin page over the API, so anything it does works from `curl`. Locally every request runs as the seeded demo tenant (`00000000-0000-4000-8000-000000000001`); there is no sign-in yet.
+The console is a thin page over the API, so anything it does works from `curl`. Every request needs an API key or a signed-in session ([SIGN-IN.md](SIGN-IN.md)). Locally, use the seeded demo tenant's key; it acts for the demo tenant (`00000000-0000-4000-8000-000000000001`).
 
 ```bash
+# Every curl below sends the key, e.g. with: alias curl='curl -H "Authorization: Bearer $MPA_KEY"'
+export MPA_KEY=mpa_dev_demo_0000000000000000000000000000
+
 # Upload (raw body or multipart). 202 with the job, or 200 at once on a cache hit.
-curl -s -F file=@services/pipeline/tests/fixtures/born-digital-40p.pdf http://localhost:8787/v1/jobs
+curl -s -H "Authorization: Bearer $MPA_KEY" -F file=@services/pipeline/tests/fixtures/born-digital-40p.pdf http://localhost:8787/v1/jobs
 
 curl -s http://localhost:8787/v1/jobs                    # recent jobs
 curl -s http://localhost:8787/v1/jobs/<id>               # status, page counts, validation, evidence

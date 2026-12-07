@@ -1,0 +1,45 @@
+// Bindings and settings of the auth Worker (wrangler.jsonc locally; Alchemy in deployed stages).
+
+export interface Env {
+  /** Postgres as `auth_rw` (search_path auth, public). */
+  HYPERDRIVE: Hyperdrive;
+  /** `local`, `dev`, `staging` or `prod`. */
+  ENVIRONMENT: string;
+  /** Public URL of this Worker, e.g. https://auth.makepdfaccessible.com. */
+  AUTH_BASE_URL: string;
+  /** Comma-separated origins of our own apps (console, dashboard). */
+  TRUSTED_ORIGINS?: string;
+  /** Comma-separated identity provider origins on private addresses (local Keycloak). */
+  TRUSTED_IDP_ORIGINS?: string;
+  /** Local only: comma-separated test domains treated as verified without DNS. */
+  LOCAL_VERIFIED_DOMAINS?: string;
+  /** Parent domain for the session cookie in deployed stages, e.g. makepdfaccessible.com. */
+  COOKIE_DOMAIN?: string;
+  BETTER_AUTH_SECRET: string;
+  /**
+   * Our SAML service provider's signing key and certificate (PEM), one pair per stage. We
+   * sign every AuthnRequest with it and publish the certificate in our SP metadata. Locally
+   * scripts/local/start.sh generates a pair into .dev.vars; deployed stages hold secrets.
+   */
+  SAML_SP_PRIVATE_KEY?: string;
+  SAML_SP_CERTIFICATE?: string;
+}
+
+export const isLocal = (env: Env): boolean => env.ENVIRONMENT === 'local';
+
+export const list = (value: string | undefined): string[] =>
+  (value ?? '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter(Boolean);
+
+export function secretOf(env: Env): string {
+  const secret = env.BETTER_AUTH_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error('BETTER_AUTH_SECRET must be set to at least 32 characters');
+  }
+  if (!isLocal(env) && secret.startsWith('local-only-')) {
+    throw new Error('BETTER_AUTH_SECRET is the local development value');
+  }
+  return secret;
+}

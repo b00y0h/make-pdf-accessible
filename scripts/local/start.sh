@@ -6,6 +6,8 @@
 #   the validator and evidence store (Docker Compose "pipeline" profile), when present
 #   the pipeline Worker under `wrangler dev` on :8787: jobs API, remediate Workflow,
 #   R2 buckets and the job-events Queue on the real Workers runtime, state in .wrangler/
+#   the auth Worker under `wrangler dev` on :8788: sign-in, sessions, tenants and SSO
+#   (docs/SIGN-IN.md); the console signs in through it, API keys work without it
 #
 # Nothing touches a cloud account. Ctrl-C stops everything this script started; Postgres keeps
 # running (make dev-stop or docker compose stop postgres).
@@ -15,6 +17,16 @@
 #                    a local process, as deployed stages do
 #   --no-validation  skip the validator and evidence services even if they are available
 #   --reset          delete local R2, Workflow and Queue state first (.wrangler/state)
+#   --sso            also start Keycloak (:8180) with a SAML and an OIDC test campus, and
+#                    set up their tenants (make local-sso)
+#
+# Tagging engines: ENGINE picks the one whose output is the job's (default fake); COMPARE lists
+# others (comma-separated) that tag every page beside it, shown side by side in the job view
+# (default inhouse when ENGINE is fake, else fake; COMPARE= turns it off):
+#   make local                          fake, with the in-house engine beside it
+#   make local ENGINE=inhouse COMPARE=  the in-house engine alone
+# The in-house engine reads MPA_INHOUSE_LAYOUT (heuristic, docling: needs the layout extra) and
+# MPA_INHOUSE_ADVISOR (off, canned, anthropic, bedrock: the last two call Claude and cost money).
 #
 # OCR needs the tesseract binary (brew install tesseract); without it scanned pages are tagged
 # without OCR. Alt text uses a canned stub; ALT_TEXT_MODE=bedrock make local calls Claude on
@@ -23,6 +35,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKER="$ROOT/workers/pipeline"
+AUTH="$ROOT/workers/auth"
+AUTH_PORT="${AUTH_PORT:-8788}"
 PIPELINE="$ROOT/services/pipeline"
 VENV="$PIPELINE/.venv"
 API_PORT="${API_PORT:-8787}"
@@ -32,13 +46,15 @@ VALIDATOR_PORT="${VALIDATOR_PORT:-8090}"
 use_containers=0
 validation=1
 reset=0
+sso=0
 for arg in "$@"; do
   case "$arg" in
     --containers) use_containers=1 ;;
     --no-validation) validation=0 ;;
     --reset) reset=1 ;;
+    --sso) sso=1 ;;
     -h | --help)
-      sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
@@ -134,6 +150,12 @@ if [ ! -d "$WORKER/node_modules" ] || [ "$WORKER/pnpm-lock.yaml" -nt "$WORKER/no
   say "Installing the Worker's dependencies"
   (cd "$WORKER" && pnpm install --ignore-workspace --frozen-lockfile)
 fi
+if [ ! -d "$AUTH/node_modules" ] || [ "$AUTH/pnpm-lock.yaml" -nt "$AUTH/node_modules/.modules.yaml" ]; then
+  say "Installing the auth Worker's dependencies"
+  (cd "$AUTH" && pnpm install --ignore-workspace --frozen-lockfile)
+fi
+# Our SAML service provider's signing key: made once per machine, kept in .dev.vars.
+command -v openssl >/dev/null && "$AUTH/scripts/dev-sp-key.sh"
 if [ "$reset" = 1 ]; then
   say "Deleting local Worker state"
   rm -rf "$WORKER/.wrangler/state"
@@ -206,6 +228,27 @@ for name in BEDROCK_MODEL_ALT_TEXT BEDROCK_MODEL_ALT_TEXT_FALLBACK BEDROCK_REGIO
   fi
 done
 
+# --- Tagging engines ------------------------------------------------------------------------
+engine="${ENGINE:-fake}"
+if [ "${COMPARE+set}" = set ]; then
+  compare="$COMPARE"
+elif [ "$engine" = fake ]; then
+  compare=inhouse
+else
+  compare=fake
+fi
+for name in MPA_INHOUSE_LAYOUT MPA_INHOUSE_ADVISOR MPA_INHOUSE_ADVISOR_MODEL MPA_INHOUSE_ADVISOR_EFFORT MPA_INHOUSE_CANNED_DIR; do
+  [ -n "${!name:-}" ] && pipeline_env+=("$name=${!name}")
+done
+pipeline_env+=(MPA_ENGINE="$engine" MPA_COMPARE_ENGINES="$compare")
+# The Worker checks every tagged page's engine version against the recipe's, so read it from
+# the engine as configured here (the in-house version names its layout and advisor).
+engine_version="$(env "${pipeline_env[@]}" "$VENV/bin/python" -c \
+  'import os; from mpa_pipeline.engines.registry import get_engine; print(get_engine(os.environ["MPA_ENGINE"]).version)')" ||
+  fail "unknown ENGINE $engine"
+vars+=(--var "ENGINE_NAME:$engine" --var "ENGINE_VERSION:$engine_version" --var "COMPARE_ENGINES:$compare")
+say "Tagging engine: $engine $engine_version${compare:+ (compared with $compare)}"
+
 # --- Run ------------------------------------------------------------------------------------
 pids=()
 cleanup() {
@@ -237,14 +280,41 @@ for _ in $(seq 1 60); do
 done
 curl -sf "http://127.0.0.1:$API_PORT/healthz" >/dev/null 2>&1 || fail "the Worker did not start; see the output above"
 
+# The auth Worker starts once the pipeline Worker is up: a second wrangler dev
+# that starts first takes a local socket the pipeline Worker then cannot bind.
+say "Starting the auth Worker on :$AUTH_PORT"
+(cd "$AUTH" && pnpm exec wrangler dev --port "$AUTH_PORT") &
+pids+=($!)
+for _ in $(seq 1 60); do
+  curl -sf "http://127.0.0.1:$AUTH_PORT/health" >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -sf "http://127.0.0.1:$AUTH_PORT/health" >/dev/null 2>&1 || fail "the auth Worker did not start; see the output above"
+
+sso_lines=""
+if [ "$sso" = 1 ]; then
+  say "Starting Keycloak with the test campuses (Docker Compose profile sso; first start takes a minute)"
+  (cd "$ROOT" && "${COMPOSE[@]}" --profile sso up -d --wait keycloak) ||
+    fail "Keycloak did not start; see: ${COMPOSE[*]} logs keycloak"
+  say "Setting up the campus tenants"
+  node "$AUTH/scripts/seed-local-sso.mjs" "http://localhost:$AUTH_PORT" || fail "could not set up the campus tenants"
+  sso_lines="
+    Campus SSO     ada@stateu.test / campus-password-1     (State University, SAML)
+                   grace@northwind.test / campus-password-1  (Northwind College, OIDC)
+    Keycloak       http://localhost:8180  (admin / admin)
+    SSO checks     make local-sso-e2e   (in another terminal)"
+fi
+
 cat <<EOF
 
   Local pipeline is running.
 
-    Test console   http://localhost:$API_PORT/
-    Jobs API       http://localhost:$API_PORT/v1/jobs
-    Upload a PDF   curl -F file=@services/pipeline/tests/fixtures/born-digital-40p.pdf http://localhost:$API_PORT/v1/jobs
-    End-to-end     make local-e2e   (in another terminal)
+    Test console   http://localhost:$API_PORT/   (sign in: demo@example.com / demo-password-1)
+    Sign-in        http://localhost:$AUTH_PORT/
+    Jobs API       http://localhost:$API_PORT/v1/jobs   (API key mpa_dev_demo_0000000000000000000000000000)
+    Upload a PDF   curl -H 'Authorization: Bearer mpa_dev_demo_0000000000000000000000000000' \\
+                     -F file=@services/pipeline/tests/fixtures/born-digital-40p.pdf http://localhost:$API_PORT/v1/jobs
+    End-to-end     make local-e2e   (in another terminal)$sso_lines
 
   Press Ctrl-C to stop.
 

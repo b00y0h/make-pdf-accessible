@@ -81,9 +81,11 @@ Connection model: the API and every pipeline Container use an ordinary pool (SQL
 
 ---
 
-## Spec 3 — Cognito everywhere: dashboard, API, per-tenant SSO; BetterAuth removed
+## Spec 3 — Identity: dashboard, API, per-tenant SSO
 
-**Status: on hold with ADR-0007.** Do not build this spec until ADR-0007 is revised to the research model (`docs/research/identity-options-2026-10.md`; section 7 of `docs/ADR-COMPLETION-PLAN.md`) and accepted after Prototype 2 passes. The file list below is the pre-research draft; the research rejects two parts of it (see the notes in the table), and the spec is rewritten when the ADR is. Under ADR-0013 Cognito stays in the AWS slice with no VPC; any Cognito trigger it keeps (pre-sign-up, pre-token) runs as an AWS Lambda function, the only Lambdas the platform would have, and reaches the database over TLS. The hosted UI's custom domain needs its ACM validation record in the Cloudflare-hosted zone.
+**Status update 2026-12-07:** ADR-0007 is accepted with BetterAuth on a Cloudflare Worker instead of Cognito, and the first part of this spec is built: `workers/auth` (sign-in, SAML and OIDC per tenant, verified domains, SSO requirement, members and roles), migration `0005_identity`, the jobs API on API keys and sessions, and Keycloak test campuses (`docs/SIGN-IN.md`). Still to do: the dashboard on the auth Worker with members, domains and SSO pages; the FastAPI API checking sessions through the auth Worker in place of HS256; TOTP for privileged password accounts; the Alchemy resources. The Cognito text below is the superseded draft, kept for its file list.
+
+**Earlier status: on hold with ADR-0007.** Do not build this spec until ADR-0007 is revised to the research model (`docs/research/identity-options-2026-10.md`; section 7 of `docs/ADR-COMPLETION-PLAN.md`) and accepted after Prototype 2 passes. The file list below is the pre-research draft; the research rejects two parts of it (see the notes in the table), and the spec is rewritten when the ADR is. Under ADR-0013 Cognito stays in the AWS slice with no VPC; any Cognito trigger it keeps (pre-sign-up, pre-token) runs as an AWS Lambda function, the only Lambdas the platform would have, and reaches the database over TLS. The hosted UI's custom domain needs its ACM validation record in the Cloudflare-hosted zone.
 
 ### Problem
 

@@ -14,6 +14,7 @@ import os
 LOCAL_MIGRATOR_URL = "postgresql://migrator:migrator_dev@localhost:5432/mpa"
 LOCAL_APP_URL = "postgresql://app_rw:app_rw_dev@localhost:5432/mpa"
 LOCAL_APP_PASSWORD = "app_rw_dev"
+LOCAL_AUTH_PASSWORD = "auth_rw_dev"
 
 
 def sqlalchemy_url(url: str) -> str:

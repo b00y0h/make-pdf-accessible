@@ -1,0 +1,88 @@
+# Sign-in, campus SSO and API keys
+
+How people and programs prove who they are, and how a tenant's administrator sets up single sign-on. The decision behind it is [ADR-0007](adr/0007-cognito-identity-with-federation.md).
+
+## Run it locally
+
+```bash
+make local-sso        # make local, plus Keycloak with two test campuses
+make local-sso-e2e    # in another terminal: real browser sign-ins through SAML and OIDC
+```
+
+`make local` alone starts the auth Worker too; `--sso` adds Keycloak and sets up the campus tenants. Nothing touches a cloud account.
+
+| Who                  | Sign in with                                 | What happens                                              |
+| -------------------- | -------------------------------------------- | --------------------------------------------------------- |
+| demo@example.com     | password `demo-password-1`                   | owner of the demo tenant, State University and Northwind  |
+| ada@stateu.test      | State University's IdP, `campus-password-1`  | SAML; joins State University as `viewer`                  |
+| grace@northwind.test | Northwind College's IdP, `campus-password-1` | OIDC; joins Northwind College as `editor`                 |
+| eve@elsewhere.test   | State University's IdP                       | refused: State University has not verified elsewhere.test |
+
+- Sign-in page: http://localhost:8788/ (asks for the email first, then sends campus addresses to their IdP)
+- Who you are: http://localhost:8788/account
+- Keycloak admin: http://localhost:8180 (admin / admin). Realm `stateu` is a SAML IdP set up the way Shibboleth campuses are (persistent NameID, InCommon attribute OIDs). Realm `northwind` is an OIDC IdP standing in for Microsoft Entra ID.
+- State University requires SSO, so a password sign-up at stateu.test is refused.
+
+## How it fits together
+
+```
+browser ── sign-in page, SAML ACS, OIDC callback ──> auth Worker (workers/auth, :8788)
+                                                      BetterAuth + SSO plugin
+                                                      tables: auth.* (auth_rw only)
+                                                      tenants, memberships, tenant_domains,
+                                                      sso_connections (RLS)
+script ── Authorization: Bearer mpa_… ──> jobs API (workers/pipeline, :8787) ── api_keys (RLS)
+browser ── session cookie ──────────────> jobs API ── AUTH service binding ──> GET /v1/session
+```
+
+- **The auth Worker** proves who someone is (BetterAuth), then answers `GET /v1/session` with the person, their tenants and roles, and the active tenant. The active tenant is the one named in `?tenant=` or `X-Tenant-Id`, if the person belongs to it; otherwise the first one, with owned tenants first.
+- **The jobs API** accepts an API key (`Authorization: Bearer mpa_…` or `X-API-Key`), which acts for its own tenant with its scopes. Otherwise it asks the auth Worker about the session cookie or bearer session token. Reads need `jobs:read` and uploads need `jobs:write`.
+- **Roles and permissions:**
+
+  | Role     | Permissions                                  |
+  | -------- | -------------------------------------------- |
+  | owner    | everything                                   |
+  | admin    | read, upload, review, manage members and SSO |
+  | editor   | read, upload, review                         |
+  | reviewer | read, review                                 |
+  | viewer   | read                                         |
+  | billing  | billing only                                 |
+
+  Keys made before scopes were enforced keep read and upload access.
+
+## Set up SSO for a campus (the admin API)
+
+All routes need a signed-in owner or admin of the tenant. `:t` is the tenant id.
+
+1. **Claim and verify the email domain.**
+   - `POST /v1/tenants/:t/domains {"domain":"campus.edu"}` returns a TXT record to publish at `_mpa-verify.campus.edu`.
+   - Then call `POST /v1/tenants/:t/domains/campus.edu/verify`.
+   - Consumer mail domains are refused, and only one tenant can hold a domain.
+2. **Add the connection.** `POST /v1/tenants/:t/sso`, with either:
+   - SAML: `{"providerId":"campus","protocol":"saml","name":"Campus Shibboleth","jitRole":"viewer","domains":["campus.edu"],"saml":{"metadataUrl":"https://idp.campus.edu/idp/shibboleth","mapping":"incommon"}}`. `mapping` is `incommon` (OID attribute names), `entra` or `basic`. `metadataXml` can replace `metadataUrl`.
+   - OIDC: `{"providerId":"campus","protocol":"oidc","domains":["campus.edu"],"oidc":{"issuer":"https://login.microsoftonline.com/<tenant-id>/v2.0","clientId":"…","clientSecret":"…"}}`
+3. **Give the campus our side.** `GET /v1/tenants/:t/sso/campus/sp` returns, for SAML, the entity ID, ACS URL and metadata URL (persistent NameID, signed requests, signed assertions required); for OIDC, the redirect URI.
+4. **Optionally require SSO.** `PATCH /v1/tenants/:t {"ssoRequired":true}`. This needs a verified domain routed to an enabled connection. After that, password sign-in at that domain is refused.
+
+Other routes:
+
+- `GET /v1/tenants/:t/sso`, `PATCH /v1/tenants/:t/sso/:providerId` (`name`, `jitRole`, `enabled`, or new IdP metadata for a certificate rollover), `DELETE /v1/tenants/:t/sso/:providerId`
+- `PATCH /v1/tenants/:t/domains/:domain {"providerId": …}` routes a domain to a connection; `DELETE` removes a claim
+- `GET /v1/tenants/:t/members`; `PUT /v1/tenants/:t/members {"email","role"}` adds someone who has signed in once, or changes a role. `DELETE /v1/tenants/:t/members/:userId` removes them and ends their sessions. Only owners manage owners, and the last owner stays.
+- `POST /v1/tenants {"slug","name","kind"}` creates a tenant whose owner is the caller.
+
+`workers/auth/scripts/seed-local-sso.mjs` makes exactly these calls for the two test campuses.
+
+## What a campus needs to know
+
+- **SAML:** we are a separate SP per connection. We ask for a **persistent** NameID and for `mail`, `givenName`, `sn` and `eduPersonPrincipalName`. Assertions must be signed. Our AuthnRequests are signed with the certificate in our metadata. IdP-initiated sign-in is off; users start at our sign-in page.
+- **OIDC:** authorization code with PKCE; scopes `openid email profile`.
+- **Addresses:** a campus IdP can only sign in addresses at that campus's verified domains.
+
+## Deployed stages
+
+- The auth Worker needs Hyperdrive as `auth_rw`. Enable the role once per Neon branch with `AUTH_RW_PASSWORD=… mpa-db set-app-password --role auth_rw`.
+- Its secrets are `BETTER_AUTH_SECRET`, `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERTIFICATE`.
+- `AUTH_BASE_URL` is the `auth.` hostname, `COOKIE_DOMAIN` is the parent domain, and `TRUSTED_ORIGINS` lists the dashboard and console.
+- The jobs API gets the `AUTH` service binding and `AUTH_URL`.
+- The Alchemy resources for this are a follow-up (ADR-0007).
