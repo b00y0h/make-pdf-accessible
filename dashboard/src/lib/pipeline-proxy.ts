@@ -18,7 +18,7 @@ const UUID =
   '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 
 /** The Worker paths the dashboard may reach, by method. */
-const ALLOWED: Record<'GET' | 'POST', RegExp[]> = {
+const ALLOWED: Record<'GET' | 'POST' | 'PATCH', RegExp[]> = {
   GET: [
     /^v1\/sites$/,
     new RegExp(`^v1/sites/${UUID}$`),
@@ -32,10 +32,11 @@ const ALLOWED: Record<'GET' | 'POST', RegExp[]> = {
     new RegExp(`^v1/crawls/${UUID}/cancel$`),
     new RegExp(`^v1/inventory/items/${UUID}/decisions$`),
   ],
+  PATCH: [new RegExp(`^v1/sites/${UUID}$`)],
 };
 
 export function isAllowedPipelinePath(method: string, path: string): boolean {
-  const rules = ALLOWED[method as 'GET' | 'POST'];
+  const rules = ALLOWED[method as keyof typeof ALLOWED];
   return !!rules && rules.some((rule) => rule.test(path));
 }
 
@@ -59,7 +60,7 @@ export async function forwardToPipeline(
     if (value) headers.set(name, value);
   }
   let body: string | undefined;
-  if (request.method === 'POST') {
+  if (request.method === 'POST' || request.method === 'PATCH') {
     body = await request.text();
     headers.set(
       'content-type',

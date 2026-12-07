@@ -8,6 +8,7 @@ import { handleCrawls, isCrawlPath } from './crawls.ts';
 import { type Env, type JobEvent, isLocal } from './env.ts';
 import { handleInventory, isInventoryPath } from './inventory.ts';
 import { handleLink, isLinkPath } from './links.ts';
+import { runSchedules } from './schedules.ts';
 import { isSmokeSitePath, serveSmokeSite } from './smokesite.ts';
 import { handleJobEvents } from './events.ts';
 
@@ -55,5 +56,15 @@ export default {
 
   async queue(batch: MessageBatch<JobEvent>, env: Env): Promise<void> {
     await handleJobEvents(batch, env);
+  },
+
+  // The hourly cron trigger (wrangler.jsonc triggers.crons, infra pipeline.ts): scheduled
+  // re-crawls (schedules.ts).
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext
+  ): Promise<void> {
+    ctx.waitUntil(runSchedules(env));
   },
 } satisfies ExportedHandler<Env, JobEvent>;

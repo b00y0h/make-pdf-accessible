@@ -6,6 +6,8 @@
 //   GET  /v1/sites                              the tenant's sites          inventory:read
 //   POST /v1/sites                              add one {base_url, name?}   inventory:write
 //   GET  /v1/sites/:id                          one site with its last crawl inventory:read
+//   PATCH /v1/sites/:id                         {name?, schedule?: daily|weekly|monthly|null,
+//                                               status?: active|paused}     inventory:write
 //   GET  /v1/sites/:id/inventory                items, priority first       inventory:read
 //        ?decision=<d>|none&q=<text>&cursor=<c>&limit=<1..500>
 //   GET  /v1/sites/:id/triage                   totals and cost by decision  inventory:read
@@ -22,6 +24,7 @@ import { type Tx, withTenant } from './db.ts';
 import type { Env } from './env.ts';
 import { isUuid } from './keys.ts';
 import { estimate } from './pricing.ts';
+import { isSchedule, nextCrawlAt } from './schedules.ts';
 import { callCrawler } from './crawl.ts';
 import {
   type ImportResult,
@@ -46,8 +49,8 @@ export type Decision = (typeof DECISIONS)[number];
 export const MAX_PAGE = 500;
 const CSV_PAGE = 2_000;
 
-const SITE_COLUMNS = `id, kind, name, base_url, schedule, owner, status, last_crawl_id,
-  last_crawled_at, created_at, updated_at`;
+const SITE_COLUMNS = `id, kind, name, base_url, schedule, next_crawl_at, owner, status,
+  last_crawl_id, last_crawled_at, created_at, updated_at`;
 const ITEM_COLUMNS = `id, site_id, url, sha256, title, language, page_count, byte_size,
   has_text_layer, is_tagged, is_form, is_encrypted, claims_pdfua, document_class,
   last_modified, first_seen_at, last_seen_at, removed_at, owner, views_90d,
@@ -59,6 +62,7 @@ const DECISION_COLUMNS = `id, inventory_item_id, decision, proposal, rule_id, ru
 export type InventoryRoute =
   | { kind: 'sites'; method: 'GET' | 'POST' }
   | { kind: 'site'; siteId: string }
+  | { kind: 'update_site'; siteId: string }
   | { kind: 'items'; siteId: string }
   | { kind: 'triage'; siteId: string }
   | { kind: 'plan'; siteId: string }
@@ -82,6 +86,8 @@ export function matchInventoryRoute(
     const siteId = parts[2]!;
     if (method === 'POST' && parts.length === 4 && parts[3] === 'imports')
       return { kind: 'import', siteId };
+    if (method === 'PATCH' && parts.length === 3)
+      return { kind: 'update_site', siteId };
     if (method !== 'GET') return null;
     if (parts.length === 3) return { kind: 'site', siteId };
     if (parts.length !== 4) return null;
@@ -400,6 +406,65 @@ async function createSite(
   return json({ site: rows[0] }, 201);
 }
 
+async function updateSite(
+  env: Env,
+  principal: Principal,
+  siteId: string,
+  request: Request
+): Promise<Response> {
+  const body = await readBody(request);
+  const sets: string[] = [];
+  const values: unknown[] = [siteId];
+  const set = (column: string, value: unknown) => {
+    values.push(value);
+    sets.push(`${column} = $${values.length}`);
+  };
+  if ('name' in body) {
+    if (body.name !== null && typeof body.name !== 'string')
+      throw new HttpError(400, 'INVALID_NAME', 'name is a string or null');
+    set(
+      'name',
+      typeof body.name === 'string'
+        ? body.name.trim().slice(0, 200) || null
+        : null
+    );
+  }
+  if ('schedule' in body) {
+    const schedule = body.schedule;
+    if (schedule !== null && !isSchedule(schedule))
+      throw new HttpError(
+        400,
+        'INVALID_SCHEDULE',
+        'schedule is daily, weekly, monthly or null'
+      );
+    set('schedule', schedule);
+    // The first scheduled crawl is one period from now: the site was usually just crawled.
+    set(
+      'next_crawl_at',
+      schedule ? nextCrawlAt(schedule, new Date()).toISOString() : null
+    );
+  }
+  if ('status' in body) {
+    if (body.status !== 'active' && body.status !== 'paused')
+      throw new HttpError(400, 'INVALID_STATUS', 'status is active or paused');
+    set('status', body.status);
+  }
+  if (!sets.length)
+    throw new HttpError(
+      400,
+      'NOTHING_TO_CHANGE',
+      'send name, schedule or status'
+    );
+  const rows = await withTenant(env, principal.tenantId, (tx) =>
+    tx.query(
+      `UPDATE sites SET ${sets.join(', ')} WHERE id = $1 RETURNING ${SITE_COLUMNS}`,
+      values
+    )
+  );
+  if (!rows[0]) throw notFound('site');
+  return json({ site: rows[0] });
+}
+
 async function override(
   env: Env,
   principal: Principal,
@@ -632,6 +697,7 @@ export async function handleInventory(
   const principal = await authenticate(request, env);
   const write =
     route.kind === 'import' ||
+    route.kind === 'update_site' ||
     (route.kind === 'sites' && route.method === 'POST') ||
     (route.kind === 'decisions' && route.method === 'POST');
   requirePermission(
@@ -711,6 +777,8 @@ export async function handleInventory(
       });
       return json(body);
     }
+    case 'update_site':
+      return updateSite(env, principal, route.siteId, request);
     case 'import':
       return importFile(env, principal, route.siteId, request, url);
     case 'plan': {

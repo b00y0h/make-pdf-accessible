@@ -290,6 +290,41 @@ def test_an_accessible_link_remediates_on_first_request(site: Site) -> None:
         assert error.code == 404
 
 
+def test_a_scheduled_site_is_crawled_by_the_cron() -> None:
+    with serve(build_site()) as other:
+        site_id = _new_site(other.base)
+        url = f"{API}/v1/sites/{site_id}"
+        status, bad = _json("PATCH", url, {"schedule": "0 3 * * *"})
+        assert status == 400 and bad["error_code"] == "INVALID_SCHEDULE", bad
+        status, body = _json("PATCH", url, {"schedule": "weekly"})
+        assert status == 200 and body["site"]["schedule"] == "weekly", body
+        assert body["site"]["next_crawl_at"], body
+
+        # Make it due, then run the cron once (wrangler dev serves /cdn-cgi/local/scheduled).
+        _sql(
+            "UPDATE sites SET next_crawl_at = now() - interval '1 minute' WHERE id = :s"
+            " RETURNING id",
+            s=site_id,
+        )
+        with urllib.request.urlopen(f"{API}/cdn-cgi/local/scheduled", timeout=60):
+            pass
+        deadline = time.monotonic() + 60
+        crawls: list[Any] = []
+        while not crawls and time.monotonic() < deadline:
+            time.sleep(1)
+            crawls = _json("GET", f"{url}/crawls")[1]["crawls"]
+        assert crawls, "the cron started no crawl"
+        assert _wait(crawls[0]["id"])["status"] == "completed"
+        moved = _sql(
+            "SELECT next_crawl_at > now() + interval '6 days' FROM sites WHERE id = :s",
+            s=site_id,
+        )
+        assert moved[0][0], "the cron did not move the next crawl on"
+
+        status, body = _json("PATCH", url, {"schedule": None})
+        assert status == 200 and body["site"]["next_crawl_at"] is None, body
+
+
 def test_sites_can_be_added_once() -> None:
     base = f"https://e2e-{time.time_ns()}.example.edu/docs/"
     status, body = _json("POST", f"{API}/v1/sites", {"base_url": base})

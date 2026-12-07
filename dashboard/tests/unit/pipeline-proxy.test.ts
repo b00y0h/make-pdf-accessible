@@ -28,6 +28,11 @@ describe('pipeline proxy', () => {
   it('refuses everything else', () => {
     expect(isAllowedPipelinePath('GET', 'v1/jobs')).toBe(false);
     expect(isAllowedPipelinePath('DELETE', `v1/sites/${SITE}`)).toBe(false);
+    expect(isAllowedPipelinePath('PATCH', `v1/sites/${SITE}`)).toBe(true);
+    expect(isAllowedPipelinePath('PATCH', `v1/sites/${SITE}/crawls`)).toBe(
+      false
+    );
+    expect(isAllowedPipelinePath('PATCH', 'v1/sites')).toBe(false);
     expect(isAllowedPipelinePath('GET', 'v1/sites/../jobs')).toBe(false);
     expect(isAllowedPipelinePath('GET', `v1/sites/not-a-uuid/inventory`)).toBe(
       false

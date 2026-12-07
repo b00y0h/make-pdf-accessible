@@ -10,3 +10,7 @@ export async function GET(request: NextRequest, { params }: Context) {
 export async function POST(request: NextRequest, { params }: Context) {
   return forwardToPipeline(request, (await params).path);
 }
+
+export async function PATCH(request: NextRequest, { params }: Context) {
+  return forwardToPipeline(request, (await params).path);
+}
