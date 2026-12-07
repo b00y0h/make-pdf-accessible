@@ -51,6 +51,10 @@ TENANT_TABLES = (
     "triage_decisions",
     "analytics_imports",
     "crawl_frontier",
+    "webhook_endpoints",
+    "webhook_deliveries",
+    "connectors",
+    "publications",
 )
 
 # Tables app_rw may only insert into and read (no UPDATE or DELETE grant).
@@ -241,5 +245,38 @@ def build_tenant(engine: Engine, label: str) -> TenantGraph:
             c=crawl_id,
             h=hashlib.sha256(label.encode()).digest(),
             url=f"https://{label}.example.edu/",
+        )
+        endpoint_id, connector_id = uuid.uuid4(), uuid.uuid4()
+        run(
+            conn,
+            "INSERT INTO webhook_endpoints (id, tenant_id, url, secret_encrypted,"
+            " secret_hint) VALUES (:w, :t, :url, '\\x00', 'whsec_ab')",
+            w=endpoint_id,
+            url=f"https://{label}.example.edu/hooks",
+        )
+        run(
+            conn,
+            "INSERT INTO webhook_deliveries (tenant_id, endpoint_id, event_id, event,"
+            " payload, payload_sha256) VALUES (:t, :w, :e, 'job.completed', '{}', :h)",
+            w=endpoint_id,
+            e=uuid.uuid4(),
+            h=sha(f"payload-{label}"),
+        )
+        run(
+            conn,
+            "INSERT INTO connectors (id, tenant_id, site_id, kind, external_id)"
+            " VALUES (:c, :t, :s, 'wordpress', :url)",
+            c=connector_id,
+            s=site_id,
+            url=f"https://{label}.example.edu",
+        )
+        run(
+            conn,
+            "INSERT INTO publications (tenant_id, connector_id, document_id, job_id,"
+            " kind, target_url, redirect_from_url) VALUES (:t, :c, :d, :j,"
+            " 'html_page', :url, :old)",
+            c=connector_id,
+            url=f"https://{label}.example.edu/syllabus/",
+            old=f"https://{label}.example.edu/syllabus.pdf",
         )
     return TenantGraph(tenant_id, user_id, document_id, job_id, api_key)
