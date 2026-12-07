@@ -579,57 +579,11 @@ describe('Lighthouse gate (U11)', () => {
     const lighthouse = job('lighthouse').join('\n');
     assert.match(
       lighthouse,
-      /^ {8}run: npx --yes @lhci\/cli@0\.14\.x autorun --config=lighthouserc\.shard\.json$/m
+      /^ {8}run: npx --yes @lhci\/cli@0\.14\.x autorun --config=lighthouserc\.json$/m
     );
     assert.match(lighthouse, /^ {4}needs: build$/m);
     assert.match(lighthouse, /^ {12}apps\/marketing\/lighthouserc\.json$/m);
     assert.match(lighthouse, /uses: actions\/download-artifact@v8/);
-  });
-
-  test('the shards together run every route in lighthouserc.json exactly once', () => {
-    const select = step("Select this shard's routes");
-    const lighthouse = job('lighthouse').join('\n');
-    const shards = Number(select.env.SHARDS.replace(/'/g, ''));
-    assert.match(
-      lighthouse,
-      new RegExp(
-        `shard: \\[${Array.from({ length: shards }, (_, i) => i + 1).join(', ')}\\]`
-      )
-    );
-    assert.match(lighthouse, /fail-fast: false/);
-    const config = readFileSync(
-      new URL('../../lighthouserc.json', import.meta.url),
-      'utf8'
-    );
-    const seen = [];
-    for (let shard = 1; shard <= shards; shard++) {
-      const dir = mkdtempSync(join(tmpdir(), 'mpa-lh-'));
-      writeFileSync(join(dir, 'lighthouserc.json'), config);
-      const r = spawnSync('bash', ['-c', select.run], {
-        cwd: dir,
-        env: {
-          PATH: process.env.PATH,
-          SHARD: String(shard),
-          SHARDS: String(shards),
-        },
-        encoding: 'utf8',
-      });
-      assert.equal(r.status, 0, r.stderr);
-      const out = JSON.parse(
-        readFileSync(join(dir, 'lighthouserc.shard.json'), 'utf8')
-      );
-      assert.ok(out.ci.collect.url.length > 0, `shard ${shard} is empty`);
-      assert.deepEqual(
-        out.ci.assert,
-        JSON.parse(config).ci.assert,
-        'same assertions'
-      );
-      seen.push(...out.ci.collect.url);
-    }
-    assert.deepEqual(
-      [...seen].sort(),
-      [...JSON.parse(config).ci.collect.url].sort()
-    );
   });
 
   test('AC-2: a dev or staging dispatch skips Lighthouse and still deploys', () => {
