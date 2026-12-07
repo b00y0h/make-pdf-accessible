@@ -89,7 +89,7 @@ jobs:
             # triage-tests: the triage rules engine package (Inventory Spec 3).
             [triage]='^services/triage/'
             # crawler-tests: the crawler (Inventory Spec 2) against a fixture site and Postgres.
-            [crawler]='^services/(crawler|db)/'
+            [crawler]='^services/(crawler|db|triage)/'
             # db-tests also tests services/shared against the migrated database, including
             # the API's triage service over the inventory tables.
             [db]='^services/(db|shared|triage)/|^services/api/app/services/triage\.py$'
@@ -313,7 +313,7 @@ jobs:
       - name: Install the packages
         run: |
           python -m pip install --upgrade pip
-          pip install ../db ".[dev]"
+          pip install ../db "../triage[db]" ".[dev]"
 
       - name: Lint
         run: |
@@ -507,7 +507,7 @@ jobs:
       - name: Install the Python packages
         run: |
           python -m pip install --upgrade pip
-          pip install ./services/db "./services/pipeline[dev,aws]" ./services/crawler
+          pip install ./services/db "./services/triage[db]" "./services/pipeline[dev,aws]" ./services/crawler
 
       - name: Migrate and seed Postgres (as make db-up does)
         run: |

@@ -125,6 +125,28 @@ def test_a_crawl_fills_the_inventory(site: Site) -> None:
     status, listed = _json("GET", f"{API}/v1/sites/{site_id}/crawls")
     assert status == 200 and listed["crawls"][0]["id"] == crawl_id
 
+    # The Workflow then triages the site: every live item gets a rules decision.
+    deadline = time.monotonic() + 120
+    while True:
+        undecided = _sql(
+            "SELECT count(*) FROM inventory_items WHERE site_id = :s"
+            " AND removed_at IS NULL AND decision IS NULL",
+            s=site_id,
+        )[0][0]
+        if undecided == 0 or time.monotonic() > deadline:
+            break
+        time.sleep(2)
+    assert undecided == 0
+    decisions = dict(
+        _sql(
+            "SELECT decision, count(*) FROM inventory_items WHERE site_id = :s"
+            " GROUP BY decision",
+            s=site_id,
+        )
+    )
+    # the external PDF's URL row is shared across this tenant's sites, so count ours only
+    assert sum(decisions.values()) >= 50 and None not in decisions, decisions
+
 
 def test_a_crawl_can_be_cancelled() -> None:
     with serve(build_site()) as other:

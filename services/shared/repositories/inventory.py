@@ -501,8 +501,17 @@ def items_for_triage(
     only_undecided: bool = False,
     limit: int = 1000,
 ) -> list[dict[str, Any]]:
-    """Items to (re-)triage, each with the pages that link to it."""
-    where = ["removed_at IS NULL"]
+    """Items to (re-)triage, each with the pages that link to it.
+
+    Items whose newest decision came from staff are left out: the rules never
+    overwrite a person (mpa_triage.store does the same after a crawl).
+    """
+    where = [
+        "removed_at IS NULL",
+        "(SELECT d.decided_by FROM triage_decisions d"
+        " WHERE d.inventory_item_id = i.id"
+        " ORDER BY d.decided_at DESC, d.id DESC LIMIT 1) IS DISTINCT FROM 'staff'",
+    ]
     params: dict[str, Any] = {"limit": limit}
     if site_id is not None:
         where.append("site_id = :site")

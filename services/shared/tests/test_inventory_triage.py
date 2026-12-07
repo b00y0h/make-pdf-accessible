@@ -85,6 +85,16 @@ def test_run_triage_decides_and_keeps_history(tenants, triage) -> None:  # type:
         assert history[0]["rules_version"] == "v1"
         assert history[0]["features"]["inbound_page_count"] == 1
 
+        # a staff override survives the next run
+        inv.override_decision(
+            items["unused.pdf"]["id"],
+            decision="keep_as_is",
+            note="Owner wants it",
+            user_id=alpha.user_id,
+        )
+        triage.run_triage(site_id=site["id"], today=date(2026, 12, 7))
+        assert inv.get_item(items["unused.pdf"]["id"])["decision"] == "keep_as_is"
+
         # only_undecided skips items that already have a decision
         assert triage.run_triage(site_id=site["id"], only_undecided=True)["items"] == 0
 

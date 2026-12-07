@@ -23,3 +23,7 @@ make test-triage
 # or
 cd services/triage && pip install -e ".[dev]" && mypy && pytest -q
 ```
+
+## Running against Postgres
+
+`mpa_triage.store` (install the `db` extra) reads a site's items and writes rules decisions inside a tenant transaction. The crawler service runs it after each crawl (`POST /triage-batch`). It skips items whose newest decision came from staff, and with `skip_unchanged` it writes no row when the result matches the item's newest rules decision.
