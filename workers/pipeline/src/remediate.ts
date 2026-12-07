@@ -371,15 +371,38 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         )
       );
 
-      const validation = await step.do(
-        'validate',
-        STEP_RETRIES,
-        this.timed(p, 'validate', () =>
-          this.validate(p, prefix, output.path, status)
-        )
-      );
-      // Comparison engines: merged and validated beside the job, for the job view only.
       const docTitle = p.title ?? split.title ?? 'Untitled document';
+      // html_first: the HTML page built from the merged file's structure is the output; the
+      // tagged PDF stays beside it (Campus and System plans get it with the conversion).
+      const html =
+        p.profile === 'html_first'
+          ? await step.do(
+              'export html',
+              STEP_RETRIES,
+              this.timed(p, 'export html', () =>
+                this.exportHtml(p, prefix, output.path, status, {
+                  title: docTitle,
+                  lang,
+                })
+              )
+            )
+          : null;
+
+      const validation = html
+        ? {
+            status: 'not_run' as const,
+            reason:
+              'HTML validation (axe-core and Nu) is not built yet (Pipeline Spec 8)',
+            at: now(),
+          }
+        : await step.do(
+            'validate',
+            STEP_RETRIES,
+            this.timed(p, 'validate', () =>
+              this.validate(p, prefix, output.path, status)
+            )
+          );
+      // Comparison engines: merged and validated beside the job, for the job view only.
       for (const engine of compareEngines(env)) {
         const done = outcomes
           .filter((o) => o.compared?.includes(engine))
@@ -400,6 +423,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             pages: { total: split.pages, succeeded: succeeded.length, failed },
             files: [
               { path: output.path, sha256: output.sha256, bytes: output.bytes },
+              ...(html
+                ? [{ path: html.path, sha256: html.sha256, bytes: html.bytes }]
+                : []),
               ...(validation.file ? [validation.file] : []),
             ],
             validation,
@@ -419,6 +445,16 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
                 detail: { succeeded: succeeded.length, failed },
               },
               { at: output.at, step: 'merge', status: 'done' },
+              ...(html
+                ? [
+                    {
+                      at: html.at,
+                      step: 'export html',
+                      status: 'done',
+                      detail: html.stats,
+                    },
+                  ]
+                : []),
               {
                 at: validation.at,
                 step: 'validate',
@@ -436,7 +472,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
           await db(async (tx) => {
             await updateJob(tx, p.jobId, {
               status,
-              output_key: `${prefix}${output.path}`,
+              output_key: `${prefix}${(html ?? output).path}`,
               failed_pages: failed,
               completed: true,
             });
@@ -1274,6 +1310,66 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
   }
 
   /** veraPDF (Pipeline Spec 4) when a validator is configured; otherwise recorded as not run. */
+  /** The html_first output: the pipeline service builds it from the merged file's tags. */
+  private async exportHtml(
+    p: RemediateParams,
+    prefix: string,
+    outputPath: string,
+    status: JobStatus,
+    meta: { title: string; lang: string | null }
+  ): Promise<FileEntry & { at: string; stats: Record<string, number> }> {
+    const env = this.env;
+    const merged = await env.ARTIFACTS.get(`${prefix}${outputPath}`);
+    if (!merged)
+      throw new StepError('OUTPUT_MISSING', 'the merged output is not in R2');
+    const query = new URLSearchParams({ title: meta.title });
+    if (meta.lang) query.set('lang', meta.lang);
+    const response = await ensureOk(
+      await callPipeline(env, `/export-html?${query}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/pdf' },
+        body: await merged.arrayBuffer(),
+      }),
+      'export html'
+    );
+    const result = (await response.json()) as {
+      html: string;
+      builder_version: string;
+      headings: number;
+      tables: number;
+      figures: number;
+      links: number;
+      figures_without_alt: number;
+    };
+    // The recipe names the builder version; a different builder must not fill this cache entry.
+    if (result.builder_version !== env.HTML_BUILDER_VERSION) {
+      throw permanent(
+        'HTML_BUILDER_MISMATCH',
+        `the pipeline service builds HTML ${result.builder_version}, the recipe names ${env.HTML_BUILDER_VERSION}`
+      );
+    }
+    const path =
+      status === 'completed' ? 'output.html' : `partial/${p.jobId}/output.html`;
+    const bytes = new TextEncoder().encode(result.html);
+    await env.ARTIFACTS.put(`${prefix}${path}`, bytes, {
+      httpMetadata: { contentType: 'text/html; charset=utf-8' },
+      customMetadata: { job_id: p.jobId, status },
+    });
+    return {
+      path,
+      sha256: await sha256Hex(bytes),
+      bytes: bytes.byteLength,
+      at: now(),
+      stats: {
+        headings: result.headings,
+        tables: result.tables,
+        figures: result.figures,
+        links: result.links,
+        figures_without_alt: result.figures_without_alt,
+      },
+    };
+  }
+
   private async validate(
     p: RemediateParams,
     prefix: string,

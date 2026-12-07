@@ -24,8 +24,6 @@ BASE: dict[str, Any] = {
 HTML: dict[str, Any] = {
     **BASE,
     "profile": "html_first",
-    "engine_name": None,
-    "engine_version": None,
     "validator_name": "axe-core+nu",
     "validator_version": "4.11.0+26.1.1",
     "html_builder_version": "1.0.0",
@@ -41,7 +39,7 @@ GOLDEN = {
     ),
     "html_first": (
         HTML,
-        "4ce868de3345b0dd25e6047b5b9c45eb7f0e2e89786f1f1b9c5ba68732dff878",
+        "03987993c6ff96bf04b2e6788501ae712db85f18d0acfa992dddda061b2175e2",
     ),
     "pdf_ua2": (
         UA2,
@@ -108,7 +106,7 @@ def test_html_builder_version_changes_html_recipe() -> None:
     [
         {**BASE, "html_builder_version": "1.0.0"},
         {**HTML, "html_builder_version": None},
-        {**HTML, "engine_name": "pdfix"},
+        {**HTML, "engine_name": None},
         {**BASE, "engine_name": None},
         {**BASE, "engine_version": ""},
     ],

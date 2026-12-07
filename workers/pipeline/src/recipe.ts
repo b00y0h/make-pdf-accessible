@@ -4,10 +4,7 @@
 import { type Env, altTextModel } from './env.ts';
 
 export type Profile =
-  | 'pdf_ua1_standard'
-  | 'pdf_ua2_math'
-  | 'html_first'
-  | 'forms';
+  'pdf_ua1_standard' | 'pdf_ua2_math' | 'html_first' | 'forms';
 export const PROFILES: readonly Profile[] = [
   'pdf_ua1_standard',
   'pdf_ua2_math',
@@ -52,19 +49,16 @@ export function validateRecipeInputs(inputs: RecipeInputs): void {
   for (const field of required) {
     if (!inputs[field]) throw new Error(`${field} is required`);
   }
-  if (inputs.profile === 'html_first') {
-    if (!inputs.html_builder_version)
-      throw new Error('html_first requires html_builder_version');
-    if (inputs.engine_name !== null || inputs.engine_version !== null) {
-      throw new Error('html_first has no tagging engine');
-    }
-  } else {
-    if (inputs.html_builder_version !== null) {
-      throw new Error('html_builder_version is only for html_first');
-    }
-    if (!inputs.engine_name || !inputs.engine_version) {
-      throw new Error('PDF profiles require engine_name and engine_version');
-    }
+  // html_first builds its HTML from the structure the tagging engine writes
+  // (services/pipeline mpa_pipeline.exports.html), so the engine is in its recipe too.
+  if (!inputs.engine_name || !inputs.engine_version) {
+    throw new Error('every profile requires engine_name and engine_version');
+  }
+  if (inputs.profile === 'html_first' && !inputs.html_builder_version) {
+    throw new Error('html_first requires html_builder_version');
+  }
+  if (inputs.profile !== 'html_first' && inputs.html_builder_version !== null) {
+    throw new Error('html_builder_version is only for html_first');
   }
 }
 
@@ -92,11 +86,6 @@ export async function computeRecipe(inputs: RecipeInputs): Promise<string> {
  * validated output.
  */
 export function recipeInputsFor(env: Env, profile: Profile): RecipeInputs {
-  if (profile === 'html_first') {
-    throw new Error(
-      'the html_first profile is not built yet (Pipeline Spec 8)'
-    );
-  }
   const validated = Boolean(env.VALIDATOR_URL);
   return {
     profile,
@@ -109,7 +98,8 @@ export function recipeInputsFor(env: Env, profile: Profile): RecipeInputs {
     model_classify: env.BEDROCK_MODEL_CLASSIFY,
     prompt_versions: JSON.parse(env.PROMPT_VERSIONS) as Record<string, string>,
     guardrail_version: env.GUARDRAIL_VERSION || null,
-    html_builder_version: null,
+    html_builder_version:
+      profile === 'html_first' ? env.HTML_BUILDER_VERSION : null,
     ocr_engine: env.OCR_ENGINE || null,
   };
 }

@@ -37,16 +37,14 @@ class RecipeInputs(Model):
     @model_validator(mode="after")
     def _profile_rules(self) -> RecipeInputs:
         html = self.profile is Profile.HTML_FIRST
-        if html:
-            if self.html_builder_version is None:
-                raise ValueError("html_first requires html_builder_version")
-            if self.engine_name is not None or self.engine_version is not None:
-                raise ValueError("html_first has no tagging engine")
-        else:
-            if self.html_builder_version is not None:
-                raise ValueError("html_builder_version is only for html_first")
-            if not self.engine_name or not self.engine_version:
-                raise ValueError("PDF profiles require engine_name and engine_version")
+        # html_first builds its HTML from the structure the tagging engine writes
+        # (mpa_pipeline.exports.html), so the engine is part of its recipe too.
+        if not self.engine_name or not self.engine_version:
+            raise ValueError("every profile requires engine_name and engine_version")
+        if html and self.html_builder_version is None:
+            raise ValueError("html_first requires html_builder_version")
+        if not html and self.html_builder_version is not None:
+            raise ValueError("html_builder_version is only for html_first")
         return self
 
 

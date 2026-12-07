@@ -171,8 +171,26 @@ def test_ingest_rejects_what_it_cannot_process() -> None:
     encrypted = b"%PDF-1.7\n1 0 obj << >> endobj\ntrailer << /Root 1 0 R /Encrypt 2 0 R >>\n%%EOF"
     status, body = submit(encrypted)
     assert status == 422 and body["error_code"] == "ENCRYPTED_PDF"
-    status, body = submit(b"%PDF-1.7", profile="html_first")
-    assert status == 422 and body["error_code"] == "PROFILE_NOT_SUPPORTED"
+    status, body = submit(b"%PDF-1.7", profile="tagged_somehow")
+    assert status == 400 and body["error_code"] == "INVALID_PROFILE"
+
+
+def test_html_first_makes_an_html_page_beside_the_tagged_pdf() -> None:
+    """ADR-0005: the output is HTML built from the merged file's structure tree."""
+    pdf = unique((FIXTURES / "born-digital-40p.pdf").read_bytes())
+    status, job = submit(pdf, profile="html_first")
+    assert status == 202, job
+    job = wait_for(job["id"])
+    assert job["status"] == "completed", job
+    status, output = _request("GET", job["links"]["output"])
+    assert status == 200
+    page = output.decode()
+    assert page.startswith("<!doctype html>"), page[:200]
+    assert "<main>" in page and "</html>" in page
+    assert job["validation"]["status"] == "not_run"
+    # Its own cache entry: the same bytes as a PDF job get a different recipe.
+    _, as_pdf = submit(pdf)
+    assert as_pdf["recipe"] != job["recipe"]
 
 
 def test_validation_and_evidence_are_recorded() -> None:
