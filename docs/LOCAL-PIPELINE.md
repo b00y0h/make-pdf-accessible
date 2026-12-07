@@ -70,6 +70,8 @@ FakeEngine, Tesseract
 
 `POST /v1/sites/<site id>/crawls` starts the `crawl` Workflow, which calls the crawler service in batches of 500 fetches until the site is done; `GET /v1/crawls/<id>` shows progress and `POST /v1/crawls/<id>/cancel` stops it. Sites are added with `POST /v1/sites` (`{"base_url": "https://www.example.edu"}`) on this Worker or the API service, or straight in Postgres. Locally the crawler may fetch sites on `localhost` (`MPA_CRAWLER_ALLOW_PRIVATE=1`); deployed it refuses private addresses. Crawls are capped per plan: free 1,000 fetches, Team 20,000, Campus 250,000.
 
+An Accessible Link serves the remediated version of any inventoried PDF: `GET /v1/links/<tenant id>/<sha256>` needs no key. The first request fetches the document from its recorded address, checks that its bytes still match the hash, starts a job and answers 202 with a "preparing" page that checks again every 15 seconds; later requests stream the remediated PDF. A document whose bytes have changed gets a "this document has changed" page until the next crawl records the new hash.
+
 After a crawl the Workflow triages the site. The results are read from the same Worker (scope `inventory:read`):
 
 | Route                                                      | What it returns                                                                   |

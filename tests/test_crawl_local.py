@@ -199,6 +199,52 @@ def _check_inventory_routes(site_id: str) -> None:
     assert got["item"]["decision"] == "archive"
 
 
+def test_an_accessible_link_remediates_on_first_request(site: Site) -> None:
+    """GET /v1/links/<tenant>/<sha256>: a preparing page, then the remediated PDF."""
+    # Uses the documents test_a_crawl_fills_the_inventory found on the fixture site.
+    sha = _sql(
+        "SELECT sha256 FROM inventory_items WHERE url LIKE :base AND sha256 IS NOT NULL"
+        " AND removed_at IS NULL AND is_encrypted IS NOT TRUE ORDER BY page_count, url"
+        " LIMIT 1",
+        base=site.base + "/%",
+    )[0][0]
+    link = f"{API}/v1/links/{DEMO_TENANT}/{sha}"
+
+    def get() -> tuple[int, str, bytes]:
+        try:
+            with urllib.request.urlopen(link, timeout=120) as response:
+                return (
+                    response.status,
+                    response.headers.get("content-type", ""),
+                    response.read(),
+                )
+        except urllib.error.HTTPError as error:
+            return error.code, error.headers.get("content-type", ""), error.read()
+
+    status, kind, first = get()
+    assert (status, kind.split(";")[0]) in {
+        (202, "text/html"),
+        (200, "application/pdf"),
+    }, (status, first[:300])
+    if status == 202:
+        assert b'role="status"' in first
+    deadline = time.monotonic() + 300
+    while status != 200 and time.monotonic() < deadline:
+        time.sleep(5)
+        status, kind, first = get()
+        assert status in (200, 202), (status, first[:300])
+    assert status == 200 and kind == "application/pdf" and first.startswith(b"%PDF")
+
+    status, _, _ = get()
+    assert status == 200
+    req = urllib.request.Request(f"{API}/v1/links/{DEMO_TENANT}/{'0' * 64}")
+    try:
+        urllib.request.urlopen(req, timeout=30)
+        raise AssertionError("an unknown link should be 404")
+    except urllib.error.HTTPError as error:
+        assert error.code == 404
+
+
 def test_sites_can_be_added_once() -> None:
     base = f"https://e2e-{time.time_ns()}.example.edu/docs/"
     status, body = _json("POST", f"{API}/v1/sites", {"base_url": base})
