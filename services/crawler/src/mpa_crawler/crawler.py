@@ -275,7 +275,9 @@ class Crawler:
         if content_type == "application/pdf" or body[:5] == b"%PDF-":
             self._found_pdf(url, final, body)
         elif content_type in HTML_TYPES and len(body) <= MAX_HTML_BYTES:
-            self._found_page(final, depth, response.text)
+            # resolve links against the URL as served: canonical form drops a
+            # directory's trailing slash, which relative links depend on
+            self._found_page(final, depth, response.text, str(response.url))
         self.frontier.done(url, "fetched")
 
     def _found_pdf(self, url: str, final: str, body: bytes) -> None:
@@ -292,8 +294,8 @@ class Crawler:
         self.stats.pdfs_found += 1
         logger.debug("pdf %s -> %s", url, item)
 
-    def _found_page(self, page: str, depth: int, html: str) -> None:
-        links, nofollow = extract_links(html, page)
+    def _found_page(self, page: str, depth: int, html: str, served: str) -> None:
+        links, nofollow = extract_links(html, served)
         for link in links:
             if not same_site(link.url, self.base_host):
                 if looks_like_pdf(link.url):

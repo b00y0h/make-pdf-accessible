@@ -7,6 +7,7 @@ import io
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from html.parser import HTMLParser
+from urllib.parse import urljoin
 
 from .canonical import canonicalize
 
@@ -71,10 +72,11 @@ def extract_links(html: str, page_url: str) -> tuple[list[Link], bool]:
         parser.close()
     except Exception:  # noqa: BLE001 - a broken page yields what was parsed
         pass
-    base = canonicalize(parser.base, page_url) if parser.base else page_url
+    # resolve against the raw <base> (its trailing slash matters)
+    base = urljoin(page_url, parser.base) if parser.base else page_url
     seen: dict[str, Link] = {}
     for raw, text in parser.raw:
-        url = canonicalize(raw, base or page_url)
+        url = canonicalize(raw, base)
         if url and url not in seen:
             seen[url] = Link(url, " ".join("".join(text).split())[:500])
     return list(seen.values()), parser.nofollow

@@ -1,0 +1,190 @@
+"""The crawl Workflow's batches against Postgres: frontier, sink, counts, removal.
+
+Uses the throwaway database from services/db/tests (``MPA_DB_TEST_URL``); skips
+without Postgres unless ``MPA_DB_REQUIRE_DATABASE=1``.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+import uuid
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+pytest.importorskip("mpa_db")
+
+from fixture_site import EXTERNAL, build_site, serve  # noqa: E402
+from sqlalchemy import Engine, text  # noqa: E402
+
+DB_TESTS = Path(__file__).resolve().parents[2] / "db" / "tests"
+sys.path.insert(0, str(DB_TESTS))
+
+
+def _load(name: str, path: Path) -> Any:
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_db = _load("mpa_db_test_fixtures", DB_TESTS / "conftest.py")
+database = _db.database
+app = _db.app
+
+
+@pytest.fixture
+def tenant(app: Engine) -> Any:
+    from factories import build_tenant
+
+    return build_tenant(app, f"crawl{uuid.uuid4().hex[:6]}")
+
+
+def _new_crawl(
+    app: Engine, tenant_id: uuid.UUID, base: str
+) -> tuple[uuid.UUID, uuid.UUID]:
+    from mpa_db import tenant_transaction
+
+    with tenant_transaction(app, tenant_id) as conn:
+        site = conn.execute(
+            text(
+                "INSERT INTO sites (tenant_id, base_url, crawl_config) VALUES"
+                " (app_current_tenant_id(), :b, '{\"rps\": 4}')"
+                " ON CONFLICT (tenant_id, base_url) DO UPDATE SET status = 'active'"
+                " RETURNING id"
+            ),
+            {"b": base},
+        ).scalar_one()
+        crawl = conn.execute(
+            text(
+                "INSERT INTO crawls (tenant_id, site_id) VALUES"
+                " (app_current_tenant_id(), :s) RETURNING id"
+            ),
+            {"s": site},
+        ).scalar_one()
+    return site, crawl
+
+
+def _fast_clock() -> Any:
+    from mpa_crawler.crawler import HostClock
+
+    return HostClock(0.0)
+
+
+def _run(app: Engine, tenant_id: uuid.UUID, crawl: uuid.UUID) -> Any:
+    from mpa_crawler.pgsink import run_batch
+
+    for _ in range(50):
+        result = run_batch(app, tenant_id, crawl, budget=60, clock=_fast_clock())
+        if result.status != "running":
+            return result
+    raise AssertionError("crawl did not finish")
+
+
+@pytest.fixture
+def site_server() -> Iterator[Any]:
+    with serve(build_site()) as site:
+        yield site
+
+
+def test_batches_fill_the_inventory(app: Engine, tenant: Any, site_server: Any) -> None:
+    from mpa_db import tenant_transaction
+
+    site_id, crawl = _new_crawl(app, tenant.tenant_id, site_server.base)
+    assert _run(app, tenant.tenant_id, crawl).status == "completed"
+
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        items = conn.execute(
+            text(
+                "SELECT url, source_flags, alternate_urls, inbound_page_count,"
+                " (SELECT count(*) FROM inventory_links l WHERE l.inventory_item_id = i.id)"
+                " AS links, sha256 FROM inventory_items i WHERE site_id = :s"
+            ),
+            {"s": site_id},
+        ).all()
+        stats = (
+            conn.execute(text("SELECT * FROM crawls WHERE id = :c"), {"c": crawl})
+            .mappings()
+            .one()
+        )
+    internal = [i for i in items if "external" not in i.source_flags]
+    external = [i for i in items if "external" in i.source_flags]
+    assert len(internal) == 50
+    assert [e.url for e in external] == [EXTERNAL] and external[0].sha256 is None
+    doc1 = next(i for i in internal if i.url.endswith("/files/doc1.pdf"))
+    assert doc1.alternate_urls == [f"{site_server.base}/files/copy-of-doc1.pdf"]
+    orphans = {i.url.rsplit("/", 1)[1] for i in internal if i.links == 0}
+    assert orphans == {"doc47.pdf", "doc48.pdf", "doc49.pdf"}
+    query = next(i for i in internal if i.url.endswith("/download?id=45"))
+    assert query.links == 2
+    assert (stats["status"], stats["pdfs_new"], stats["pdfs_removed"]) == (
+        "completed",
+        50,
+        0,
+    )
+    assert stats["finished_at"] is not None
+
+
+def test_recrawl_finds_changed_and_removed(
+    app: Engine, tenant: Any, site_server: Any
+) -> None:
+    from mpa_db import tenant_transaction
+
+    _, first = _new_crawl(app, tenant.tenant_id, site_server.base)
+    _run(app, tenant.tenant_id, first)
+
+    del site_server.files["/files/doc0.pdf"]
+    site_server.files["/files/doc5.pdf"] = (
+        "application/pdf",
+        site_server.pdf_bytes(99),
+    )
+    _, second = _new_crawl(app, tenant.tenant_id, site_server.base)
+    _run(app, tenant.tenant_id, second)
+
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        stats = conn.execute(
+            text(
+                "SELECT pdfs_new, pdfs_changed, pdfs_removed FROM crawls WHERE id = :c"
+            ),
+            {"c": second},
+        ).one()
+    assert tuple(stats) == (0, 1, 1)
+
+
+def test_cancel_stops_the_next_batch(
+    app: Engine, tenant: Any, site_server: Any
+) -> None:
+    from mpa_db import tenant_transaction
+
+    from mpa_crawler.pgsink import run_batch
+
+    _, crawl = _new_crawl(app, tenant.tenant_id, site_server.base)
+    assert (
+        run_batch(app, tenant.tenant_id, crawl, budget=10, clock=_fast_clock()).status
+        == "running"
+    )
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        conn.execute(
+            text("UPDATE crawls SET status = 'cancelled' WHERE id = :c"), {"c": crawl}
+        )
+    assert (
+        run_batch(app, tenant.tenant_id, crawl, clock=_fast_clock()).status
+        == "cancelled"
+    )
+
+
+def test_another_tenant_cannot_run_it(
+    app: Engine, tenant: Any, site_server: Any
+) -> None:
+    from factories import build_tenant
+
+    from mpa_crawler.pgsink import run_batch
+
+    _, crawl = _new_crawl(app, tenant.tenant_id, site_server.base)
+    other = build_tenant(app, f"other{uuid.uuid4().hex[:6]}")
+    with pytest.raises(LookupError):
+        run_batch(app, other.tenant_id, crawl)

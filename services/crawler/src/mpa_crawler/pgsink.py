@@ -1,0 +1,369 @@
+"""The crawl's Postgres side: frontier, sink and the run (Inventory Spec 2).
+
+Every statement runs as the crawl's tenant (``mpa_db.tenant_transaction``),
+so row-level security applies to the crawler exactly as to the API.
+
+- :class:`PgFrontier` keeps the queue in ``crawl_frontier``, so the ``crawl``
+  Workflow can run the crawl in batches on any Container instance.
+- :class:`PgSink` writes ``inventory_items`` (by canonical URL; duplicates by
+  SHA-256 go to ``alternate_urls``) and ``inventory_links``, and counts new and
+  changed documents.
+- :func:`run_batch` runs one batch of a crawl and updates its ``crawls`` row;
+  the last batch marks items not seen in this crawl as removed.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import Engine, text
+
+from .crawler import CrawlConfig, Crawler, CrawlStats
+from .frontier import MAX_REFERRERS, Added, Referrer, State
+from .probe import Probe
+
+
+def _hash(url: str) -> bytes:
+    return hashlib.sha256(url.encode()).digest()
+
+
+@dataclass
+class _Scope:
+    engine: Engine
+    tenant_id: UUID
+    crawl_id: UUID
+
+    def tx(self) -> Any:
+        from mpa_db import tenant_transaction
+
+        return tenant_transaction(self.engine, self.tenant_id)
+
+
+class PgFrontier:
+    def __init__(self, engine: Engine, tenant_id: UUID, crawl_id: UUID) -> None:
+        self._s = _Scope(engine, tenant_id, crawl_id)
+
+    def add(self, url: str, depth: int, referrer: Referrer | None = None) -> Added:
+        refs = json.dumps([list(referrer)] if referrer else [])
+        with self._s.tx() as conn:
+            row = conn.execute(
+                text(
+                    "INSERT INTO crawl_frontier (tenant_id, crawl_id, url_hash, url,"
+                    " depth, referrers) VALUES (app_current_tenant_id(), :c, :h, :u,"
+                    " :d, CAST(:r AS jsonb))"
+                    " ON CONFLICT (crawl_id, url_hash) DO UPDATE SET referrers ="
+                    " CASE WHEN crawl_frontier.state = 'pending'"
+                    "  AND jsonb_array_length(crawl_frontier.referrers) < :max"
+                    " THEN crawl_frontier.referrers || EXCLUDED.referrers"
+                    " ELSE crawl_frontier.referrers END"
+                    " RETURNING (xmax = 0) AS created, state"
+                ),
+                {
+                    "c": self._s.crawl_id,
+                    "h": _hash(url),
+                    "u": url,
+                    "d": depth,
+                    "r": refs,
+                    "max": MAX_REFERRERS,
+                },
+            ).one()
+        if row.created:
+            return "new"
+        return "pending" if row.state == "pending" else "done"
+
+    def take(self, limit: int) -> list[tuple[str, int]]:
+        with self._s.tx() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT url, depth FROM crawl_frontier"
+                    " WHERE crawl_id = :c AND state = 'pending'"
+                    " ORDER BY depth, queued_at LIMIT :n"
+                ),
+                {"c": self._s.crawl_id, "n": limit},
+            ).all()
+        return [(r.url, r.depth) for r in rows]
+
+    def referrers(self, url: str) -> list[Referrer]:
+        with self._s.tx() as conn:
+            refs = conn.execute(
+                text(
+                    "SELECT referrers FROM crawl_frontier"
+                    " WHERE crawl_id = :c AND url_hash = :h"
+                ),
+                {"c": self._s.crawl_id, "h": _hash(url)},
+            ).scalar()
+        return [(str(p), str(t)) for p, t in (refs or [])]
+
+    def done(self, url: str, state: State) -> None:
+        with self._s.tx() as conn:
+            conn.execute(
+                text(
+                    "UPDATE crawl_frontier SET state = :s, referrers = '[]'"
+                    " WHERE crawl_id = :c AND url_hash = :h"
+                ),
+                {"s": state, "c": self._s.crawl_id, "h": _hash(url)},
+            )
+
+
+_ITEM_COLUMNS = (
+    "sha256",
+    "byte_size",
+    "page_count",
+    "title",
+    "language",
+    "has_text_layer",
+    "is_tagged",
+    "is_form",
+    "is_encrypted",
+    "claims_pdfua",
+)
+
+
+class PgSink:
+    def __init__(
+        self, engine: Engine, tenant_id: UUID, site_id: UUID, crawl_id: UUID
+    ) -> None:
+        self._s = _Scope(engine, tenant_id, crawl_id)
+        self.site_id = site_id
+        self.new = 0
+        self.changed = 0
+
+    def _find(self, conn: Any, url: str) -> str | None:
+        found: str | None = conn.execute(
+            text(
+                "SELECT url FROM inventory_items WHERE site_id = :s"
+                " AND (url = :u OR :u = ANY(alternate_urls)) LIMIT 1"
+            ),
+            {"s": self.site_id, "u": url},
+        ).scalar()
+        return found
+
+    def canonical_for(self, url: str) -> str | None:
+        with self._s.tx() as conn:
+            return self._find(conn, url)
+
+    def record_pdf(self, url: str, probe: Probe, *, flags: tuple[str, ...] = ()) -> str:
+        fields = {k: v for k, v in probe.as_item().items() if k in _ITEM_COLUMNS}
+        source = ["crawler", *flags]
+        with self._s.tx() as conn:
+            # Same bytes already listed under another URL (this crawl or an
+            # earlier one, not removed): merge into that row.
+            twin = conn.execute(
+                text(
+                    "SELECT url FROM inventory_items WHERE site_id = :s"
+                    " AND sha256 = :sha AND url <> :u AND removed_at IS NULL"
+                    " AND last_seen_at >= (SELECT coalesce(started_at, created_at)"
+                    "  FROM crawls WHERE id = :c)"
+                    " ORDER BY first_seen_at LIMIT 1"
+                ),
+                {
+                    "s": self.site_id,
+                    "sha": probe.sha256,
+                    "u": url,
+                    "c": self._s.crawl_id,
+                },
+            ).scalar()
+            if twin is not None:
+                conn.execute(
+                    text(
+                        "UPDATE inventory_items SET alternate_urls = (SELECT"
+                        " array_agg(DISTINCT a) FROM unnest(alternate_urls || ARRAY[:u]) a),"
+                        " last_seen_at = now() WHERE site_id = :s AND url = :t"
+                    ),
+                    {"u": url, "s": self.site_id, "t": twin},
+                )
+                # a row this URL had on its own before is now a duplicate
+                conn.execute(
+                    text(
+                        "UPDATE inventory_items SET removed_at = now()"
+                        " WHERE site_id = :s AND url = :u AND removed_at IS NULL"
+                    ),
+                    {"s": self.site_id, "u": url},
+                )
+                return str(twin)
+            previous = conn.execute(
+                text(
+                    "SELECT sha256 FROM inventory_items WHERE site_id = :s AND url = :u"
+                ),
+                {"s": self.site_id, "u": url},
+            ).first()
+            cols = ", ".join(fields)
+            vals = ", ".join(f":{k}" for k in fields)
+            sets = ", ".join(f"{k} = EXCLUDED.{k}" for k in fields)
+            conn.execute(
+                text(
+                    "INSERT INTO inventory_items (tenant_id, site_id, url, source_flags"
+                    + (f", {cols}" if cols else "")
+                    + ") VALUES (app_current_tenant_id(), :s, :u, :flags"
+                    + (f", {vals}" if vals else "")
+                    + ") ON CONFLICT (tenant_id, url) DO UPDATE SET"
+                    " last_seen_at = now(), removed_at = NULL,"
+                    " source_flags = (SELECT array_agg(DISTINCT f) FROM"
+                    "  unnest(inventory_items.source_flags || EXCLUDED.source_flags) f)"
+                    + (f", {sets}" if sets else "")
+                ),
+                {"s": self.site_id, "u": url, "flags": source, **fields},
+            )
+        if previous is None:
+            self.new += 1
+        elif previous.sha256 != probe.sha256:
+            self.changed += 1
+        return url
+
+    def record_link(self, pdf_url: str, from_url: str, text_: str) -> None:
+        with self._s.tx() as conn:
+            item = conn.execute(
+                text(
+                    "SELECT id FROM inventory_items WHERE site_id = :s"
+                    " AND (url = :u OR :u = ANY(alternate_urls)) LIMIT 1"
+                ),
+                {"s": self.site_id, "u": pdf_url},
+            ).scalar()
+            if item is None:
+                return
+            conn.execute(
+                text(
+                    "INSERT INTO inventory_links (tenant_id, inventory_item_id, from_url,"
+                    " anchor_text) VALUES (app_current_tenant_id(), :i, :f, :t)"
+                    " ON CONFLICT (inventory_item_id, from_url)"
+                    " DO UPDATE SET seen_at = now(), anchor_text = EXCLUDED.anchor_text"
+                ),
+                {"i": item, "f": from_url, "t": text_ or None},
+            )
+
+    def record_external(self, url: str, from_url: str) -> None:
+        with self._s.tx() as conn:
+            item = conn.execute(
+                text(
+                    "INSERT INTO inventory_items (tenant_id, site_id, url, source_flags)"
+                    " VALUES (app_current_tenant_id(), :s, :u, ARRAY['crawler','external'])"
+                    " ON CONFLICT (tenant_id, url) DO UPDATE SET last_seen_at = now(),"
+                    " removed_at = NULL RETURNING id"
+                ),
+                {"s": self.site_id, "u": url},
+            ).scalar_one()
+            conn.execute(
+                text(
+                    "INSERT INTO inventory_links (tenant_id, inventory_item_id, from_url)"
+                    " VALUES (app_current_tenant_id(), :i, :f) ON CONFLICT DO NOTHING"
+                ),
+                {"i": item, "f": from_url},
+            )
+
+
+@dataclass(frozen=True)
+class BatchResult:
+    crawl_id: UUID
+    status: str  # running, completed, cancelled, failed
+    stats: dict[str, int]
+
+
+def run_batch(
+    engine: Engine,
+    tenant_id: UUID | str,
+    crawl_id: UUID | str,
+    *,
+    budget: int = 200,
+    **crawler_kwargs: Any,
+) -> BatchResult:
+    """Run up to ``budget`` fetches of a crawl; call again while ``running``."""
+    from mpa_db import tenant_transaction
+
+    tenant, crawl = UUID(str(tenant_id)), UUID(str(crawl_id))
+    with tenant_transaction(engine, tenant) as conn:
+        row = conn.execute(
+            text(
+                "SELECT c.status, c.site_id, c.pages_fetched, c.pdfs_found, c.errors,"
+                " c.pdfs_new, c.pdfs_changed, s.base_url, s.crawl_config,"
+                " (SELECT count(*) FROM crawl_frontier f WHERE f.crawl_id = c.id) AS queued"
+                " FROM crawls c JOIN sites s ON s.id = c.site_id WHERE c.id = :c"
+            ),
+            {"c": crawl},
+        ).one_or_none()
+        if row is None:
+            raise LookupError(f"crawl {crawl} not found")
+        if row.status in ("completed", "cancelled", "failed"):
+            return BatchResult(crawl, row.status, {})
+        conn.execute(
+            text(
+                "UPDATE crawls SET status = 'running',"
+                " started_at = coalesce(started_at, now()) WHERE id = :c"
+            ),
+            {"c": crawl},
+        )
+
+    config = CrawlConfig.from_site(row.base_url, dict(row.crawl_config or {}))
+    config.max_pages = max(0, config.max_pages - row.pages_fetched)
+    frontier = PgFrontier(engine, tenant, crawl)
+    sink = PgSink(engine, tenant, row.site_id, crawl)
+    crawler = Crawler(config, sink=sink, frontier=frontier, **crawler_kwargs)
+    if row.queued == 0:
+        crawler.seed()
+
+    def cancelled() -> bool:
+        with tenant_transaction(engine, tenant) as c:
+            status = c.execute(
+                text("SELECT status FROM crawls WHERE id = :c"), {"c": crawl}
+            ).scalar()
+        return bool(status == "cancelled")
+
+    stats: CrawlStats = crawler.run(budget=budget, should_stop=cancelled)
+    status = (
+        "cancelled" if stats.cancelled else "completed" if stats.finished else "running"
+    )
+    with tenant_transaction(engine, tenant) as conn:
+        removed = 0
+        if status == "completed":
+            removed = conn.execute(
+                text(
+                    "UPDATE inventory_items SET removed_at = now()"
+                    " WHERE site_id = :s AND removed_at IS NULL"
+                    " AND last_seen_at < (SELECT started_at FROM crawls WHERE id = :c)"
+                ),
+                {"s": row.site_id, "c": crawl},
+            ).rowcount
+            conn.execute(
+                text(
+                    "UPDATE sites SET last_crawl_id = :c, last_crawled_at = now()"
+                    " WHERE id = :s"
+                ),
+                {"c": crawl, "s": row.site_id},
+            )
+        conn.execute(
+            text(
+                "UPDATE crawls SET"
+                " status = CASE WHEN status = 'cancelled' THEN status ELSE :st END,"
+                " pages_fetched = pages_fetched + :pf, pdfs_found = pdfs_found + :pdf,"
+                " pdfs_new = pdfs_new + :new, pdfs_changed = pdfs_changed + :chg,"
+                " pdfs_removed = pdfs_removed + :rm, errors = errors + :err,"
+                " finished_at = CASE WHEN :st IN ('completed', 'cancelled')"
+                "  THEN now() ELSE finished_at END"
+                " WHERE id = :c"
+            ),
+            {
+                "st": status,
+                "pf": stats.pages_fetched,
+                "pdf": stats.pdfs_found,
+                "new": sink.new,
+                "chg": sink.changed,
+                "rm": removed,
+                "err": stats.errors,
+                "c": crawl,
+            },
+        )
+    return BatchResult(
+        crawl,
+        status,
+        {
+            "pages_fetched": stats.pages_fetched,
+            "pdfs_found": stats.pdfs_found,
+            "pdfs_new": sink.new,
+            "pdfs_changed": sink.changed,
+            "pdfs_removed": removed,
+            "errors": stats.errors,
+        },
+    )
