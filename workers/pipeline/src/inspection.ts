@@ -84,6 +84,45 @@ export interface PageTaskRow {
   completed_at: string | Date | null;
 }
 
+/** The OCR step of a page with no text layer. */
+export interface PageOcr {
+  status: 'running' | 'done' | 'skipped' | 'failed';
+  confidence: number | null;
+  words: number | null;
+  engine_version: string | null;
+  lang: string | null;
+  needs_review: boolean;
+  duration_ms: number | null;
+  reason: string | null;
+}
+
+/** One figure's alt text, as the describe step reported it. */
+export interface FigureInspection {
+  element_ref: string;
+  status: string;
+  alt: string | null;
+  decorative: boolean;
+  long_description: string | null;
+  confidence: number | null;
+  needs_review: boolean;
+  source: string;
+  model: string | null;
+  crop: string | null;
+  note: string | null;
+}
+
+/** The describe step of a page. */
+export interface PageAltText {
+  status: 'done' | 'failed';
+  mode: string | null;
+  model: string | null;
+  prompt_version: string | null;
+  figures: FigureInspection[];
+  duration_ms: number | null;
+  error_code: string | null;
+  error_message: string | null;
+}
+
 export interface PageInspection {
   page: number;
   status: string;
@@ -93,7 +132,35 @@ export interface PageInspection {
   error_code: string | null;
   error_message: string | null;
   runs: PageRun[];
-  links: { source: string; tagged: string | null };
+  ocr: PageOcr | null;
+  alt_text: PageAltText | null;
+  links: {
+    source: string;
+    tagged: string | null;
+    ocr?: string | null;
+    described?: string | null;
+  };
+}
+
+/** A row of review_items: machine output waiting for a person (alt text, weak OCR). */
+export interface ReviewItem {
+  id: string;
+  kind: string;
+  element_ref: string;
+  status: string;
+  confidence: number | null;
+  proposed: Record<string, unknown>;
+}
+
+/**
+ * What the job's machine-written content needs from a person. Machine alt text is never
+ * final until someone approves it (legal review register L10).
+ */
+export interface ReviewInspection {
+  open: number;
+  by_kind: Record<string, number>;
+  items: ReviewItem[];
+  notice: string | null;
 }
 
 export interface RuleFailure {
@@ -162,8 +229,12 @@ export interface JobInspection {
   events: TimelineEvent[];
   validation: ValidationInspection;
   evidence: EvidenceInspection;
+  review: ReviewInspection;
   links: Record<string, string>;
 }
+
+export const AI_ALT_TEXT_NOTICE =
+  'Alt text on this job was written by a machine. Every description needs a person to approve, edit or reject it before the document is final.';
 
 const ms = (a: string, b: string): number =>
   Math.max(0, Date.parse(b) - Date.parse(a));
@@ -266,12 +337,22 @@ export function maxPagesInFlight(events: readonly TimelineEvent[]): number {
   return max;
 }
 
+/** Events of the tag step; OCR and describe events have their own fields on the page. */
+const TAG_EVENTS = new Set([
+  'page.attempt',
+  'page.tagged',
+  'page.attempt_failed',
+  'page.failed',
+]);
+
 /** One run per engine for a page, each with its attempts. */
 export function pageRuns(
   events: readonly TimelineEvent[],
   page: number
 ): PageRun[] {
-  const mine = events.filter((e) => e.page_number === page);
+  const mine = events.filter(
+    (e) => e.page_number === page && TAG_EVENTS.has(e.type)
+  );
   const engines = [...new Set(mine.map((e) => e.engine ?? 'unknown'))];
   return engines.map((engine): PageRun => {
     const own = mine.filter((e) => (e.engine ?? 'unknown') === engine);
@@ -327,6 +408,117 @@ export function pageRuns(
   });
 }
 
+const num = (value: unknown): number | null =>
+  typeof value === 'number' ? value : null;
+
+/** The page's OCR step from page.ocr* events, or null when OCR did not run. */
+export function pageOcr(
+  events: readonly TimelineEvent[],
+  page: number
+): PageOcr | null {
+  const mine = events.filter(
+    (e) => e.page_number === page && e.type.startsWith('page.ocr')
+  );
+  const last = mine.at(-1);
+  if (!last) return null;
+  const d = last.detail;
+  const status =
+    last.type === 'page.ocr'
+      ? 'done'
+      : last.type === 'page.ocr_skipped'
+        ? 'skipped'
+        : 'failed';
+  return {
+    status,
+    confidence: num(d['confidence']),
+    words: num(d['words']),
+    engine_version: str(d['engine_version']),
+    lang: str(d['lang']),
+    needs_review: d['needs_review'] === true,
+    duration_ms: last.duration_ms,
+    reason:
+      status === 'done'
+        ? null
+        : (str(d['reason']) ?? str(d['message']) ?? last.error_code),
+  };
+}
+
+/** The page's describe step from page.described / page.describe_failed events. */
+export function pageAltText(
+  events: readonly TimelineEvent[],
+  page: number
+): PageAltText | null {
+  const last = events
+    .filter(
+      (e) =>
+        e.page_number === page &&
+        (e.type === 'page.described' || e.type === 'page.describe_failed')
+    )
+    .at(-1);
+  if (!last) return null;
+  const d = last.detail;
+  const figures = Array.isArray(d['figures'])
+    ? (d['figures'] as Record<string, unknown>[]).map(
+        (f): FigureInspection => ({
+          element_ref: String(f['element_ref']),
+          status: String(f['status']),
+          alt: str(f['alt']),
+          decorative: f['decorative'] === true,
+          long_description: str(f['long_description']),
+          confidence: num(f['confidence']),
+          needs_review: f['needs_review'] === true,
+          source: String(f['source'] ?? ''),
+          model: str(f['model']),
+          crop: str(f['crop']),
+          note: str(f['note']),
+        })
+      )
+    : [];
+  return {
+    status: last.type === 'page.described' ? 'done' : 'failed',
+    mode: str(d['mode']),
+    model: str(d['model']),
+    prompt_version: str(d['prompt_version']),
+    figures,
+    duration_ms: last.duration_ms,
+    error_code: last.error_code,
+    error_message: str(d['message']),
+  };
+}
+
+export function reviewInspection(
+  rows: readonly Record<string, unknown>[]
+): ReviewInspection {
+  const items = rows.map(
+    (r): ReviewItem => ({
+      id: String(r['id']),
+      kind: String(r['kind']),
+      element_ref: String(r['element_ref']),
+      status: String(r['status']),
+      // numeric columns come back from pg as strings.
+      confidence:
+        r['confidence'] === null || r['confidence'] === undefined
+          ? null
+          : Number(r['confidence']),
+      proposed: (r['proposed'] as Record<string, unknown> | null) ?? {},
+    })
+  );
+  const open = items.filter((i) => i.status === 'open');
+  const byKind: Record<string, number> = {};
+  for (const item of open) byKind[item.kind] = (byKind[item.kind] ?? 0) + 1;
+  const machineAlt = items.some(
+    (i) =>
+      i.kind === 'alt_text' &&
+      ['stub', 'bedrock'].includes(String(i.proposed['source']))
+  );
+  return {
+    open: open.length,
+    by_kind: byKind,
+    items,
+    notice: machineAlt ? AI_ALT_TEXT_NOTICE : null,
+  };
+}
+
 export function pageInspections(
   rows: readonly PageTaskRow[],
   events: readonly TimelineEvent[],
@@ -344,6 +536,8 @@ export function pageInspections(
       error_code: row.error_code,
       error_message: row.error_message,
       runs,
+      ocr: pageOcr(events, row.page_number),
+      alt_text: pageAltText(events, row.page_number),
       links: links(row.page_number, row.status === 'succeeded'),
     };
   });

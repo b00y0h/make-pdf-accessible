@@ -11,8 +11,10 @@ import pytest
 
 from mpa_pipeline.storage import (
     artifact_prefix,
+    described_page_key,
     evidence_prefix,
     incoming_key,
+    ocr_page_key,
     original_key,
     page_key,
     tagged_page_key,
@@ -82,5 +84,7 @@ def test_shared_vectors_match_the_typescript_builder() -> None:
         "evidence_prefix": evidence_prefix(tenant, sha, recipe, job),
         "page_key": page_key(tenant, job, page),
         "tagged_page_key": tagged_page_key(tenant, job, page),
+        "ocr_page_key": ocr_page_key(tenant, job, page),
+        "described_page_key": described_page_key(tenant, job, page),
     }
     assert actual == v["expected"]

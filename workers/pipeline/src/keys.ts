@@ -72,6 +72,22 @@ export const taggedPageKey = (
 ): string =>
   `${uuid(tenantId, 'tenant_id')}/pages/${uuid(jobId, 'job_id')}/tagged/${pageNumber(page)}.pdf`;
 
+/** A scanned page after the OCR step (text layer added), before tagging. */
+export const ocrPageKey = (
+  tenantId: string,
+  jobId: string,
+  page: number
+): string =>
+  `${uuid(tenantId, 'tenant_id')}/pages/${uuid(jobId, 'job_id')}/ocr/${pageNumber(page)}.pdf`;
+
+/** A tagged page after the describe step (alt text on its figures). */
+export const describedPageKey = (
+  tenantId: string,
+  jobId: string,
+  page: number
+): string =>
+  `${uuid(tenantId, 'tenant_id')}/pages/${uuid(jobId, 'job_id')}/described/${pageNumber(page)}.pdf`;
+
 /** Prefix of one job's working files in the `pages` bucket. */
 export const jobPagesPrefix = (tenantId: string, jobId: string): string =>
   `${uuid(tenantId, 'tenant_id')}/pages/${uuid(jobId, 'job_id')}/`;

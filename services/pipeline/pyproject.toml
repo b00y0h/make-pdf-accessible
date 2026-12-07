@@ -12,6 +12,10 @@ dependencies = [
     "pydantic>=2.13.5",
     "pikepdf>=10.18",
     "cryptography>=46.0.3",
+    # Figure crops for the describe step (Apache-2.0/BSD and MIT-CMU; not PyMuPDF,
+    # which is AGPL).
+    "pypdfium2>=5.15",
+    "pillow>=13.0",
 ]
 
 [project.optional-dependencies]
@@ -19,7 +23,18 @@ dependencies = [
 aws = [
     "boto3>=1.42",
 ]
+# OCR for scanned pages: OCRmyPDF (MPL-2.0) calling the tesseract binary, which
+# is installed separately (apt install tesseract-ocr, brew install tesseract).
+ocr = [
+    "ocrmypdf>=17.15",
+]
+# Claude on Bedrock for alt text (ALT_TEXT_MODE=bedrock).
+llm = [
+    "anthropic[bedrock]>=2.17",
+]
 dev = [
+    "ocrmypdf>=17.15",
+    "anthropic[bedrock]>=2.17",
     "boto3>=1.42",
     "boto3-stubs[kms,s3]>=1.42",
     "moto[kms,s3,server]>=5.2.6",
@@ -35,7 +50,7 @@ dev = [
 where = ["src"]
 
 [tool.setuptools.package-data]
-mpa_pipeline = ["py.typed", "evidence/schema/*.json"]
+mpa_pipeline = ["py.typed", "evidence/schema/*.json", "describe/prompts/*.md"]
 
 [tool.black]
 line-length = 88
@@ -58,6 +73,10 @@ strict = true
 files = ["src", "tests"]
 mypy_path = "src"
 plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["pypdfium2", "pypdfium2.*"]
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

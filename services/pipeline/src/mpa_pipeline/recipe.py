@@ -4,7 +4,7 @@
 ``artifact_index`` sort key, ``jobs.cache_key``'s last part, a component of the
 artifact and evidence prefixes, and is recorded in ``evidence.json``. Changing
 any input produces a new recipe, so a cached artifact is never served for a
-different profile, engine, validator, model, prompt or HTML builder.
+different profile, engine, validator, model, prompt, HTML builder or OCR engine.
 """
 
 from __future__ import annotations
@@ -29,6 +29,10 @@ class RecipeInputs(Model):
     prompt_versions: dict[str, str]
     guardrail_version: str | None = None
     html_builder_version: str | None = None
+    # OCR engine and version, e.g. "ocrmypdf-17.15.1+tesseract-5.3.4"; None when
+    # OCR is off. Left out of the canonical JSON when None, so recipes from before
+    # OCR existed keep their values.
+    ocr_engine: str | None = None
 
     @model_validator(mode="after")
     def _profile_rules(self) -> RecipeInputs:
@@ -48,8 +52,11 @@ class RecipeInputs(Model):
 
 def canonical_json(inputs: RecipeInputs) -> str:
     """Sorted keys, no insignificant whitespace, non-ASCII kept as UTF-8."""
+    data = inputs.model_dump(mode="json")
+    if data.get("ocr_engine") is None:
+        data.pop("ocr_engine", None)
     return json.dumps(
-        inputs.model_dump(mode="json"),
+        data,
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,

@@ -85,3 +85,19 @@ def tagged_page_key(tenant_id: UUID, job_id: UUID, page_number: int) -> str:
         f"{_tenant(tenant_id)}/pages/{_uuid(job_id, 'job_id')}/tagged/"
         f"{_page(page_number)}.pdf"
     )
+
+
+def ocr_page_key(tenant_id: UUID, job_id: UUID, page_number: int) -> str:
+    """A scanned page after the OCR step (text layer added), before tagging."""
+    return (
+        f"{_tenant(tenant_id)}/pages/{_uuid(job_id, 'job_id')}/ocr/"
+        f"{_page(page_number)}.pdf"
+    )
+
+
+def described_page_key(tenant_id: UUID, job_id: UUID, page_number: int) -> str:
+    """A tagged page after the describe step (alt text on its figures)."""
+    return (
+        f"{_tenant(tenant_id)}/pages/{_uuid(job_id, 'job_id')}/described/"
+        f"{_page(page_number)}.pdf"
+    )

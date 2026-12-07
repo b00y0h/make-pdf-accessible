@@ -3,3 +3,4 @@ out
 test-results
 playwright-report
 *.tsbuildinfo
+lighthouserc.shard.json

@@ -341,8 +341,14 @@ describe('Smoke test step (AC-4, AC-5)', () => {
   });
 
   test('leaves a non-www URL alone', () => {
-    const got = runSmoke('https://d111.cloudfront.net', '');
-    assert.equal(got.SITE_URL, 'https://d111.cloudfront.net');
+    const got = runSmoke(
+      'https://pdf-accessibility-dev-marketing.example.workers.dev',
+      ''
+    );
+    assert.equal(
+      got.SITE_URL,
+      'https://pdf-accessibility-dev-marketing.example.workers.dev'
+    );
     assert.equal(got.EXPECT_WWW_REDIRECT, '');
   });
 
@@ -368,6 +374,123 @@ describe('Smoke test step (AC-4, AC-5)', () => {
     );
     const block = deploy.slice(checkout, next).map((line) => line.trim());
     assert.ok(block.includes('persist-credentials: false'), block.join('\n'));
+  });
+});
+
+describe('Cloudflare Worker deploy (Deployment Spec 11)', () => {
+  const preflight = step('Check deploy configuration');
+  const publish = step('Deploy the Worker');
+  const ALL = {
+    DEPLOY_ROLE_ARN:
+      'arn:aws:iam::403030570295:role/pdf-accessibility-dev-github-marketing-deploy-role',
+    CLOUDFLARE_API_TOKEN: 'token',
+    CLOUDFLARE_ACCOUNT_ID: 'account',
+    TARGET_ENVIRONMENT: 'dev-web',
+  };
+
+  test('reads the three secrets from the <env>-web environment', () => {
+    assert.equal(
+      preflight.env.DEPLOY_ROLE_ARN,
+      '${{ secrets.AWS_MARKETING_DEPLOY_ROLE_ARN }}'
+    );
+    assert.equal(
+      preflight.env.CLOUDFLARE_API_TOKEN,
+      '${{ secrets.CLOUDFLARE_API_TOKEN }}'
+    );
+    assert.equal(
+      preflight.env.CLOUDFLARE_ACCOUNT_ID,
+      '${{ secrets.CLOUDFLARE_ACCOUNT_ID }}'
+    );
+    assert.ok(
+      job('deploy')
+        .join('\n')
+        .includes('name: ${{ needs.build.outputs.environment }}-web')
+    );
+  });
+
+  test('enables the deploy when every secret is set', () => {
+    const r = bash(preflight.run, { ...ALL, GITHUB_EVENT_NAME: 'push' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.githubOutput.enabled, 'true');
+  });
+
+  for (const [secret, envName] of [
+    ['AWS_MARKETING_DEPLOY_ROLE_ARN', 'DEPLOY_ROLE_ARN'],
+    ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_API_TOKEN'],
+    ['CLOUDFLARE_ACCOUNT_ID', 'CLOUDFLARE_ACCOUNT_ID'],
+  ]) {
+    test(`a push skips with a notice naming ${secret} when it is missing`, () => {
+      const r = bash(preflight.run, {
+        ...ALL,
+        [envName]: '',
+        GITHUB_EVENT_NAME: 'push',
+      });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.githubOutput.enabled, 'false');
+      assert.match(r.stdout, new RegExp(`::notice::.*${secret}`));
+    });
+
+    test(`a manual run fails when ${secret} is missing`, () => {
+      const r = bash(preflight.run, {
+        ...ALL,
+        [envName]: '',
+        GITHUB_EVENT_NAME: 'workflow_dispatch',
+      });
+      assert.equal(r.status, 1);
+      assert.match(r.stdout, new RegExp(`::error::.*${secret}`));
+    });
+  }
+
+  test('deploys stacks/marketing.ts with the build output, not to S3', () => {
+    assert.match(
+      publish.run,
+      /alchemy deploy --config stacks\/marketing\.ts --stage "\$STAGE"/
+    );
+    assert.equal(
+      publish.env.MPA_MARKETING_SITE_DIR,
+      '${{ github.workspace }}/out'
+    );
+    const deploy = job('deploy').join('\n');
+    assert.doesNotMatch(deploy, /aws s3|cloudfront/i);
+  });
+
+  // Runs the deploy step with pnpm, curl and jq stubbed.
+  function runPublish(stage, subdomain) {
+    const dir = mkdtempSync(join(tmpdir(), 'mpa-publish-'));
+    writeFileSync(join(dir, 'pnpm'), '#!/bin/sh\nexit 0\n');
+    writeFileSync(join(dir, 'curl'), '#!/bin/sh\necho "{}"\n');
+    writeFileSync(
+      join(dir, 'jq'),
+      `#!/bin/sh\ncat >/dev/null\necho "${subdomain}"\n`
+    );
+    for (const tool of ['pnpm', 'curl', 'jq'])
+      chmodSync(join(dir, tool), 0o755);
+    return bash(
+      publish.run,
+      { STAGE: stage, CLOUDFLARE_API_TOKEN: 't', CLOUDFLARE_ACCOUNT_ID: 'a' },
+      dir
+    );
+  }
+
+  test('prod publishes the apex', () => {
+    const r = runPublish('prod', '');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.githubOutput.site_url, 'https://makepdfaccessible.com');
+  });
+
+  test('dev publishes its workers.dev URL', () => {
+    const r = runPublish('dev', 'mpa-nonprod');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(
+      r.githubOutput.site_url,
+      'https://pdf-accessibility-dev-marketing.mpa-nonprod.workers.dev'
+    );
+  });
+
+  test('fails when the workers.dev subdomain cannot be read', () => {
+    const r = runPublish('staging', '');
+    assert.equal(r.status, 1);
+    assert.equal(r.githubOutput.site_url, undefined);
   });
 });
 
@@ -456,10 +579,32 @@ describe('Lighthouse gate (U11)', () => {
     const lighthouse = job('lighthouse').join('\n');
     assert.match(
       lighthouse,
-      /^ {8}run: npx --yes @lhci\/cli@0\.14\.x autorun --config=lighthouserc\.json$/m
+      /^ {8}run: npx --yes @lhci\/cli@0\.14\.x autorun --config=lighthouserc\.shard\.json$/m
+    );
+    assert.match(
+      lighthouse,
+      /^ {8}run: node scripts\/lighthouse-shard\.mjs "\$SHARD_INDEX" "\$SHARD_TOTAL"$/m
+    );
+    assert.match(
+      lighthouse,
+      /^ {10}SHARD_INDEX: \$\{\{ strategy\.job-index \}\}$/m
+    );
+    assert.match(
+      lighthouse,
+      /^ {10}SHARD_TOTAL: \$\{\{ strategy\.job-total \}\}$/m
+    );
+    assert.match(lighthouse, /^ {6}fail-fast: false$/m);
+    assert.ok(
+      lighthouse.indexOf('- name: Select this shard') <
+        lighthouse.indexOf('- name: Run Lighthouse CI'),
+      'the shard config is written before LHCI runs'
     );
     assert.match(lighthouse, /^ {4}needs: build$/m);
     assert.match(lighthouse, /^ {12}apps\/marketing\/lighthouserc\.json$/m);
+    assert.match(
+      lighthouse,
+      /^ {12}apps\/marketing\/scripts\/lighthouse-shard\.mjs$/m
+    );
     assert.match(lighthouse, /uses: actions\/download-artifact@v8/);
   });
 

@@ -68,7 +68,7 @@ def test_numeric_bounds_are_enforced() -> None:
     with pytest.raises(ValidationError):
         TagOptions(profile=Profile.FORMS, page_number=0)
     with pytest.raises(ValidationError):
-        PageText(page_number=1, source="textract", confidence=1.5)
+        PageText(page_number=1, source="ocr", confidence=1.5)
     with pytest.raises(ValidationError):
         QAElement(
             element_id="e1",

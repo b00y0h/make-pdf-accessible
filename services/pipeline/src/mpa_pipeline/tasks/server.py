@@ -6,10 +6,18 @@ so requests and responses carry bytes and small JSON only.
     GET  /healthz                 liveness
     GET  /info                    engine name, version and capabilities
     POST /split                   PDF body -> {pages, has_text_layer, title, lang, page_pdfs_b64}
+    POST /ocr-page?page=&lang=    one-page PDF body -> {pdf_b64, page_text, confidence,
+                                  words, engine, engine_version, lang} (OCRmyPDF and
+                                  Tesseract; 422 OCR_UNAVAILABLE when not installed)
     POST /tag-page?page=&profile=&lang=
-                                  one-page PDF body -> tagged one-page PDF
-                                  (headers X-Struct-Elements, X-Ocr-Required,
+                                  one-page PDF body, or JSON {pdf_b64, page_text} to
+                                  pass the OCR result to the engine -> tagged one-page
+                                  PDF (headers X-Struct-Elements, X-Ocr-Required,
                                   X-Engine, X-Engine-Version)
+    POST /describe-page?page=&lang=
+                                  tagged one-page PDF body -> {pdf_b64, figures,
+                                  describer} with alt text written to its figures
+                                  (ALT_TEXT_MODE: stub, bedrock or off)
     POST /merge                   {doc_meta, pages: [{page_number, pdf_b64}]} -> PDF
     POST /evidence                evidence pack request (Pipeline Spec 4), when the
                                   ``mpa_pipeline.evidence`` module is installed
@@ -24,6 +32,7 @@ not retry those), 500 for anything else.
 Run locally with ``python -m mpa_pipeline.tasks.server --port 8080``.
 ``MPA_ENGINE`` picks the engine (default ``fake``). ``MPA_DEBUG_FAULTS=1``
 lets a request ask for a failure with ``fail=1``, for testing partial jobs.
+``ALT_TEXT_MODE`` picks the describer (``mpa_pipeline.describe.describers``).
 """
 
 from __future__ import annotations
@@ -39,7 +48,7 @@ import threading
 from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlsplit
 
 from pydantic import ValidationError
@@ -47,8 +56,18 @@ from pydantic import ValidationError
 from mpa_pipeline import __version__
 from mpa_pipeline.engines.base import EngineAdapter, EngineError
 from mpa_pipeline.engines.registry import get_engine
-from mpa_pipeline.models import DocMeta, Profile, TaggedPage, TagOptions
+from mpa_pipeline.models import (
+    DocMeta,
+    PageText,
+    Profile,
+    TaggedPage,
+    TagOptions,
+)
+from mpa_pipeline.tasks import ocr
 from mpa_pipeline.tasks.split import split_pdf
+
+if TYPE_CHECKING:
+    from mpa_pipeline.describe.describers import Describer
 
 log = logging.getLogger("mpa_pipeline.server")
 
@@ -140,8 +159,10 @@ class PipelineApp:
         debug_faults: bool = False,
         evidence: EvidenceHandler | None = None,
         evidence_inspector: EvidenceInspector | None = None,
+        describer: Describer | None = None,
     ) -> None:
         self.engine = engine
+        self.describer = describer
         self.debug_faults = debug_faults
         self.evidence = evidence
         self.evidence_inspector = evidence_inspector
@@ -154,6 +175,64 @@ class PipelineApp:
             "engine": {"name": self.engine.name, "version": self.engine.version},
             "capabilities": self.engine.capabilities().model_dump(mode="json"),
             "evidence": self.evidence is not None,
+            "ocr": {
+                "available": ocr.ocr_available(),
+                "engine": ocr.ENGINE_NAME,
+                "engine_version": (
+                    ocr.engine_version() if ocr.ocr_available() else None
+                ),
+            },
+            "describer": self.describer_info(),
+        }
+
+    def describer_info(self) -> dict[str, str]:
+        if self.describer is None:
+            return {"mode": "off"}
+        return {
+            "mode": self.describer.mode,
+            "model": self.describer.model,
+            "prompt_version": self.describer.prompt_version,
+        }
+
+    def ocr_page(self, body: bytes, query: dict[str, str]) -> dict[str, Any]:
+        try:
+            page_number = int(query.get("page", ""))
+        except ValueError as exc:
+            raise RequestError("INVALID_INPUT", "page must be an integer") from exc
+        result = ocr.ocr_page(
+            body, page_number=page_number, lang=query.get("lang") or "en"
+        )
+        return {
+            "page": page_number,
+            "pdf_b64": base64.b64encode(result.pdf).decode(),
+            "page_text": result.page_text.model_dump(mode="json"),
+            "confidence": result.confidence,
+            "words": result.words,
+            "engine": result.engine,
+            "engine_version": result.engine_version,
+            "lang": result.tesseract_lang,
+        }
+
+    def describe_page(self, body: bytes, query: dict[str, str]) -> dict[str, Any]:
+        if self.describer is None:
+            raise RequestError("DESCRIBER_OFF", "ALT_TEXT_MODE is off")
+        from mpa_pipeline.describe.page import describe_page
+
+        try:
+            page_number = int(query.get("page", ""))
+        except ValueError as exc:
+            raise RequestError("INVALID_INPUT", "page must be an integer") from exc
+        result = describe_page(
+            body,
+            page_number=page_number,
+            lang=query.get("lang") or "en",
+            describer=self.describer,
+        )
+        return {
+            "page": page_number,
+            "pdf_b64": base64.b64encode(result.pdf).decode(),
+            "figures": [f.model_dump(mode="json") for f in result.figures],
+            "describer": self.describer_info(),
         }
 
     def split(self, body: bytes) -> dict[str, Any]:
@@ -167,8 +246,22 @@ class PipelineApp:
         }
 
     def tag_page(
-        self, body: bytes, query: dict[str, str]
+        self,
+        body: bytes,
+        query: dict[str, str],
+        content_type: str = "application/pdf",
     ) -> tuple[bytes, dict[str, str]]:
+        page_text: PageText | None = None
+        if content_type.startswith("application/json"):
+            payload = _json(body)
+            try:
+                body = base64.b64decode(payload["pdf_b64"], validate=True)
+                if payload.get("page_text") is not None:
+                    page_text = PageText.model_validate(payload["page_text"])
+            except (KeyError, TypeError, binascii.Error, ValidationError) as exc:
+                raise RequestError(
+                    "INVALID_INPUT", f"bad tag-page body: {exc}"
+                ) from exc
         try:
             page_number = int(query.get("page", ""))
             options = TagOptions(
@@ -184,7 +277,7 @@ class PipelineApp:
         try:
             if self.debug_faults and query.get("fail") == "1":
                 raise InjectedFault(f"fault injected on page {page_number}")
-            tagged = self.engine.tag_page(body, None, options)
+            tagged = self.engine.tag_page(body, page_text, options)
         finally:
             self.stats.leave()
         headers = {
@@ -300,8 +393,14 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                 if parts.path == "/split":
                     self._send_json(HTTPStatus.OK, app.split(body))
                 elif parts.path == "/tag-page":
-                    pdf, headers = app.tag_page(body, query)
+                    pdf, headers = app.tag_page(
+                        body, query, self.headers.get("Content-Type") or ""
+                    )
                     self._send(HTTPStatus.OK, pdf, "application/pdf", headers)
+                elif parts.path == "/ocr-page":
+                    self._send_json(HTTPStatus.OK, app.ocr_page(body, query))
+                elif parts.path == "/describe-page":
+                    self._send_json(HTTPStatus.OK, app.describe_page(body, query))
                 elif parts.path == "/merge":
                     self._send(HTTPStatus.OK, app.merge(body), "application/pdf")
                 elif parts.path == "/evidence":
@@ -341,8 +440,11 @@ def build_app() -> PipelineApp:
     loaded = None
     if os.environ.get("EVIDENCE_ENABLED", "1") == "1":
         loaded = load_evidence()
+    from mpa_pipeline.describe.describers import describer_from_env
+
     return PipelineApp(
         engine,
+        describer=describer_from_env(),
         debug_faults=os.environ.get("MPA_DEBUG_FAULTS") == "1",
         evidence=loaded[0] if loaded else None,
         evidence_inspector=loaded[1] if loaded else None,
@@ -354,12 +456,14 @@ def serve(host: str, port: int) -> None:
     server = ThreadingHTTPServer((host, port), make_handler(app))
     server.daemon_threads = True
     log.info(
-        "pipeline server on %s:%d (engine %s %s, evidence %s)",
+        "pipeline server on %s:%d (engine %s %s, evidence %s, ocr %s, alt text %s)",
         host,
         port,
         app.engine.name,
         app.engine.version,
         "on" if app.evidence else "off",
+        "on" if ocr.ocr_available() else "not installed",
+        app.describer_info()["mode"],
     )
     try:
         server.serve_forever()
