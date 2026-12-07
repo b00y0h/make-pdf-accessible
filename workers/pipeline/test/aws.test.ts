@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { handleAwsDiag, isAwsDiagPath, rolesAnywhereEnv } from '../src/aws.ts';
 import type { Env } from '../src/env.ts';
+
+vi.mock('../src/auth.ts', () => ({
+  authenticate: async () => ({ tenantId: 't', permissions: ['jobs:read'] }),
+  requirePermission: () => undefined,
+}));
 
 const secret = (value: string) => ({ get: async () => value });
 
@@ -47,5 +52,13 @@ describe('GET /v1/diag/aws', () => {
         ENVIRONMENT: 'prod',
       } as Env)
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('reports an environment without a Roles Anywhere profile as not configured', async () => {
+    const response = await handleAwsDiag(new Request('https://x/v1/diag/aws'), {
+      ENVIRONMENT: 'staging',
+    } as Env);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ configured: false });
   });
 });
