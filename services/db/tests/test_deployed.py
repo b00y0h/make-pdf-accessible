@@ -72,14 +72,22 @@ def test_provision_test_tenant_is_idempotent(app: Engine) -> None:
     again = deployed.provision_test_tenant(
         app, slug=slug, name="t", plan="campus", api_key_sha256=hash_api_key(key2)
     )
-    assert first == again
+    assert first.tenant_id == again.tenant_id
+    assert first.api_key_id != again.api_key_id
     with tenant_transaction(app, first.tenant_id) as conn:
         plan = conn.execute(text("SELECT plan FROM tenants")).scalar_one()
         keys = conn.execute(text("SELECT key_hash, scopes FROM api_keys")).all()
     assert plan == "campus"
-    assert [(k.key_hash, "inventory:write" in k.scopes) for k in keys] == [
-        (hash_api_key(key2), True)
-    ]
+    # A second hash adds a key: the first one keeps working.
+    assert sorted((k.key_hash, "inventory:write" in k.scopes) for k in keys) == sorted(
+        [(hash_api_key(key1), True), (hash_api_key(key2), True)]
+    )
+    # The same hash again adds nothing.
+    deployed.provision_test_tenant(
+        app, slug=slug, name="t", plan="campus", api_key_sha256=hash_api_key(key2)
+    )
+    with tenant_transaction(app, first.tenant_id) as conn:
+        assert conn.execute(text("SELECT count(*) FROM api_keys")).scalar_one() == 2
 
 
 def test_provision_refuses_a_bad_hash(app: Engine) -> None:
