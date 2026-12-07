@@ -98,7 +98,7 @@ const waitFor = async (path, pick, done, minutes) => {
       15,
     );
     check(
-      crawl?.status === "completed" && crawl.pages_fetched > 0,
+      crawl?.status === "completed" && crawl.pages_fetched > 0 && crawl.pdfs_found >= 2,
       "crawl completed",
       JSON.stringify({
         status: crawl?.status,
