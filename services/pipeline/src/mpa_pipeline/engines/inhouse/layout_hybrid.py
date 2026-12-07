@@ -1,0 +1,160 @@
+"""Hybrid layout: Docling's regions, with the heuristic where it does better.
+
+Bob's first Docling run on the eval (2026-12-07) found Docling much better at
+headings, lists, figures and tables without ruling lines, and worse at three
+things the heuristic gets right: the cell grid of some ruled tables (the NICS
+table lost every header and data cell), the reading order of two-column pages,
+and running heads and page numbers. ``combine`` keeps Docling's regions and
+takes those three from the heuristic:
+
+- **Tables.** Where both found a table, the one whose cells hold more of the
+  table's text wins. A heuristic table Docling did not see is added; a Docling
+  table the heuristic did not see is kept only if its cells hold most of its
+  text, else it becomes a paragraph.
+- **Reading order.** Regions are ordered with the heuristic's XY cut (columns
+  before rows) instead of Docling's order.
+- **Artifacts.** Running heads and page numbers the heuristic found stay
+  artifacts, unless Docling calls the same text a heading.
+"""
+
+from __future__ import annotations
+
+from mpa_pipeline.engines.inhouse.content import (
+    BBox,
+    PageContent,
+    area,
+    center,
+    contains,
+    overlap,
+)
+from mpa_pipeline.engines.inhouse.layout import (
+    PageLayout,
+    Region,
+    heuristic_layout,
+    xy_cut,
+)
+
+#: A table's cells must hold this share of its text to count as a real grid.
+MIN_FILL = 0.5
+#: The heuristic table replaces Docling's only when it is clearly fuller.
+FILL_MARGIN = 0.1
+
+
+def _shared(a: BBox, b: BBox) -> float:
+    """Overlap as a share of the smaller box."""
+    smaller = min(area(a), area(b))
+    return overlap(a, b) / smaller if smaller > 0 else 0.0
+
+
+def table_fill(region: Region, content: PageContent) -> float:
+    """Share of the text inside a table's box that falls inside one of its cells."""
+    inside = [
+        item
+        for item in content.items
+        if item.kind == "text"
+        and item.text.strip()
+        and contains(region.bbox, center(item.bbox), 1.0)
+    ]
+    if not inside or not region.cells:
+        return 0.0
+    hits = sum(
+        1
+        for item in inside
+        if any(contains(c.bbox, center(item.bbox), 1.0) for c in region.cells)
+    )
+    return hits / len(inside)
+
+
+def combine(
+    docling: PageLayout, heuristic: PageLayout, content: PageContent
+) -> PageLayout:
+    """Docling's regions with the heuristic's tables, order and artifacts."""
+    name = HybridLayout.NAME
+    # Docling found nothing and fell back to the heuristic (its regions carry items).
+    fell_back = any(r.items or any(c.items for c in r.cells) for r in docling.regions)
+    if heuristic.scanned or not docling.regions or fell_back:
+        return PageLayout(heuristic.regions, provider=name, scanned=heuristic.scanned)
+
+    heuristic_tables = [r for r in heuristic.regions if r.role == "Table"]
+    headings = [r for r in docling.regions if r.role == "H"]
+    regions: list[Region] = []
+    used_heuristic: set[str] = set()
+    for region in docling.regions:
+        if region.role != "Table":
+            regions.append(region)
+            continue
+        rival = max(
+            (t for t in heuristic_tables if _shared(t.bbox, region.bbox) > 0.5),
+            key=lambda t: _shared(t.bbox, region.bbox),
+            default=None,
+        )
+        fill = table_fill(region, content)
+        if rival is not None:
+            used_heuristic.add(rival.id)
+            if table_fill(rival, content) > fill + FILL_MARGIN:
+                regions.append(rival)
+                continue
+            regions.append(region)
+        elif fill >= MIN_FILL:
+            regions.append(region)
+        else:
+            regions.append(Region(region.id, "P", region.bbox, text=region.text))
+
+    # Heuristic tables Docling missed replace the paragraphs they cover.
+    for table in heuristic_tables:
+        if table.id in used_heuristic:
+            continue
+        if any(
+            r.role in ("Table", "Figure") and _shared(r.bbox, table.bbox) > 0.5
+            for r in regions
+        ):
+            continue
+        regions = [
+            r
+            for r in regions
+            if not (r.role in ("P", "LI") and _shared(r.bbox, table.bbox) > 0.8)
+        ]
+        regions.append(table)
+
+    # Running heads and page numbers: the heuristic's artifacts, with their items.
+    artifacts = [
+        r
+        for r in heuristic.regions
+        if r.role == "Artifact"
+        and r.items
+        and not any(_shared(h.bbox, r.bbox) > 0.5 for h in headings)
+    ]
+    regions = [
+        r
+        for r in regions
+        if not (
+            r.role in ("P", "Artifact")
+            and any(_shared(a.bbox, r.bbox) > 0.8 for a in artifacts)
+        )
+    ]
+
+    flow = [r for r in regions if r.role != "Artifact"]
+    rest = [r for r in regions if r.role == "Artifact"]
+    order = xy_cut([r.bbox for r in flow])
+    ordered = [flow[i] for i in order]
+    return PageLayout(regions=artifacts + rest + ordered, provider=name)
+
+
+class HybridLayout:
+    """Runs Docling and the heuristic on a page and combines them."""
+
+    NAME = "hybrid"
+
+    def __init__(self) -> None:
+        from mpa_pipeline.engines.inhouse.layout_docling import DoclingLayout
+
+        self._docling = DoclingLayout()
+
+    @property
+    def name(self) -> str:
+        return self.NAME
+
+    def analyse(self, page_pdf: bytes, content: PageContent) -> PageLayout:
+        docling = self._docling.analyse(page_pdf, content)
+        heuristic = heuristic_layout(content)
+        return combine(docling, heuristic, content)

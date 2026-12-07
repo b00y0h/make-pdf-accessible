@@ -20,13 +20,17 @@ One page at a time (the pipeline splits documents and tags pages in parallel):
    one line can be tagged separately.
 2. **Text** (`tagger.fill_text`, pypdfium2). pdfium's text extraction is the most reliable
    free way to turn glyphs into Unicode; each character goes to the run whose box holds it.
-3. **Layout** (`layout.py`, or `layout_docling.py`). The default is heuristic: lines and
+3. **Layout** (`layout.py`, `layout_docling.py` or `layout_hybrid.py`). The default is heuristic: lines and
    blocks from geometry, column gutters, recursive XY-cut for reading order (columns before
    rows), headings by size and weight with sentence-fragment filters, bullets to lists,
    captions, running heads and page numbers to artifacts, text-aligned tables with header
    rows, row headers and column spans. `MPA_INHOUSE_LAYOUT=docling` uses
    [Docling](https://github.com/docling-project/docling) (MIT, IBM Research) layout and table
    models instead; it needs the `layout` extra, torch and a model download from Hugging Face.
+   `MPA_INHOUSE_LAYOUT=hybrid` runs both and keeps Docling's regions, taking from the
+   heuristic the three things it did better in the first Docling run: a table whose cells
+   hold more of the table's text (Docling lost every cell of the NICS table), reading order by
+   XY cut (Docling misread two-column pages), and running heads and page numbers.
 4. **Advisor** (`advisor.py`, optional). `MPA_INHOUSE_ADVISOR` = `off` (default), `canned`
    (answers from files, for tests), `anthropic` or `bedrock`: Claude gets the page image and
    the regions and returns a reading order and role fixes as structured JSON. A failed call
@@ -37,7 +41,13 @@ One page at a time (the pipeline splits documents and tags pages in parallel):
    PDF/UA structure tree is written: Document, H1 to H6 (levels re-ranked across the whole
    document at merge so none are skipped), P, L/LI/LBody, Table/TR/TH/TD with Scope, RowSpan
    and ColSpan, Figure, Caption, Link with OBJR and `/Contents`, Form, ParentTree, `/Tabs /S`,
-   MarkInfo, Lang, DisplayDocTitle and the PDF/UA identifier in XMP.
+   MarkInfo, Lang, DisplayDocTitle and the PDF/UA identifier in XMP. Table grids are
+   completed so every row spans the same columns (empty cells get an empty TD). Form fields
+   without a `TU` get one from the label printed beside them (or a push button's caption,
+   else the field name). At merge the document's `/AcroForm` is rebuilt so the form still
+   works (split keeps it too), and font entries that fail PDF/UA but mean nothing are
+   repaired (`fonts.py`: incomplete `CharSet`/`CIDSet` removed, the default `CIDToGIDMap
+/Identity` written out).
 
 **pikepdf over Apache PDFBox.** Both can write a structure tree. pikepdf (MPL-2.0, on qpdf)
 runs in the same Python process as the rest of the pipeline and the existing Container, with
@@ -50,65 +60,72 @@ PyMuPDF (AGPL) and no Ghostscript (AGPL) anywhere in the engine.
 
 ## How far it gets
 
-From `services/pipeline/eval/results/latest.md` (26 real-world PDFs, veraPDF 1.30 PDF/UA-1).
-**Held out** means the expectations were written before the engine ran on the document and
-nothing was tuned on it; **tuned** documents were used while writing the heuristics.
+From `services/pipeline/eval/results/latest.md` (31 real-world PDFs, veraPDF 1.30 PDF/UA-1,
+figure alt text from the pipeline's stub describe step as in `make local`). Documents are in
+three sets: **held out** (expectations written before any engine ran on them, and no results
+looked at when the scored change was made: the row to trust), **seen** (expectations written
+blind, but results looked at while designing the hybrid layout) and **tuned** (used while
+writing the heuristics).
 
-| Engine                          | Set           | veraPDF compliant | Structure checks met |
-| ------------------------------- | ------------- | ----------------- | -------------------- |
-| fake                            | held out (15) | 0 of 15           | 4 of 96 (4%)         |
-| fake                            | tuned (11)    | 0 of 11           | 5 of 49 (10%)        |
-| inhouse (heuristic, no advisor) | held out (15) | 6 of 15           | 51 of 96 (53%)       |
-| inhouse (heuristic, no advisor) | tuned (11)    | 8 of 11           | 42 of 49 (86%)       |
+| Engine, layout                   | Held out (5)       | Seen (15)         | Tuned (11)        |
+| -------------------------------- | ------------------ | ----------------- | ----------------- |
+| fake                             | 0 of 5, 12% checks | 0 of 15, 4%       | 0 of 11, 10%      |
+| inhouse 0.2, heuristic           | 4 of 5, 74% checks | 13 of 15, 53%     | 11 of 11, 86%     |
+| inhouse 0.1, docling (Bob's Mac) | not in that run    | 2 of 15, 74%      | 8 of 11, 63%      |
+| inhouse 0.2, docling and hybrid  | CI job, see below  | CI job, see below | CI job, see below |
+
+(veraPDF-compliant documents, then the share of structure checks met.)
 
 What that means, honestly:
 
-- **The held-out score is the real one: about half the checks.** On the tuned documents it
-  meets 86%, which flatters it. The held-out set covers tables, multi-column articles, forms,
-  scans and slides exported to PDF.
-- **Works on held-out documents**: form fields tagged as Form elements (both forms meet every
-  check; they still fail veraPDF 7.18.1 for missing field descriptions), slide titles as
-  headings with footers left out, a two-column report and a court transcript in reading
-  order, the Census and NCES tables found with most of their header cells.
-- **Misses on held-out documents**: tables without ruling lines (the IRS notice's two small
-  tables tagged as paragraphs), a wide data table, figures that are vector drawings or small
-  logos, slide bullets drawn with a symbol-font glyph (one list per deck instead of one per
-  slide), reading order on a two-column magazine page with a drop cap and side notes and on
-  a three-column cheat sheet, and a table title above its table not recognised as a heading.
+- **Docling finds more structure, the heuristic keeps it tidier.** On the seen set Docling met
+  74% of checks against the heuristic's 53%: headings, lists, figures, tables without ruling
+  lines, the slide bullets. On the tuned set it fell from 86% to 63%, mostly the NICS table
+  (Docling's cell boxes caught none of the text), plus false tables in the Federal Register and
+  reading order on two-column pages. The hybrid layout is built to keep both strengths.
+- **veraPDF failures are now mostly the source file's.** Field descriptions (7.18.1), table
+  column counts (7.2) and the repairable font entries (7.21.3.2, 7.21.4.2) are fixed in the
+  engine, and the describe step writes figure alt text (7.3). Left: fonts not embedded
+  (7.21.4.1) or without a Unicode map (7.21.7), which need the font program, and maths (7.7).
+- **Stub alt text is a placeholder.** A veraPDF pass on figures means alt text is present, not
+  that it is good; real alt text needs `ALT_TEXT_MODE=bedrock` and review.
 - **Scanned documents score almost nothing** in the eval because it runs the engine without
-  the OCR step; four held-out documents are scans. In the pipeline the OCR step runs first.
+  the OCR step. In the pipeline the OCR step runs first.
 - **veraPDF passes wrong structure.** A reading-order mistake or a missed table is invisible
   to it, which is why the eval has hand-written structure checks.
-- **Scanned pages** become one Figure with placeholder alt text unless the OCR step ran first;
-  with OCR the engine tags the recognised text and marks the image as background.
-- **Not handled yet**: form field descriptions (no TU, so forms fail 7.18.1), vector graphics
-  as figures, text inside form XObjects (tagged as one block), maths (no MathML), PDF/UA-2,
-  fixing the source's own font problems (missing ToUnicode, CIDToGIDMap: veraPDF 7.21).
-- **Docling has not been run yet**: the cloud sandbox cannot reach Hugging Face for its
-  models (checked again 2026-12-07). The mapping from a Docling document to our regions is
-  unit-tested with docling-core. To score it on a Mac (about 1 GB of models download on the
-  first run; nothing is billed):
+- **Not handled yet**: vector graphics as figures on the heuristic path, text inside form
+  XObjects (tagged as one block), maths (no MathML), PDF/UA-2, missing fonts and Unicode maps,
+  a radio group's own label (each group is named after its first button's label).
+- **Speed**: about 20 to 200 ms a page on the heuristic path; Docling adds roughly 0.5 to 4
+  seconds a page on a laptop CPU.
 
-  ```bash
-  cd services/pipeline
-  uv venv --python 3.12 .venv-docling && source .venv-docling/bin/activate
-  uv pip install -e ".[dev,layout]"
-  docker compose --profile pipeline up -d validator-verapdf   # from the repo root; port 8090
-  MPA_INHOUSE_LAYOUT=docling python eval/run_eval.py --engines inhouse \
-      --validator-url http://127.0.0.1:8090 --out /tmp/eval-docling
-  ```
+## Docling and hybrid runs
 
-  Then compare `/tmp/eval-docling/latest.md` with `eval/results/latest.md`, held-out rows
-  first. Leave `MPA_INHOUSE_ADVISOR` unset (off) unless you mean to pay for Claude calls.
+GitHub's runners can download Docling's models (the cloud sandbox cannot), so the
+**Docling layout eval** workflow (`.github/workflows/docling-eval.yml`) runs the eval with
+`MPA_INHOUSE_LAYOUT=docling` and `hybrid` on pull requests that touch the engine or the eval,
+and on demand. It is not a required check (about 1 GB of downloads, cached, and several
+minutes). Each layout is checked against its own baseline (`eval/results/baseline-docling.json`,
+`baseline-hybrid.json`); the numbers are in the job summary and the check's annotations, and
+the full results are uploaded as an artifact.
 
-- **Speed**: about 20 to 200 ms a page on the heuristic path.
+To run it on a Mac instead (nothing is billed):
+
+```bash
+cd services/pipeline
+uv venv --python 3.12 .venv-docling && source .venv-docling/bin/activate
+uv pip install -e ".[dev,layout]"
+docker compose --profile pipeline up -d validator-verapdf   # from the repo root; port 8090
+MPA_INHOUSE_LAYOUT=hybrid python eval/run_eval.py --engines inhouse \
+    --validator-url http://127.0.0.1:8090 --out /tmp/eval-hybrid
+```
 
 ## Next steps
 
-1. Run Docling on the held-out set (steps above) to see whether it beats the heuristic on
-   tables without rules and figures, before tuning the heuristics further. Once a held-out
-   document is used to fix the engine, mark it tuned and add new held-out documents.
-2. Run the Docling layout and the Claude advisor against the eval on a developer machine and
-   compare them with the heuristic path page by page in the job view.
-3. Route by difficulty: our engine for pages it handles, PDFix (Spec 3) for forms, complex
-   tables and anything the checks flag, once PDFix is wired in.
+1. Make `hybrid` the default layout where the `layout` extra is installed if it beats the
+   heuristic on the held-out set, and size the container for Docling (CPU, about 2 GB RAM).
+2. Grow the held-out set again before the next round of changes; move documents to `seen`
+   once their results inform a change.
+3. Run the eval with the OCR step for scans, and the Claude advisor on a dev machine.
+4. Route by difficulty: our engine for pages it handles, PDFix (Spec 3) for what the checks
+   flag, once PDFix is wired in.

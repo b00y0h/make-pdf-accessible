@@ -15,6 +15,7 @@ import pikepdf
 
 from mpa_pipeline.engines.inhouse.content import interpret
 from mpa_pipeline.engines.inhouse.tagger import fill_text
+from mpa_pipeline.forms import carry_acroform
 
 
 @dataclass
@@ -31,6 +32,7 @@ def _page_texts(pdf: pikepdf.Pdf, data: bytes) -> list[tuple[dict[int, str], str
     for number, page in enumerate(pdf.pages):
         single = pikepdf.new()
         single.pages.append(page)
+        carry_acroform(single, [pdf])
         buffer = io.BytesIO()
         single.save(buffer)
         content = interpret(single.pages[0])

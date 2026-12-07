@@ -12,6 +12,9 @@ Layout providers (``MPA_INHOUSE_LAYOUT``):
   figures, captions, running headers and footers, columns. No tables.
 - ``docling``: IBM's open Docling layout and table models (MIT code, models
   downloaded from Hugging Face on first use). Needs the ``layout`` extra.
+- ``hybrid``: Docling's regions, with the heuristic's tables where its cells
+  hold more of the text, its reading order and its running heads
+  (``layout_hybrid``). Needs the ``layout`` extra.
 - ``auto``: ``docling`` when it is installed, else ``heuristic``.
 
 Advisor (``MPA_INHOUSE_ADVISOR``): ``off`` (default), ``canned`` (answers read
@@ -42,6 +45,8 @@ from mpa_pipeline.engines.inhouse.structure import (
     write_tree,
 )
 from mpa_pipeline.engines.inhouse.tagger import assign_unplaced, build, fill_text
+from mpa_pipeline.fonts import fix_fonts
+from mpa_pipeline.forms import carry_acroform
 from mpa_pipeline.models import (
     PROFILE_PDFUA_PART,
     DocMeta,
@@ -51,7 +56,7 @@ from mpa_pipeline.models import (
     TagOptions,
 )
 
-ENGINE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.2.0"
 
 
 def _open(data: bytes) -> Pdf:
@@ -83,6 +88,17 @@ def layout_from_env() -> LayoutProvider:
                     "MPA_INHOUSE_LAYOUT=docling needs the layout extra: "
                     "pip install 'mpa-pipeline[layout]'",
                 ) from None
+    elif choice == "hybrid":
+        try:
+            from mpa_pipeline.engines.inhouse.layout_hybrid import HybridLayout
+
+            return HybridLayout()
+        except ImportError:
+            raise EngineError(
+                "ENGINE_NOT_CONFIGURED",
+                "MPA_INHOUSE_LAYOUT=hybrid needs the layout extra: "
+                "pip install 'mpa-pipeline[layout]'",
+            ) from None
     elif choice != "heuristic":
         raise EngineError(
             "ENGINE_NOT_CONFIGURED", f"unknown layout provider {choice!r}"
@@ -187,6 +203,8 @@ class InhouseEngine:
                 clear_tree(out)
                 relevel_headings([n for p in page_nodes for n in p.nodes])
                 write_tree(out, page_nodes, keep_sizes=False)
+                carry_acroform(out, sources)
+                fix_fonts(out)
                 _document_metadata(out, doc_meta)
                 return _save(out)
         finally:
