@@ -15,7 +15,12 @@ export default {
       if (pathname === '/healthz')
         return json({ ok: true, environment: env.ENVIRONMENT });
       if (pathname === '/' && isLocal(env) && request.method === 'GET') {
-        return new Response(consolePage, {
+        // The console links to the auth Worker for sign-in.
+        const page = consolePage.replace(
+          '<meta name="mpa-auth-url" content="http://localhost:8788">',
+          `<meta name="mpa-auth-url" content="${(env.AUTH_URL ?? 'http://localhost:8788').replace(/"/g, '')}">`
+        );
+        return new Response(page, {
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
       }

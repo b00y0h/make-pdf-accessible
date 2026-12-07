@@ -2,7 +2,7 @@
 
 Every table in ``public`` except Alembic's bookkeeping must have row-level
 security enabled and forced and at least one policy, and ``app_rw`` must not be
-able to bypass it. CI runs this after ``alembic upgrade head``.
+able to bypass it; nor may ``auth_rw``. CI runs this after ``alembic upgrade head``.
 """
 
 from __future__ import annotations
@@ -12,6 +12,9 @@ from dataclasses import dataclass
 from sqlalchemy import Connection, text
 
 EXEMPT = frozenset({"alembic_version"})
+# Roles that serve requests: neither may bypass row-level security. auth_rw
+# (migration 0005) is the auth Worker's; it also reads the `auth` schema.
+APP_ROLES = ("app_rw", "auth_rw")
 
 
 @dataclass(frozen=True)
@@ -66,18 +69,20 @@ def find_problems(conn: Connection, schema: str = "public") -> list[Problem]:
                 )
             )
 
-    role = conn.execute(
-        text(
-            "SELECT rolsuper, rolbypassrls,"
-            " EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid)"
-            " AS is_member FROM pg_roles r WHERE rolname = 'app_rw'"
-        )
-    ).one_or_none()
-    if role is None:
-        problems.append(Problem("app_rw", "role does not exist"))
-    else:
+    for name in APP_ROLES:
+        role = conn.execute(
+            text(
+                "SELECT rolsuper, rolbypassrls,"
+                " EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid)"
+                " AS is_member FROM pg_roles r WHERE rolname = :name"
+            ),
+            {"name": name},
+        ).one_or_none()
+        if role is None:
+            problems.append(Problem(name, "role does not exist"))
+            continue
         if role.rolsuper or role.rolbypassrls:
-            problems.append(Problem("app_rw", "can bypass row level security"))
+            problems.append(Problem(name, "can bypass row level security"))
         if role.is_member:
-            problems.append(Problem("app_rw", "is a member of another role"))
+            problems.append(Problem(name, "is a member of another role"))
     return problems

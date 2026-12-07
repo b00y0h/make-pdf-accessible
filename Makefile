@@ -1,4 +1,4 @@
-.PHONY: local local-reset local-e2e test-worker init test test-dev test-pipeline typecheck-pipeline test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs pipeline-up evidence-e2e
+.PHONY: local local-reset local-e2e local-sso local-sso-e2e test-worker init test test-dev test-pipeline typecheck-pipeline test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs pipeline-up evidence-e2e
 
 # Default target
 help:
@@ -7,6 +7,8 @@ help:
 	@echo "🎯 Quick Start:"
 	@echo "  local         - Run the remediation pipeline locally: upload a PDF at http://localhost:8787"
 	@echo "  local-e2e     - End-to-end test against a running 'make local' (second terminal)"
+	@echo "  local-sso     - 'make local' plus Keycloak with SAML and OIDC test campuses"
+	@echo "  local-sso-e2e - Browser sign-in checks against a running 'make local-sso'"
 	@echo "  up            - Start complete local development stack (one-command)"
 	@echo "  down          - Stop all services started with 'up'"
 	@echo "  seed          - Populate database with sample data"
@@ -106,6 +108,12 @@ local:
 
 local-reset:
 	./scripts/local/start.sh --reset
+
+local-sso:
+	./scripts/local/start.sh --sso
+
+local-sso-e2e:
+	cd workers/auth && pnpm exec playwright install chromium && pnpm e2e:sso
 
 local-e2e:
 	MPA_LOCAL_API=http://127.0.0.1:8787 services/pipeline/.venv/bin/pytest -c /dev/null -p no:cacheprovider -q tests/test_remediate_local.py

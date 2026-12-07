@@ -20,6 +20,13 @@ DEMO_TENANT_SLUG = "demo"
 DEMO_USER_EMAIL = "demo@example.com"
 # Development only; the seed refuses to run outside a local database.
 DEMO_API_KEY = "mpa_dev_demo_0000000000000000000000000000"
+# Signs in at the auth Worker (workers/auth): demo@example.com / demo-password-1.
+DEMO_PASSWORD = "demo-password-1"
+# BetterAuth's scrypt hash of DEMO_PASSWORD (better-auth/crypto hashPassword).
+DEMO_PASSWORD_HASH = (
+    "7183e751dacc68604243d491e076032e:54e9e3c3b7d3ec7409fb87ea7a730966a97fe06acadb89"
+    "2976ee689849e6371603b949cff0504db810fc350f66e5b1e717c0b1a4d11044769fee4e74749d0487"
+)
 
 
 @dataclass(frozen=True)
@@ -29,6 +36,7 @@ class SeedResult:
     user_id: UUID
     user_email: str
     api_key: str
+    password: str | None = None
 
 
 def seed_demo(engine: Engine) -> SeedResult:
@@ -80,3 +88,38 @@ def seed_demo(engine: Engine) -> SeedResult:
         user_email=DEMO_USER_EMAIL,
         api_key=DEMO_API_KEY,
     )
+
+
+def seed_demo_sign_in(owner: Engine, app: Engine) -> None:
+    """Let the demo owner sign in with a password at the auth Worker.
+
+    BetterAuth's tables (schema ``auth``) are written as the database owner,
+    since no request role but ``auth_rw`` can reach them; the link to the demo
+    ``users`` row is written as ``app_rw`` like any other. The BetterAuth user
+    id is the demo user's id, so the link is easy to read.
+    """
+    subject = str(DEMO_USER_ID)
+    with owner.begin() as conn:
+        conn.execute(
+            text(
+                'INSERT INTO auth."user" (id, name, email, "emailVerified")'
+                " VALUES (:id, 'Demo Owner', :email, true) ON CONFLICT (id) DO NOTHING"
+            ),
+            {"id": subject, "email": DEMO_USER_EMAIL},
+        )
+        conn.execute(
+            text(
+                'INSERT INTO auth.account (id, "accountId", "providerId", "userId",'
+                " password, \"updatedAt\") VALUES (:id, :uid, 'credential', :uid,"
+                " :hash, now()) ON CONFLICT (id) DO NOTHING"
+            ),
+            {"id": str(DEMO_API_KEY_ID), "uid": subject, "hash": DEMO_PASSWORD_HASH},
+        )
+    with user_transaction(app, DEMO_USER_ID) as conn:
+        conn.execute(
+            text(
+                "INSERT INTO user_identities (user_id, provider, subject)"
+                " VALUES (:u, 'betterauth', :s) ON CONFLICT DO NOTHING"
+            ),
+            {"u": DEMO_USER_ID, "s": subject},
+        )

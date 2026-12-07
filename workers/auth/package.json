@@ -1,0 +1,33 @@
+{
+  "name": "@mpa/auth-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sign-in, sessions and per-tenant SSO (SAML 2.0 and OIDC) on Cloudflare Workers (ADR-0007)",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "packageManager": "pnpm@8.15.0",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "tsc --noEmit && vitest run",
+    "seed:sso": "node scripts/seed-local-sso.mjs",
+    "e2e:sso": "node scripts/e2e-sso.mjs"
+  },
+  "dependencies": {
+    "@better-auth/sso": "1.7.29",
+    "better-auth": "1.7.29",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261203.1",
+    "@types/node": "24.19.4",
+    "@types/pg": "8.23.1",
+    "playwright": "1.65.2",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "wrangler": "4.171.0"
+  }
+}

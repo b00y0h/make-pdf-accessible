@@ -1,4 +1,4 @@
-"""Turn on ``app_rw`` with a password (once per database branch).
+"""Turn on ``app_rw`` or ``auth_rw`` with a password (once per database branch).
 
 The migration creates ``app_rw`` NOLOGIN with no password, so no secret lives in
 a migration and a fresh branch cannot be used until someone sets one. The
@@ -38,12 +38,20 @@ def scram_sha256_verifier(password: str, *, salt: bytes | None = None) -> str:
     )
 
 
-def enable_app_login(conn: Connection, password: str) -> None:
-    """``ALTER ROLE app_rw LOGIN PASSWORD <verifier>``; run as the migrator."""
+LOGIN_ROLES = ("app_rw", "auth_rw")
+
+
+def enable_app_login(conn: Connection, password: str, role: str = "app_rw") -> None:
+    """``ALTER ROLE <role> LOGIN PASSWORD <verifier>``; run as the migrator.
+
+    ``role`` is ``app_rw`` (API, pipeline) or ``auth_rw`` (the auth Worker).
+    """
+    if role not in LOGIN_ROLES:
+        raise ValueError(f"role must be one of {', '.join(LOGIN_ROLES)}")
     if len(password) < 8:
-        raise ValueError("the app_rw password must be at least 8 characters")
-    statement = sql.SQL("ALTER ROLE app_rw WITH LOGIN PASSWORD {}").format(
-        sql.Literal(scram_sha256_verifier(password))
+        raise ValueError(f"the {role} password must be at least 8 characters")
+    statement = sql.SQL("ALTER ROLE {} WITH LOGIN PASSWORD {}").format(
+        sql.Identifier(role), sql.Literal(scram_sha256_verifier(password))
     )
     dbapi = conn.connection.dbapi_connection
     if dbapi is None:  # pragma: no cover

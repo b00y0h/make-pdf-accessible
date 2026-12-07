@@ -38,8 +38,13 @@ export interface Env {
    * with the same ALT_TEXT_MODE; a mismatch fails the page rather than mislabel the recipe.
    */
   ALT_TEXT_MODE?: string;
-  /** Tenant used when a request carries no X-Tenant-Id (local only; auth is not built yet). */
-  DEV_TENANT_ID?: string;
+  /**
+   * The auth Worker (workers/auth), which checks session cookies and bearer session tokens.
+   * Unset: only API keys work.
+   */
+  AUTH?: Fetcher;
+  /** Where people sign in (the auth Worker's public URL); the console links to it. */
+  AUTH_URL?: string;
 
   ENGINE_NAME: string;
   ENGINE_VERSION: string;

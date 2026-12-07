@@ -6,7 +6,7 @@ One command starts the whole pipeline on your machine: upload a PDF, watch it go
 make local
 ```
 
-Then open **http://localhost:8787/**, choose **New job**, pick a PDF and press **Upload and remediate**. The console opens that job's page and refreshes it while the job runs.
+Then open **http://localhost:8787/**, sign in as **demo@example.com** with the password **demo-password-1**, choose **New job**, pick a PDF and press **Upload and remediate**. The console opens that job's page and refreshes it while the job runs. Sign-in, campus SSO and API keys are described in [SIGN-IN.md](SIGN-IN.md).
 
 ## Inspect a job
 
@@ -82,11 +82,14 @@ A comparison engine never changes the job: its pages are merged and validated se
 
 ## Use the API
 
-The console is a thin page over the API, so anything it does works from `curl`. Locally every request runs as the seeded demo tenant (`00000000-0000-4000-8000-000000000001`); there is no sign-in yet.
+The console is a thin page over the API, so anything it does works from `curl`. Every request needs an API key or a signed-in session ([SIGN-IN.md](SIGN-IN.md)). Locally, use the seeded demo tenant's key; it acts for the demo tenant (`00000000-0000-4000-8000-000000000001`).
 
 ```bash
+# Every curl below sends the key, e.g. with: alias curl='curl -H "Authorization: Bearer $MPA_KEY"'
+export MPA_KEY=mpa_dev_demo_0000000000000000000000000000
+
 # Upload (raw body or multipart). 202 with the job, or 200 at once on a cache hit.
-curl -s -F file=@services/pipeline/tests/fixtures/born-digital-40p.pdf http://localhost:8787/v1/jobs
+curl -s -H "Authorization: Bearer $MPA_KEY" -F file=@services/pipeline/tests/fixtures/born-digital-40p.pdf http://localhost:8787/v1/jobs
 
 curl -s http://localhost:8787/v1/jobs                    # recent jobs
 curl -s http://localhost:8787/v1/jobs/<id>               # status, page counts, validation, evidence
