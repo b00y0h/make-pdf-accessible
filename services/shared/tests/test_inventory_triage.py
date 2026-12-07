@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import sys
+import importlib.util
 import uuid
 from datetime import date
 from pathlib import Path
@@ -12,18 +12,18 @@ import pytest
 from services.shared.repositories import inventory as inv
 from services.shared.tenancy import use_tenant
 
-API = Path(__file__).resolve().parents[2] / "api"
+# Loaded by path: importing app.services would pull in the API's AWS clients,
+# which this job does not install.
+SERVICE = Path(__file__).resolve().parents[2] / "api" / "app" / "services" / "triage.py"
 
 
 @pytest.fixture
 def triage():  # type: ignore[no-untyped-def]
-    pytest.importorskip("pydantic_settings")
     pytest.importorskip("mpa_triage")
-    sys.path.insert(0, str(API))
-    try:
-        from app.services import triage as module
-    finally:
-        sys.path.remove(str(API))
+    spec = importlib.util.spec_from_file_location("api_triage_service", SERVICE)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
     return module
 
 
