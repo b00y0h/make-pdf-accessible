@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Drupal\Tests\mpa_accessible_docs\Kernel;
 
+use Drupal\field\Entity\FieldConfig;
+use Drupal\field\Entity\FieldStorageConfig;
 use Drupal\file\Entity\File;
 use Drupal\filter\Entity\FilterFormat;
 use Drupal\KernelTests\KernelTestBase;
@@ -68,7 +70,18 @@ class PublishBackTest extends KernelTestBase {
     $this->installSchema('node', ['node_access']);
     $this->installConfig(['field', 'filter', 'system', 'image', 'file', 'media', 'node', 'mpa_accessible_docs']);
     NodeType::create(['type' => 'page', 'name' => 'Page'])->save();
-    node_add_body_field(NodeType::load('page'));
+    // node_add_body_field() relies on install config that Drupal 11.3 no longer ships.
+    FieldStorageConfig::loadByName('node', 'body') ?? FieldStorageConfig::create([
+      'field_name' => 'body',
+      'entity_type' => 'node',
+      'type' => 'text_with_summary',
+    ])->save();
+    FieldConfig::create([
+      'field_name' => 'body',
+      'entity_type' => 'node',
+      'bundle' => 'page',
+      'label' => 'Body',
+    ])->save();
     FilterFormat::create(['format' => 'full_html', 'name' => 'Full HTML'])->save();
     $this->createMediaType('file', ['id' => 'document']);
     $this->config('mpa_accessible_docs.settings')
