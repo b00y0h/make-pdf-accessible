@@ -99,7 +99,9 @@ jobs:
               ;;
             dev | staging)
               DEFAULT_SITE_URL="https://$ENVIRONMENT.makepdfaccessible.com"
-              DEFAULT_API_BASE_URL="https://api-$ENVIRONMENT.makepdfaccessible.com"
+              # The API's edge Worker serves on workers.dev in the nonprod Cloudflare account
+              # (apiOrigin in infra/alchemy/src/config.ts).
+              DEFAULT_API_BASE_URL="https://pdf-accessibility-$ENVIRONMENT-api.pdf-accessible-nonprod.workers.dev"
               DEFAULT_APP_URL="https://dashboard-$ENVIRONMENT.makepdfaccessible.com"
               ;;
             *)

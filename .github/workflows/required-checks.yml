@@ -690,6 +690,19 @@ jobs:
           docker build -f services/api/Dockerfile -t test-api services
           docker build -f services/worker/Dockerfile -t test-worker services
 
+      - name: Verify the API Container image starts
+        run: |
+          # The image the edge Worker runs on Cloudflare (infra/alchemy/stacks/api.ts).
+          docker build -f services/api/Dockerfile.container -t test-api-container services
+          docker run -d --name api-container -p 8080:8080 \
+            -e PUBLIC_LEADS_ENABLED=true -e CRM_PROVIDER=none test-api-container
+          for _ in $(seq 1 30); do
+            curl -fsS http://localhost:8080/health && exit 0
+            sleep 1
+          done
+          docker logs api-container
+          exit 1
+
   # Security scanning
   security-scan:
     runs-on: ubuntu-latest

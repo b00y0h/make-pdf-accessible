@@ -13,7 +13,14 @@
 import { existsSync } from "node:fs";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Effect from "effect/Effect";
-import { domainsFor, type EnvironmentConfig, namePrefix, ROOT_DOMAIN } from "../config.ts";
+import {
+  apiOrigin,
+  domainsFor,
+  type EnvironmentConfig,
+  namePrefix,
+  publicUploadOrigin,
+  ROOT_DOMAIN,
+} from "../config.ts";
 import { contentSecurityPolicy, headersFile } from "../constructs/security-headers.ts";
 
 /** Pinned so a deploy never changes runtime behaviour by itself. */
@@ -21,8 +28,9 @@ export const COMPATIBILITY_DATE = "2026-12-01";
 
 export const marketingCsp = (env: EnvironmentConfig) =>
   contentSecurityPolicy({
-    apiOrigin: `https://${domainsFor(env).api}`,
-    extraConnectSrc: env.marketingCsp.connectSrc,
+    apiOrigin: apiOrigin(env),
+    // The free PDF check PUTs the file straight to R2 with a URL the API presigned.
+    extraConnectSrc: [publicUploadOrigin(env), ...env.marketingCsp.connectSrc],
     extraFrameSrc: env.marketingCsp.frameSrc,
     extraScriptSrc: env.marketingCsp.scriptSrc,
   });

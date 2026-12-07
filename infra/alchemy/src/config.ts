@@ -29,6 +29,11 @@ export interface AccountConfig {
   readonly cloudflare: {
     readonly accountName: string;
     readonly accountId: string | undefined;
+    /**
+     * The account's workers.dev subdomain (`<worker>.<subdomain>.workers.dev`), where Workers
+     * without a custom domain serve. Only nonprod uses it: prod Workers have custom domains.
+     */
+    readonly workersDevSubdomain?: string;
   };
   /** The Neon project that holds this account's databases (ADR-0006, Enterprise Spec 1). */
   readonly neonProject: string;
@@ -89,7 +94,11 @@ export const ACCOUNTS: Record<AccountName, AccountConfig> = {
     accountId: "403030570295",
     region: "us-east-1",
     costCenter: "CC-DEV-001",
-    cloudflare: { accountName: "nonprod", accountId: "8bdf17844823b3a670768deba26d5021" },
+    cloudflare: {
+      accountName: "nonprod",
+      accountId: "8bdf17844823b3a670768deba26d5021",
+      workersDevSubdomain: "pdf-accessible-nonprod",
+    },
     neonProject: "pdf-accessibility-nonprod",
   },
   // Prod account (pdf-accessibility-prod).
@@ -203,6 +212,45 @@ export const domainsFor = (env: EnvironmentConfig) => {
     marketingAliases: isProduction ? [root, www] : [root],
     marketingRedirectHosts: isProduction ? [www] : [],
   };
+};
+
+/** The workers.dev origin of one of an environment's Workers (nonprod only). */
+const workersDevOrigin = (env: EnvironmentConfig, worker: string) => {
+  const subdomain = accountOf(env).cloudflare.workersDevSubdomain;
+  if (!subdomain) {
+    throw new Error(`The ${env.account} Cloudflare account has no workersDevSubdomain in config.ts.`);
+  }
+  return `https://${namePrefix(env)}-${worker}.${subdomain}.workers.dev`;
+};
+
+/**
+ * Where browsers reach an environment's API (the edge Worker, stacks/api.ts). Prod has its custom
+ * domain. Dev and staging serve on workers.dev: their Workers are in the nonprod Cloudflare
+ * account, which cannot use the makepdfaccessible.com zone (it is in the prod account).
+ */
+export const apiOrigin = (env: EnvironmentConfig) =>
+  env.account === "prod" ? `https://${domainsFor(env).api}` : workersDevOrigin(env, "api");
+
+/** The marketing site's origins, which may call the API's public routes (CORS). */
+export const marketingOrigins = (env: EnvironmentConfig): string[] =>
+  env.account === "prod"
+    ? domainsFor(env).marketingAliases.map((host) => `https://${host}`)
+    : [workersDevOrigin(env, "marketing")];
+
+/**
+ * The public R2 bucket (stacks/api.ts): free PDF check uploads under `checks/`, deleted after a
+ * day, and the marketing forms' requests under `intake/`, kept until a CRM takes them over.
+ */
+export const publicBucketName = (env: EnvironmentConfig) => `${namePrefix(env)}-public`;
+
+/**
+ * The host browsers upload free PDF checks to: the bucket's virtual-hosted S3 endpoint, which the
+ * API presigns (services/api/app/services/pdf_check.py). The marketing CSP must allow it.
+ */
+export const publicUploadOrigin = (env: EnvironmentConfig) => {
+  const accountId = accountOf(env).cloudflare.accountId;
+  if (!accountId) throw new Error(`The ${env.account} Cloudflare account id is not in config.ts.`);
+  return `https://${publicBucketName(env)}.${accountId}.r2.cloudflarestorage.com`;
 };
 
 /**

@@ -53,7 +53,14 @@ describe("marketing Worker (Deployment Spec 11)", () => {
     const lines = file.split("\n");
     expect(lines[0]).toBe("/*");
     expect(file).toContain("  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload");
-    expect(file).toContain("connect-src 'self' https://api-staging.makepdfaccessible.com");
+    expect(file).toContain(
+      "connect-src 'self' https://pdf-accessibility-staging-api.pdf-accessible-nonprod.workers.dev " +
+        "https://pdf-accessibility-staging-public.8bdf17844823b3a670768deba26d5021.r2.cloudflarestorage.com",
+    );
+    expect(headersFile(marketingCsp(ENVIRONMENTS.prod))).toContain(
+      "connect-src 'self' https://api.makepdfaccessible.com " +
+        "https://pdf-accessibility-prod-public.d752af9db393a2e9fac43f60af3edcf8.r2.cloudflarestorage.com",
+    );
     expect(file).toContain("/_next/static/*\n  Cache-Control: public, max-age=31536000, immutable");
     // _headers values must be single-line.
     for (const line of lines.filter((l) => l.startsWith("  "))) expect(line).toMatch(/^  [\w-]+: \S/);

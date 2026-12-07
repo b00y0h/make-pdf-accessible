@@ -59,6 +59,7 @@ if grep -E "AWS\.EC2\.|\[(Vpc|.*Subnet.*|NatGateway.*|NatEip.*|.*Endpoint)\]" "$
 fi
 for stage in dev staging prod; do plan stacks/platform.ts "$stage"; done
 for stage in dev staging prod; do plan stacks/marketing.ts "$stage"; done
+for stage in dev staging prod; do plan stacks/api.ts "$stage"; done
 plan stacks/marketing-preview.ts dev
 
 if [ "$status" -ne 0 ]; then
