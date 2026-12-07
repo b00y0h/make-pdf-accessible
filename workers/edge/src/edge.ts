@@ -5,8 +5,10 @@
 // and `/health` to the `api` Container; every other path is a 404 here, so nothing reaches the
 // Container that it is not ready to serve.
 
+import type { LeadAlertEnv } from './alerts.ts';
+
 /** The bindings and variables infra/alchemy/stacks/api.ts gives the Worker. */
-export interface Env {
+export interface Env extends LeadAlertEnv {
   /** The `api` Container's Durable Object namespace. */
   API: DurableObjectNamespace;
   /** S3 credentials for the public bucket, as JSON (a secret; Cloudflare.R2.S3Credentials). */

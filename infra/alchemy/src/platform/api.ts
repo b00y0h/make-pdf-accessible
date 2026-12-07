@@ -80,6 +80,14 @@ export const PublicApi = (env: EnvironmentConfig) =>
       forceDestroy: env.name !== "prod",
     });
 
+    // Lead alerts (workers/edge/src/alerts.ts): a send_email binding, only where configured.
+    const alerts: Record<string, Cloudflare.Email.SendEmail | string> = {};
+    if (env.leadAlerts) {
+      alerts.LEAD_ALERTS = yield* Cloudflare.Email.SendEmail("LeadAlerts");
+      alerts.LEAD_ALERT_FROM = env.leadAlerts.from;
+      alerts.LEAD_ALERT_TO = env.leadAlerts.to.join(",");
+    }
+
     const worker = yield* Cloudflare.Worker("ApiEdge", {
       name: `${prefix}-api`,
       main: repoPath("workers/edge/src/index.ts"),
@@ -97,6 +105,7 @@ export const PublicApi = (env: EnvironmentConfig) =>
         ENVIRONMENT: env.name,
         MARKETING_ORIGINS: marketingOrigins(env).join(","),
         ...publicRoutes(env),
+        ...alerts,
       },
       domain: apiDomain(env),
       workersDev: env.account !== "prod",
