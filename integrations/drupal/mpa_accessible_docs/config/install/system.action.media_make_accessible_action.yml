@@ -1,0 +1,11 @@
+langcode: en
+status: true
+dependencies:
+  module:
+    - media
+    - mpa_accessible_docs
+id: media_make_accessible_action
+label: 'Make accessible (Make PDF Accessible)'
+type: media
+plugin: mpa_accessible_docs_make_accessible
+configuration: {  }

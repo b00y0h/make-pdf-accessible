@@ -1,0 +1,4 @@
+administer mpa accessible docs:
+  title: 'Administer Make PDF Accessible'
+  description: 'Set the connector key, publish policy and webhook secret.'
+  restrict access: true

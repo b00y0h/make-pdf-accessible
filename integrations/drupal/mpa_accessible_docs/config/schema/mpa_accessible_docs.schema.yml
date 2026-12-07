@@ -1,0 +1,28 @@
+mpa_accessible_docs.settings:
+  type: config_object
+  label: 'Make PDF Accessible settings'
+  mapping:
+    api_base:
+      type: uri
+      label: 'Service address'
+    connector_key:
+      type: string
+      label: 'Connector key (prefer the Key module or settings.php)'
+    key_id:
+      type: string
+      label: 'Key module key holding the connector key'
+    webhook_secret:
+      type: string
+      label: 'Webhook signing secret'
+    publish_policy:
+      type: string
+      label: 'When a PDF is ready: replace_pdf, draft_html or auto_publish'
+    redirect:
+      type: boolean
+      label: 'Redirect the old PDF address to the published page'
+    node_type:
+      type: string
+      label: 'Content type for pages made from PDFs'
+    text_format:
+      type: string
+      label: 'Text format for those pages'

@@ -1,0 +1,14 @@
+{
+  "name": "makepdfaccessible/mpa_accessible_docs",
+  "description": "Make PDF Accessible for Drupal: accessible PDFs and HTML pages published back into your site.",
+  "type": "drupal-module",
+  "license": "GPL-2.0-or-later",
+  "require": {
+    "php": ">=8.1",
+    "drupal/core": "^10.3 || ^11"
+  },
+  "suggest": {
+    "drupal/redirect": "Records the 301 from an old PDF address as a redirect entity editors can see.",
+    "drupal/key": "Keeps the connector key out of configuration."
+  }
+}
