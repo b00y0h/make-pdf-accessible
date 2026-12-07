@@ -155,3 +155,19 @@ add_action('init', function () {
         wp_send_json(get_option('make_pdf_accessible_e2e_api_log', []));
     }
 }, 1);
+
+/*
+ * ?e2e_as_path=/wp-content/uploads/x.pdf: answer as if that path had been requested and
+ * matched nothing. Apache and nginx hand a missing upload to WordPress, which runs its 404
+ * handling; WordPress Playground answers a missing static file itself with an error, so the
+ * suite replays the path here. The plugin's own template_redirect hook does the rest.
+ */
+add_action('template_redirect', function () {
+    if (!isset($_GET['e2e_as_path'])) {
+        return;
+    }
+    global $wp_query;
+    $_SERVER['REQUEST_URI'] = wp_unslash($_GET['e2e_as_path']);
+    $wp_query->set_404();
+    status_header(404);
+}, -10);
