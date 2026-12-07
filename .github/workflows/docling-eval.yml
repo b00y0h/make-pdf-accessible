@@ -74,6 +74,13 @@ jobs:
         if: always()
         run: python services/pipeline/eval/report_ci.py "$RUNNER_TEMP/eval"
 
+      - name: Table mapping details (annotations)
+        if: always() && matrix.layout == 'hybrid'
+        continue-on-error: true
+        run: >-
+          python services/pipeline/eval/debug_tables.py
+          nics-background-checks-2015-11.pdf google-doc-document.pdf
+
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v7
