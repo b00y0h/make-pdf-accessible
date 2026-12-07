@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import io
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -96,6 +97,8 @@ class Site:
     requests: list[tuple[str, str]] = field(default_factory=list)  # (path, agent)
     base: str = ""
     robots: str = "User-agent: *\nDisallow: /private/\n"
+    #: Seconds each answer waits, to keep a crawl running long enough to restart it.
+    delay: float = 0.0
 
     def pdf_bytes(self, n: int) -> bytes:
         return make_pdf(
@@ -167,6 +170,8 @@ def serve(site: Site) -> Iterator[Site]:
 
         def do_GET(self) -> None:  # noqa: N802
             site.requests.append((self.path, self.headers.get("User-Agent", "")))
+            if site.delay:
+                time.sleep(site.delay)
             parts = urlsplit(self.path)
             key = parts.path
             if parts.query and key == "/download":

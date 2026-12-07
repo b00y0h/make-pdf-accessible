@@ -18,6 +18,7 @@ import {
   type WorkflowStepConfig,
 } from 'cloudflare:workers';
 import { type Tx, withTenant } from './db.ts';
+import { resendable, throughRestarts } from './restarts.ts';
 import type { Env, Tier } from './env.ts';
 import { ensureOk, errorCodeOf } from './pipeline.ts';
 import { deliveriesFor, publicBase, sendAttempts } from './webhooks.ts';
@@ -315,16 +316,37 @@ export class CrawlerContainer extends Container<Env> {
 
 const CRAWLER_INSTANCES = 4;
 
+/**
+ * How long a batch call waits out a deploy (restarts.ts): a draining crawler finishes
+ * its running batch (4 minutes by default) first, and this plus a batch stays under the
+ * step's 15 minutes.
+ */
+export const CRAWLER_RESTART_BUDGET_MS = 8 * 60_000;
+
 export async function callCrawler(
   env: Env,
   path: string,
   init: RequestInit
 ): Promise<Response> {
-  if (env.CRAWLER_URL) return fetch(new URL(path, env.CRAWLER_URL), init);
-  if (!env.CRAWLER) throw new Error('no crawler: set CRAWLER_URL or CRAWLER');
-  const stub = await getRandom(
-    env.CRAWLER as unknown as DurableObjectNamespace<CrawlerContainer>,
-    CRAWLER_INSTANCES
+  const fresh = resendable(init);
+  return throughRestarts(
+    async () => {
+      if (env.CRAWLER_URL)
+        return fetch(new URL(path, env.CRAWLER_URL), fresh());
+      if (!env.CRAWLER)
+        throw new Error('no crawler: set CRAWLER_URL or CRAWLER');
+      const stub = await getRandom(
+        env.CRAWLER as unknown as DurableObjectNamespace<CrawlerContainer>,
+        CRAWLER_INSTANCES
+      );
+      return stub.fetch(new Request(`http://crawler${path}`, fresh()));
+    },
+    {
+      budgetMs: CRAWLER_RESTART_BUDGET_MS,
+      onRestart: (reason, attempt) =>
+        console.log(
+          `crawler ${path}: restarting (${reason}), try ${attempt + 1}`
+        ),
+    }
   );
-  return stub.fetch(new Request(`http://crawler${path}`, init));
 }

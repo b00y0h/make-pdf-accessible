@@ -118,7 +118,7 @@ local-sso-e2e:
 	cd workers/auth && pnpm exec playwright install chromium && pnpm e2e:sso
 
 local-e2e:
-	MPA_LOCAL_API=http://127.0.0.1:8787 services/pipeline/.venv/bin/pytest -c /dev/null -p no:cacheprovider -q tests/test_remediate_local.py tests/test_crawl_local.py tests/test_webhooks_local.py tests/test_connectors_local.py
+	MPA_LOCAL_API=http://127.0.0.1:8787 services/pipeline/.venv/bin/pytest -c /dev/null -p no:cacheprovider -q tests/test_remediate_local.py tests/test_crawl_local.py tests/test_webhooks_local.py tests/test_connectors_local.py tests/test_restarts_local.py
 
 workers/pipeline/node_modules/.modules.yaml: workers/pipeline/pnpm-lock.yaml
 	cd workers/pipeline && pnpm install --ignore-workspace --frozen-lockfile

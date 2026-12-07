@@ -33,9 +33,11 @@ import logging
 import os
 from functools import lru_cache
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import Any
 from uuid import UUID
+
+from mpa_crawler.drain import DrainingHTTPServer, admitted, send_draining
 
 logger = logging.getLogger(__name__)
 
@@ -170,6 +172,13 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"error_code": "NOT_FOUND", "message": "no such route"})
 
     def do_POST(self) -> None:  # noqa: N802
+        with admitted(self) as ok:
+            if ok:
+                self._post()
+            else:
+                send_draining(self)
+
+    def _post(self) -> None:
         handler = ROUTES.get(self.path)
         if handler is None:
             self._send(404, {"error_code": "NOT_FOUND", "message": "no such route"})
@@ -195,9 +204,10 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8081")))
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
-    server = ThreadingHTTPServer((args.host, args.port), Handler)
+    server = DrainingHTTPServer((args.host, args.port), Handler)
     logger.info("crawler listening on %s:%s", args.host, args.port)
-    server.serve_forever()
+    # A deploy sends SIGTERM: running batches finish before the process exits (drain.py).
+    server.serve_until_terminated()
 
 
 if __name__ == "__main__":

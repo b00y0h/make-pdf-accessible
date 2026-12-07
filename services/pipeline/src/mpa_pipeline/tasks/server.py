@@ -64,7 +64,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import asdict
 from http import HTTPStatus
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -85,6 +85,7 @@ from mpa_pipeline.models import (
     TagOptions,
 )
 from mpa_pipeline.tasks import ocr
+from mpa_pipeline.tasks.drain import DrainingHTTPServer, admitted, send_draining
 from mpa_pipeline.tasks.split import split_pdf
 
 if TYPE_CHECKING:
@@ -484,6 +485,13 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error_code": "NOT_FOUND"})
 
         def do_POST(self) -> None:  # noqa: N802
+            with admitted(self) as ok:
+                if ok:
+                    self._post()
+                else:
+                    send_draining(self)
+
+        def _post(self) -> None:
             parts = urlsplit(self.path)
             query = {k: v[-1] for k, v in parse_qs(parts.query).items()}
             try:
@@ -567,8 +575,7 @@ def build_app() -> PipelineApp:
 
 def serve(host: str, port: int) -> None:
     app = build_app()
-    server = ThreadingHTTPServer((host, port), make_handler(app))
-    server.daemon_threads = True
+    server = DrainingHTTPServer((host, port), make_handler(app))
     log.info(
         "pipeline server on %s:%d (engine %s %s, compare %s, evidence %s, ocr %s, "
         "alt text %s)",
@@ -581,10 +588,7 @@ def serve(host: str, port: int) -> None:
         "on" if ocr.ocr_available() else "not installed",
         app.describer_info()["mode"],
     )
-    try:
-        server.serve_forever()
-    finally:
-        server.server_close()
+    server.serve_until_terminated()
 
 
 def main(argv: list[str] | None = None) -> None:
