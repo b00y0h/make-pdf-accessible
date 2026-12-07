@@ -557,6 +557,11 @@ jobs:
           MPA_LOCAL_API: http://127.0.0.1:8787
         run: pytest -c /dev/null -p no:cacheprovider -q tests/test_webhooks_local.py
 
+      - name: End-to-end connectors and publish-back (Integrations PRD)
+        env:
+          MPA_LOCAL_API: http://127.0.0.1:8787
+        run: pytest -c /dev/null -p no:cacheprovider -q tests/test_connectors_local.py
+
       - name: Logs
         if: always()
         run: |
