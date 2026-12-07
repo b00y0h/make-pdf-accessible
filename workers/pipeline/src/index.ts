@@ -1,10 +1,13 @@
 // The pipeline Worker: the jobs API, the `remediate` Workflow, the `pipeline` Container class
-// and the `job-events` consumer (ADR-0013, Pipeline Spec 5).
+// and the `job-events` consumer (ADR-0013, Pipeline Spec 5); the crawl routes, the `crawl`
+// Workflow and the `crawler` Container (Inventory Spec 2).
 import { HttpError, handleApi, json } from './api.ts';
 import { consolePage } from './console.ts';
+import { handleCrawls, isCrawlPath } from './crawls.ts';
 import { type Env, type JobEvent, isLocal } from './env.ts';
 import { handleJobEvents } from './events.ts';
 
+export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
 export { RemediateWorkflow } from './remediate.ts';
 
@@ -24,6 +27,7 @@ export default {
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
       }
+      if (isCrawlPath(pathname)) return await handleCrawls(request, env);
       if (pathname.startsWith('/v1/')) return await handleApi(request, env);
       return json({ error_code: 'NOT_FOUND', message: 'no such route' }, 404);
     } catch (error) {

@@ -1,0 +1,168 @@
+import { describe, expect, it } from 'vitest';
+import { requirePermission } from '../src/auth.ts';
+import { type BatchAnswer, BATCH_BUDGET, runCrawl } from '../src/crawl.ts';
+import { crawlCap, isCrawlPath, matchCrawlRoute } from '../src/crawls.ts';
+
+const SITE = '5b0e2c1a-8d4f-4a77-9c1e-2f3b4c5d6e7f';
+const CRAWL = '0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+
+/** A step that runs its callback once, as the runtime does on the first try. */
+function fakeStep() {
+  const names: string[] = [];
+  return {
+    names,
+    step: {
+      do: (async (name: string, ...rest: unknown[]) => {
+        names.push(name);
+        const fn = rest[rest.length - 1] as () => Promise<unknown>;
+        return fn();
+      }) as never,
+    },
+  };
+}
+
+const answer = (status: BatchAnswer['status']): BatchAnswer => ({
+  crawl_id: CRAWL,
+  status,
+  stats: {},
+});
+
+describe('runCrawl', () => {
+  it('runs batches until the crawl completes', async () => {
+    const { step, names } = fakeStep();
+    const statuses: BatchAnswer['status'][] = [
+      'running',
+      'running',
+      'completed',
+    ];
+    const budgets: number[] = [];
+    const failed: string[] = [];
+    const result = await runCrawl(step, {
+      batch: async (budget) => {
+        budgets.push(budget);
+        return answer(statuses.shift()!);
+      },
+      fail: async (reason) => void failed.push(reason),
+    });
+    expect(result).toEqual({ status: 'completed', batches: 3 });
+    expect(names).toEqual(['batch 1', 'batch 2', 'batch 3']);
+    expect(budgets).toEqual([BATCH_BUDGET, BATCH_BUDGET, BATCH_BUDGET]);
+    expect(failed).toEqual([]);
+  });
+
+  it('stops when the crawl is cancelled', async () => {
+    const { step } = fakeStep();
+    const result = await runCrawl(step, {
+      batch: async () => answer('cancelled'),
+      fail: async () => undefined,
+    });
+    expect(result.status).toBe('cancelled');
+  });
+
+  it('marks the crawl failed and rethrows when a batch fails', async () => {
+    const { step, names } = fakeStep();
+    const failed: string[] = [];
+    await expect(
+      runCrawl(step, {
+        batch: async () => {
+          throw new Error('CRAWL_NOT_FOUND: no such crawl');
+        },
+        fail: async (reason) => void failed.push(reason),
+      })
+    ).rejects.toThrow(/CRAWL_NOT_FOUND/);
+    expect(failed).toEqual(['CRAWL_NOT_FOUND']);
+    expect(names).toEqual(['batch 1', 'mark failed']);
+  });
+
+  it('gives up after the batch limit', async () => {
+    const { step } = fakeStep();
+    const failed: string[] = [];
+    const result = await runCrawl(
+      step,
+      {
+        batch: async () => answer('running'),
+        fail: async (reason) => void failed.push(reason),
+      },
+      3
+    );
+    expect(result).toEqual({ status: 'failed', batches: 3 });
+    expect(failed).toEqual(['TOO_MANY_BATCHES']);
+  });
+});
+
+describe('crawl routes', () => {
+  it('matches the routes in the PRD and the cancel route', () => {
+    expect(matchCrawlRoute('POST', `/v1/sites/${SITE}/crawls`)).toEqual({
+      kind: 'start',
+      siteId: SITE,
+    });
+    expect(matchCrawlRoute('GET', `/v1/sites/${SITE}/crawls`)).toEqual({
+      kind: 'list',
+      siteId: SITE,
+    });
+    expect(matchCrawlRoute('GET', `/v1/sites/${SITE}/crawls/${CRAWL}`)).toEqual(
+      { kind: 'get', siteId: SITE, crawlId: CRAWL }
+    );
+    expect(matchCrawlRoute('GET', `/v1/crawls/${CRAWL}`)).toEqual({
+      kind: 'get',
+      crawlId: CRAWL,
+    });
+    expect(matchCrawlRoute('POST', `/v1/crawls/${CRAWL}/cancel`)).toEqual({
+      kind: 'cancel',
+      crawlId: CRAWL,
+    });
+    expect(matchCrawlRoute('DELETE', `/v1/crawls/${CRAWL}`)).toBeNull();
+    expect(matchCrawlRoute('GET', `/v1/jobs/${CRAWL}`)).toBeNull();
+  });
+
+  it('leaves other paths to the jobs API', () => {
+    expect(isCrawlPath(`/v1/crawls/${CRAWL}/cancel`)).toBe(true);
+    expect(isCrawlPath(`/v1/sites/${SITE}/crawls`)).toBe(true);
+    expect(isCrawlPath('/v1/jobs')).toBe(false);
+    expect(isCrawlPath(`/v1/sites/${SITE}`)).toBe(false);
+  });
+
+  it('caps a crawl by plan, and an unknown plan as free', () => {
+    expect(crawlCap('team')).toBe(20_000);
+    expect(crawlCap('campus')).toBe(250_000);
+    expect(crawlCap('free')).toBe(1_000);
+    expect(crawlCap('mystery')).toBe(1_000);
+    expect(crawlCap(null)).toBe(1_000);
+  });
+});
+
+describe('inventory permissions', () => {
+  const key = (permissions: string[]) => ({
+    kind: 'api_key' as const,
+    tenantId: 't',
+    userId: null,
+    permissions,
+  });
+
+  it('accepts the scope, its dotted spelling or admin on an API key', () => {
+    expect(() =>
+      requirePermission(key(['inventory:write']), 'inventory:write')
+    ).not.toThrow();
+    expect(() =>
+      requirePermission(key(['inventory.read']), 'inventory:read')
+    ).not.toThrow();
+    expect(() =>
+      requirePermission(key(['admin']), 'inventory:write')
+    ).not.toThrow();
+  });
+
+  it('refuses a key with only job scopes', () => {
+    expect(() =>
+      requirePermission(key(['jobs:read', 'jobs:write']), 'inventory:read')
+    ).toThrow(/inventory:read/);
+  });
+
+  it('does not let a person through on the word admin', () => {
+    expect(() =>
+      requirePermission(
+        { kind: 'session', tenantId: 't', userId: 'u', permissions: ['admin'] },
+        'inventory:write'
+      )
+    ).toThrow();
+  });
+});

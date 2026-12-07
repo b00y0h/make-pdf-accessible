@@ -15,6 +15,9 @@
     // The Python steps without Docker (scripts/local/start.sh starts this server). Remove it
     // and run `pnpm dev:containers` to use the Container image instead.
     "PIPELINE_URL": "http://127.0.0.1:8080",
+    // The crawler service without Docker (services/crawler, started by start.sh). Remove it to
+    // use the crawler Container, which then needs CRAWLER_DATABASE_URL in .dev.vars.
+    "CRAWLER_URL": "http://127.0.0.1:8081",
     // Validator and evidence (Pipeline Spec 4): start.sh sets these when those services run.
     "VALIDATOR_URL": "",
     "EVIDENCE_ENABLED": "0",
@@ -43,7 +46,7 @@
     "ALT_TEXT_MODE": "stub",
     // infra/alchemy/src/config.ts pageConcurrencyByTier; deployed stages get it from there.
     "PAGE_CONCURRENCY_BY_TIER": "{\"free\":10,\"team\":50,\"campus\":200,\"system\":500}",
-    "MAX_UPLOAD_BYTES": "104857600"
+    "MAX_UPLOAD_BYTES": "104857600",
   },
 
   // The auth Worker, reached through the local dev registry when both run under wrangler dev.
@@ -54,16 +57,23 @@
     { "binding": "INCOMING", "bucket_name": "mpa-local-incoming" },
     { "binding": "ORIGINALS", "bucket_name": "mpa-local-originals" },
     { "binding": "ARTIFACTS", "bucket_name": "mpa-local-artifacts" },
-    { "binding": "PAGES", "bucket_name": "mpa-local-pages" }
+    { "binding": "PAGES", "bucket_name": "mpa-local-pages" },
   ],
 
   "workflows": [
-    { "name": "remediate", "binding": "REMEDIATE", "class_name": "RemediateWorkflow" }
+    {
+      "name": "remediate",
+      "binding": "REMEDIATE",
+      "class_name": "RemediateWorkflow",
+    },
+    { "name": "crawl", "binding": "CRAWL", "class_name": "CrawlWorkflow" },
   ],
 
   "queues": {
     "producers": [{ "binding": "JOB_EVENTS", "queue": "job-events" }],
-    "consumers": [{ "queue": "job-events", "max_batch_size": 50, "max_batch_timeout": 1 }]
+    "consumers": [
+      { "queue": "job-events", "max_batch_size": 50, "max_batch_timeout": 1 },
+    ],
   },
 
   // Local Postgres from services/db (`make db-up && make db-setup`), as the RLS-bound app role.
@@ -72,8 +82,8 @@
     {
       "binding": "HYPERDRIVE",
       "id": "00000000000000000000000000000000",
-      "localConnectionString": "postgresql://app_rw:app_rw_dev@localhost:5432/mpa"
-    }
+      "localConnectionString": "postgresql://app_rw:app_rw_dev@localhost:5432/mpa",
+    },
   ],
 
   "containers": [
@@ -86,11 +96,25 @@
       // baked-in models) is about 1.2 GB; lite and basic (1 GiB) are too small. Matches
       // infra/alchemy/src/config.ts. Cost per page: docs/INHOUSE-ENGINE.md.
       "instance_type": "standard-1",
-      "max_instances": 4
-    }
+      "max_instances": 4,
+    },
+    {
+      // The crawler (services/crawler): network-bound, small. Inventory Spec 2.
+      "class_name": "CrawlerContainer",
+      "image": "../../services/crawler/Dockerfile",
+      "image_build_context": "../../services",
+      "instance_type": "basic",
+      "max_instances": 4,
+    },
   ],
   "durable_objects": {
-    "bindings": [{ "name": "PIPELINE", "class_name": "PipelineContainer" }]
+    "bindings": [
+      { "name": "PIPELINE", "class_name": "PipelineContainer" },
+      { "name": "CRAWLER", "class_name": "CrawlerContainer" },
+    ],
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PipelineContainer"] }]
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["PipelineContainer"] },
+    { "tag": "v2", "new_sqlite_classes": ["CrawlerContainer"] },
+  ],
 }

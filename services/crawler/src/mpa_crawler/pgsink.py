@@ -268,9 +268,14 @@ def run_batch(
     crawl_id: UUID | str,
     *,
     budget: int = 200,
+    max_pages: int | None = None,
     **crawler_kwargs: Any,
 ) -> BatchResult:
-    """Run up to ``budget`` fetches of a crawl; call again while ``running``."""
+    """Run up to ``budget`` fetches of a crawl; call again while ``running``.
+
+    ``max_pages`` is the plan's cap for the whole crawl; it wins over a larger
+    ``crawl_config.max_pages``.
+    """
     from mpa_db import tenant_transaction
 
     tenant, crawl = UUID(str(tenant_id)), UUID(str(crawl_id))
@@ -296,7 +301,12 @@ def run_batch(
             {"c": crawl},
         )
 
-    config = CrawlConfig.from_site(row.base_url, dict(row.crawl_config or {}))
+    site_config = dict(row.crawl_config or {})
+    config = CrawlConfig.from_site(row.base_url, site_config)
+    if max_pages is not None:
+        # the plan's cap replaces the default; a lower cap set on the site still wins
+        site_cap = config.max_pages if "max_pages" in site_config else None
+        config.max_pages = max_pages if site_cap is None else min(site_cap, max_pages)
     config.max_pages = max(0, config.max_pages - row.pages_fetched)
     frontier = PgFrontier(engine, tenant, crawl)
     sink = PgSink(engine, tenant, row.site_id, crawl)
@@ -317,7 +327,8 @@ def run_batch(
     )
     with tenant_transaction(engine, tenant) as conn:
         removed = 0
-        if status == "completed":
+        if status == "completed" and not stats.capped:
+            # a capped crawl did not see the whole site, so it cannot say what is gone
             removed = conn.execute(
                 text(
                     "UPDATE inventory_items SET removed_at = now()"
@@ -326,6 +337,7 @@ def run_batch(
                 ),
                 {"s": row.site_id, "c": crawl},
             ).rowcount
+        if status == "completed":
             conn.execute(
                 text(
                     "UPDATE sites SET last_crawl_id = :c, last_crawled_at = now()"
@@ -365,5 +377,6 @@ def run_batch(
             "pdfs_changed": sink.changed,
             "pdfs_removed": removed,
             "errors": stats.errors,
+            "capped": stats.capped,
         },
     )

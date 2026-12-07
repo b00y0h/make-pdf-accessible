@@ -5,7 +5,11 @@ The ``crawl`` Workflow calls it once per batch until the crawl is no longer
 ``crawls``), so any instance can serve any batch.
 
     GET  /healthz            liveness
-    POST /crawl-batch        {tenant_id, crawl_id, budget?} -> {crawl_id, status, stats}
+    POST /crawl-batch        {tenant_id, crawl_id, budget?, max_pages?}
+                             -> {crawl_id, status, stats}
+
+``max_pages`` is the plan's cap on fetches for the whole crawl; the site's own
+``crawl_config.max_pages`` applies when it is lower.
 
 Errors are JSON ``{error_code, message}``: 404 for an unknown crawl (or one in
 another tenant), 422 for bad input (the Workflow does not retry those), 500
@@ -55,10 +59,19 @@ def handle_batch(body: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     except (KeyError, ValueError) as exc:
         raise BadRequest("tenant_id and crawl_id must be UUIDs") from exc
     budget = body.get("budget", DEFAULT_BUDGET)
-    if not isinstance(budget, int) or not 1 <= budget <= MAX_BUDGET:
+    if (
+        not isinstance(budget, int)
+        or isinstance(budget, bool)
+        or not 1 <= budget <= MAX_BUDGET
+    ):
         raise BadRequest(f"budget must be an integer from 1 to {MAX_BUDGET}")
+    max_pages = body.get("max_pages")
+    if max_pages is not None and (
+        not isinstance(max_pages, int) or isinstance(max_pages, bool) or max_pages < 1
+    ):
+        raise BadRequest("max_pages must be a positive integer")
     try:
-        result = run_batch(_engine(), tenant, crawl, budget=budget)
+        result = run_batch(_engine(), tenant, crawl, budget=budget, max_pages=max_pages)
     except LookupError:
         return 404, {"error_code": "CRAWL_NOT_FOUND", "message": "no such crawl"}
     return 200, {

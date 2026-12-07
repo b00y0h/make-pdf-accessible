@@ -14,7 +14,11 @@ import { withLookup, withTenant } from './db.ts';
 import type { Env } from './env.ts';
 import { isUuid } from './keys.ts';
 
-export type Permission = 'jobs:read' | 'jobs:write';
+export type Permission =
+  | 'jobs:read'
+  | 'jobs:write'
+  | 'inventory:read'
+  | 'inventory:write';
 
 export interface Principal {
   kind: 'api_key' | 'session';
@@ -182,7 +186,15 @@ export function requirePermission(
   principal: Principal,
   permission: Permission
 ): void {
-  if (!principal.permissions.includes(permission)) {
+  const granted = principal.permissions;
+  // An API key may also carry `admin`, or the dotted spelling (inventory.read) that the API
+  // service accepts (services/api/app/permissions.py).
+  const allowed =
+    granted.includes(permission) ||
+    (principal.kind === 'api_key' &&
+      (granted.includes('admin') ||
+        granted.includes(permission.replace(':', '.'))));
+  if (!allowed) {
     throw new HttpError(
       403,
       'FORBIDDEN',

@@ -24,6 +24,7 @@ import httpx
 from .canonical import canonicalize, host_of, looks_like_pdf, same_site
 from .extract import extract_links, parse_sitemap
 from .frontier import Frontier, MemoryFrontier
+from .netguard import BlockedAddressError, GuardedTransport, allow_private_from_env
 from .probe import probe_bytes
 from .robots import Robots
 from .sink import MemorySink, Sink
@@ -33,6 +34,23 @@ logger = logging.getLogger(__name__)
 USER_AGENT = "MakePDFAccessibleBot/1.0 (+https://makepdfaccessible.com/bot)"
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 MAX_HTML_BYTES = 5 * 1024 * 1024
+MAX_ROBOTS_BYTES = 512 * 1024  # RFC 9309 asks crawlers to read at least 500 KiB
+
+
+@dataclass
+class Fetched:
+    """A response read up to a size cap (``truncated`` when the body was longer)."""
+
+    status_code: int
+    url: str
+    headers: httpx.Headers
+    content: bytes
+    encoding: str
+    truncated: bool = False
+
+    @property
+    def text(self) -> str:
+        return self.content.decode(self.encoding or "utf-8", errors="replace")
 
 
 @dataclass
@@ -76,6 +94,7 @@ class CrawlStats:
     skipped_robots: int = 0
     finished: bool = False
     cancelled: bool = False
+    capped: bool = False  # stopped at max_pages: the site may hold more
 
 
 class HostClock:
@@ -109,7 +128,7 @@ def _origin(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
-def _retry_after(response: httpx.Response, default: float) -> float:
+def _retry_after(response: Fetched, default: float) -> float:
     value = response.headers.get("retry-after")
     if not value:
         return default
@@ -131,6 +150,7 @@ class Crawler:
         frontier: Frontier | None = None,
         client: httpx.Client | None = None,
         clock: HostClock | None = None,
+        allow_private: bool | None = None,
     ) -> None:
         base = canonicalize(config.base_url)
         if base is None:
@@ -140,10 +160,14 @@ class Crawler:
         self.base_host = host_of(base)
         self.sink: Sink = sink if sink is not None else MemorySink()
         self.frontier: Frontier = frontier if frontier is not None else MemoryFrontier()
+        if allow_private is None:
+            allow_private = allow_private_from_env()
         self.client = client or httpx.Client(
             headers={"User-Agent": config.user_agent},
             timeout=config.timeout,
             follow_redirects=True,
+            max_redirects=10,
+            transport=GuardedTransport(allow_private=allow_private),
         )
         self.clock = clock or HostClock(1.0 / config.rps)
         self.stats = CrawlStats()
@@ -187,7 +211,7 @@ class Crawler:
             robots = Robots.allow_all()
             try:
                 self.clock.wait(host_of(url))
-                response = self.client.get(f"{origin}/robots.txt")
+                response = self._read(f"{origin}/robots.txt", MAX_ROBOTS_BYTES)
                 if response.status_code >= 500:
                     robots = Robots.deny_all()
                 elif response.status_code == 200:
@@ -218,7 +242,8 @@ class Crawler:
             if budget is not None:
                 remaining = min(remaining, budget - fetched_here)
             if remaining <= 0:
-                self.stats.finished = self.stats.pages_fetched >= self.config.max_pages
+                capped = self.stats.pages_fetched >= self.config.max_pages
+                self.stats.finished = self.stats.capped = capped
                 return self.stats
             work = self.frontier.take(min(batch, remaining))
             if not work:
@@ -233,12 +258,37 @@ class Crawler:
             return url == self.base
         return not any(p.search(url) for p in self._exclude)
 
-    def _get(self, url: str) -> httpx.Response | None:
+    def _read(self, url: str, cap: int) -> Fetched:
+        """GET ``url``, reading at most ``cap`` bytes of the body."""
+        with self.client.stream("GET", url) as response:
+            chunks: list[bytes] = []
+            size = 0
+            truncated = False
+            for chunk in response.iter_bytes():
+                size += len(chunk)
+                if size > cap:
+                    truncated = True
+                    break
+                chunks.append(chunk)
+            return Fetched(
+                status_code=response.status_code,
+                url=str(response.url),
+                headers=response.headers,
+                content=b"".join(chunks),
+                encoding=response.charset_encoding or "utf-8",
+                truncated=truncated,
+            )
+
+    def _get(self, url: str) -> Fetched | None:
         host = host_of(url)
+        cap = max(self.config.max_pdf_bytes, MAX_HTML_BYTES)
         for attempt in range(self.config.retries + 1):
             self.clock.wait(host)
             try:
-                response = self.client.get(url)
+                response = self._read(url, cap)
+            except BlockedAddressError:
+                logger.info("refused a non-public address: %s", url)
+                return None
             except httpx.HTTPError as exc:
                 logger.info("fetch failed: %s (%s)", url, type(exc).__name__)
                 if attempt == self.config.retries:
@@ -269,6 +319,10 @@ class Crawler:
             same_site(final, self.base_host) and self.robots_for(final).allowed(final)
         ):
             self.frontier.done(url, "skipped")
+            return
+        if response.truncated:
+            self.stats.errors += 1  # larger than any file the crawler keeps
+            self.frontier.done(url, "failed")
             return
         content_type = response.headers.get("content-type", "").split(";")[0].lower()
         body = response.content
