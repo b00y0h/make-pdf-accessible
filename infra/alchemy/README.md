@@ -21,6 +21,7 @@ is PostgreSQL on Neon (ADR-0006, ADR-0013), migrated by `services/db`; the old
 | `stacks/platform.ts`          | Once per environment (stage `dev`, `staging` or `prod`): GitHub deploy and plan roles, Roles Anywhere workload roles, R2 buckets |
 | `stacks/marketing.ts`         | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export             |
 | `stacks/api.ts`               | Once per environment: the API's edge Worker (`workers/edge`), the `api` Container and the public R2 bucket (free PDF check, leads) |
+| `stacks/pipeline.ts`          | Once per environment: the jobs API Worker (`workers/pipeline`), its remediate and crawl Workflows, the pipeline and crawler Containers, Hyperdrive to Postgres and the job-events queue. Binds the platform's R2 buckets |
 | `stacks/marketing-preview.ts` | Stage `dev`: the marketing site on CloudFront with its deploy role (live today, created by Terraform; retired after the Worker)  |
 | `src/config.ts`               | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here        |
 | `src/platform/`               | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`, `api.ts`; later specs add the Workflow, Queues and keys |
@@ -111,7 +112,19 @@ Order for a new account:
    `pnpm alchemy deploy --config stacks/api.ts --stage dev --profile pdf-dev`. It builds the
    Container image with Docker, so Docker must be running. In CI: Infrastructure CI, stack `api`.
    Then redeploy the marketing site, whose CSP and API base URL point at it.
-6. Prod: the same with `--stage prod` and the `pdf-prod` profile.
+6. Pipeline: in CI, Infrastructure CI with stack `pipeline`. Before Alchemy runs, the workflow
+   migrates the database (`mpa-db deploy`, from `DATABASE_MIGRATOR_URL` on the environment), sets
+   the `app_rw` password and exports `DATABASE_APP_URL` (Hyperdrive) and `DATABASE_APP_POOLED_URL`
+   (the crawler) with `mpa-db app-env`; the password is derived from the migrator's, so no other
+   secret is stored. After a dev or staging deploy it crawls the marketing site and remediates a
+   one-page PDF as the `ci-smoke` tenant (`scripts/smoke-pipeline.mjs`). The optional input
+   `test_api_key_sha256` creates or updates the `dev-test` tenant (Team plan) with an API key
+   whose SHA-256 it is: generate the key locally and pass only its hash, since the repository is
+   public. By hand, with `DATABASE_MIGRATOR_URL` exported: `mpa-db deploy`,
+   `GITHUB_ENV=/tmp/app.env mpa-db app-env`, `set -a; . /tmp/app.env; set +a`, then
+   `pnpm alchemy deploy --config stacks/pipeline.ts --stage dev`. Validation, signed evidence and
+   Bedrock alt text are off on deployed stages until their AWS slice is live (`pipelineVars`).
+7. Prod: the same with `--stage prod` and the `pdf-prod` profile.
 
 Every stack refuses AWS credentials for another account than its stage belongs to, and, once the
 Cloudflare account ids are recorded in `src/config.ts` (`cloudflare.accountId`), Cloudflare

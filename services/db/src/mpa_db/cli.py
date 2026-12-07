@@ -6,6 +6,17 @@ mpa-db check-rls          fail if any table lacks forced RLS and a policy
 mpa-db set-app-password   give app_rw LOGIN and the password in APP_RW_PASSWORD
                           (--role auth_rw: the auth Worker's role, AUTH_RW_PASSWORD)
 mpa-db seed               demo tenant, user and API key (local databases only)
+
+Deployed (the ``database`` workflow and the infrastructure deploy; mpa_db.deployed):
+mpa-db deploy             migrate, enable app_rw (password derived from the migrator
+                          URL unless APP_RW_PASSWORD is set), check RLS
+mpa-db app-env            put DATABASE_APP_URL and DATABASE_APP_POOLED_URL, masked, in
+                          $GITHUB_ENV for later steps
+mpa-db provision-test-tenant --slug S --plan P --api-key-sha256 H [--site URL]
+                          a tenant and an API key (given by its hash) for trying a stage
+mpa-db smoke-env --site URL
+                          the CI smoke tenant (ci-smoke) and site; exports SMOKE_API_KEY
+                          (derived, masked) and SMOKE_SITE_ID to $GITHUB_ENV
 """
 
 from __future__ import annotations
@@ -14,6 +25,7 @@ import argparse
 import os
 import sys
 from importlib import resources
+from urllib.parse import unquote, urlsplit
 
 from alembic.config import Config
 from sqlalchemy import create_engine, pool
@@ -91,6 +103,53 @@ def seed() -> None:
     print(f"  app URL  {app_url().replace('+psycopg', '')}")
 
 
+def _deployed(args: argparse.Namespace) -> int:
+    from mpa_db import deployed
+
+    raw = os.environ.get("DATABASE_MIGRATOR_URL")
+    if not raw:
+        raise SystemExit("set DATABASE_MIGRATOR_URL")
+    urls = deployed.app_urls(raw, os.environ.get("APP_RW_PASSWORD") or None)
+    if args.command == "deploy":
+        migrate()
+        set_app_password(unquote(urlsplit(urls.direct).password or ""))
+        print("migrated; app_rw can log in")
+        return check_rls()
+    if args.command == "app-env":
+        deployed.export_github_env(urls)
+        return 0
+    engine = make_engine(urls.direct)
+    try:
+        if args.command == "smoke-env":
+            key = deployed.smoke_api_key(raw)
+            smoke = deployed.provision_test_tenant(
+                engine,
+                slug="ci-smoke",
+                name="CI smoke test",
+                plan="free",
+                api_key_sha256=deployed.sha256_hex(key),
+                site_url=args.site,
+            )
+            assert smoke.site_id is not None
+            deployed.export_smoke_env(key, smoke.site_id)
+            print(f"smoke tenant {smoke.tenant_id}, site {smoke.site_id}")
+            return 0
+        result = deployed.provision_test_tenant(
+            engine,
+            slug=args.slug,
+            name=args.name,
+            plan=args.plan,
+            api_key_sha256=args.api_key_sha256,
+            site_url=args.site,
+        )
+    finally:
+        engine.dispose()
+    print(f"test tenant {result.tenant_id} ({args.slug}, {args.plan}) and its key")
+    if result.site_id:
+        print(f"site {result.site_id}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mpa-db", description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -104,6 +163,20 @@ def main(argv: list[str] | None = None) -> int:
     )
     pw.add_argument("--role", choices=("app_rw", "auth_rw"), default="app_rw")
     sub.add_parser("seed", help="seed the local demo tenant")
+    sub.add_parser("deploy", help="deployed: migrate, enable app_rw, check RLS")
+    sub.add_parser("app-env", help="deployed: export the app URLs to $GITHUB_ENV")
+    pt = sub.add_parser(
+        "provision-test-tenant", help="deployed: a test tenant and API key"
+    )
+    pt.add_argument("--slug", required=True)
+    pt.add_argument("--name", default="Deployed test tenant")
+    pt.add_argument(
+        "--plan", choices=("free", "team", "campus", "system"), default="team"
+    )
+    pt.add_argument("--api-key-sha256", required=True)
+    pt.add_argument("--site", help="also add this site to the tenant")
+    sm = sub.add_parser("smoke-env", help="deployed: the CI smoke tenant, site and key")
+    sm.add_argument("--site", required=True)
     args = parser.parse_args(argv)
 
     if args.command == "migrate":
@@ -122,6 +195,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "seed":
         seed()
         return 0
+    if args.command in ("deploy", "app-env", "provision-test-tenant", "smoke-env"):
+        return _deployed(args)
     if args.command == "setup":
         _require_local(migrator_url())
         migrate()
