@@ -72,7 +72,7 @@ export default function PdfRemediationServicesPage() {
         lede="We remediate existing PDFs to WCAG 2.1 AA and PDF/UA, so people using screen readers and other assistive technology can read them: tags, reading order, alt text, tables and forms. Prices are published per page."
       >
         <div className="flex flex-wrap gap-3">
-          <ButtonLink href="/pilot/">Request a pilot</ButtonLink>
+          <ButtonLink href="/pilot/">Join the pilot</ButtonLink>
           <ButtonLink href="/check/" variant="secondary">
             Check one PDF free
           </ButtonLink>
@@ -288,7 +288,7 @@ export default function PdfRemediationServicesPage() {
             </li>
           </ul>
           <div className="mt-12 flex flex-wrap gap-3">
-            <ButtonLink href="/pilot/">Request a pilot</ButtonLink>
+            <ButtonLink href="/pilot/">Join the pilot</ButtonLink>
             <ButtonLink href="/check/" variant="secondary">
               Check one PDF free
             </ButtonLink>
