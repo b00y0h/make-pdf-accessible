@@ -134,7 +134,7 @@ def _deployed(args: argparse.Namespace) -> int:
                 engine,
                 slug="ci-smoke",
                 name="CI smoke test",
-                plan="free",
+                plan="team",  # not capped by the free 50 pages (allowance.ts)
                 api_key_sha256=deployed.sha256_hex(key),
                 site_url=args.site,
             )

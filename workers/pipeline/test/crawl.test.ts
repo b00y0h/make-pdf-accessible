@@ -304,31 +304,65 @@ describe('inventory permissions', () => {
 describe('crawl queue', () => {
   const started = '2026-12-08T00:00:00Z';
   const at = (seconds: number) => Date.parse(started) + seconds * 1000;
+  const counts = (pending: number, recent: number, found = 900) => ({
+    found,
+    pending,
+    failed: 7,
+    recent,
+  });
 
-  it('estimates the time left at the pace so far while running', () => {
-    // 600 fetched in 10 minutes is 1 a second, so 300 pending take 300 s
+  it("estimates the time left at the last ten minutes' pace", () => {
+    // 1,200 done in the last 600 s is 2 a second, so 300 pending take 150 s; the
+    // whole run's slower pace (600 in an hour) does not count
     const crawl = {
       status: 'running',
       started_at: started,
       pages_fetched: 600,
     };
-    expect(crawlQueue(crawl, 900, 300, at(600))).toEqual({
+    expect(crawlQueue(crawl, counts(300, 1200), at(3600))).toEqual({
       found: 900,
       pending: 300,
-      eta_seconds: 300,
+      failed: 7,
+      eta_seconds: 150,
     });
+  });
+
+  it('takes the pace since the start when the crawl is younger than the window', () => {
+    const crawl = { status: 'running', started_at: started, pages_fetched: 60 };
+    expect(crawlQueue(crawl, counts(120, 60), at(60)).eta_seconds).toBe(120);
+  });
+
+  it('falls back to the whole run when no URL has a done time', () => {
+    const crawl = {
+      status: 'running',
+      started_at: started,
+      pages_fetched: 600,
+    };
+    expect(crawlQueue(crawl, counts(300, 0), at(600)).eta_seconds).toBe(300);
   });
 
   it('has no estimate before the first fetch or once the crawl stopped', () => {
     const fresh = { status: 'running', started_at: started, pages_fetched: 0 };
-    expect(crawlQueue(fresh, 1, 1, at(30)).eta_seconds).toBeNull();
+    expect(crawlQueue(fresh, counts(1, 0, 1), at(30)).eta_seconds).toBeNull();
     const queued = { status: 'queued', started_at: null, pages_fetched: 0 };
-    expect(crawlQueue(queued, 0, 0, at(30)).eta_seconds).toBeNull();
+    expect(crawlQueue(queued, counts(0, 0, 0), at(30)).eta_seconds).toBeNull();
     const failed = {
       status: 'failed',
       started_at: started,
       pages_fetched: 300,
     };
-    expect(crawlQueue(failed, 500, 200, at(600)).eta_seconds).toBeNull();
+    expect(crawlQueue(failed, counts(200, 5), at(600)).eta_seconds).toBeNull();
+  });
+});
+
+describe('crawl failures route', () => {
+  it("lists a crawl's failed URLs over GET only", () => {
+    const id = '72d0d37a-e700-421e-a32b-8a54ab9e169a';
+    expect(matchCrawlRoute('GET', `/v1/crawls/${id}/failures`)).toEqual({
+      kind: 'failures',
+      crawlId: id,
+    });
+    expect(matchCrawlRoute('POST', `/v1/crawls/${id}/failures`)).toBeNull();
+    expect(isCrawlPath(`/v1/crawls/${id}/failures`)).toBe(true);
   });
 });

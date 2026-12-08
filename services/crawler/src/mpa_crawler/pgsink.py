@@ -167,14 +167,17 @@ class PgFrontier:
             ).scalar()
         return [(str(p), str(t)) for p, t in (refs or [])]
 
-    def done(self, url: str, state: State) -> None:
+    def done(self, url: str, state: State, reason: str | None = None) -> None:
+        # A failed URL keeps the pages that linked to it: most are broken links.
         with self._s.tx() as conn:
             conn.execute(
                 text(
-                    "UPDATE crawl_frontier SET state = :s, referrers = '[]'"
+                    "UPDATE crawl_frontier SET state = :s, reason = :r, done_at = now(),"
+                    " referrers = CASE WHEN :s = 'failed' THEN referrers"
+                    " ELSE '[]' END"
                     " WHERE crawl_id = :c AND url_hash = :h"
                 ),
-                {"s": state, "c": self._s.crawl_id, "h": _hash(url)},
+                {"s": state, "r": reason, "c": self._s.crawl_id, "h": _hash(url)},
             )
 
 
