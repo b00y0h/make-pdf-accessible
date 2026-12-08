@@ -47,11 +47,13 @@ export interface BatchAnswer {
 
 /**
  * Fetches allowed per crawl by plan (Inventory & Triage PRD: Team 20,000, Campus 250,000,
- * System unlimited). The PRD names no free cap; 1,000 lets a free tenant see its inventory
+ * System unlimited). The PRD names no free or Starter cap; Starter gets 5,000 (one small
+ * site). 1,000 lets a free tenant see its inventory
  * start without crawling a whole site. System's "unlimited" is bounded by MAX_BATCHES.
  */
 export const PLAN_CRAWL_PAGES: Record<Tier, number> = {
   free: 1_000,
+  starter: 5_000,
   team: 20_000,
   campus: 250_000,
   system: 450_000,

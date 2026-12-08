@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Final, Literal
 
-Plan = Literal["free", "team", "campus", "system"]
+Plan = Literal["free", "starter", "team", "campus", "system"]
 Path = Literal["convert_html", "remediate_pdf"]
 
 # Cents per page, by plan and path: each plan's published overage price.
@@ -24,6 +24,7 @@ Path = Literal["convert_html", "remediate_pdf"]
 # it is negotiated, so the Campus price is the ceiling a quote starts from.
 PRICE_PER_PAGE_CENTS: Final[dict[Plan, dict[Path, int]]] = {
     "free": {"convert_html": 95, "remediate_pdf": 95},
+    "starter": {"convert_html": 95, "remediate_pdf": 95},
     "team": {"convert_html": 90, "remediate_pdf": 90},
     "campus": {"convert_html": 55, "remediate_pdf": 55},
     "system": {"convert_html": 55, "remediate_pdf": 55},

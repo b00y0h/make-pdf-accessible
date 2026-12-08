@@ -1,14 +1,19 @@
 // The `job-events` Queue consumer (Pipeline Spec 5). It mirrors each stage event into
 // `job_events` (services/db 0004), which the job timeline reads, and writes it to the logs.
 // Events some webhook endpoint subscribes to become deliveries (webhooks.ts) in the same
-// transaction, and their attempts come back through this Queue.
+// transaction, and their attempts come back through this Queue. A finished job's pages count
+// against the plan's allowance in that transaction too (billing.ts); overage goes to Stripe
+// as a `billing.report` message.
+import { recordUsage, reportUsage } from './billing.ts';
 import { type Tx, withTenant } from './db.ts';
 import {
+  type BillingReport,
   type Env,
   type JobEvent,
   type QueueBody,
   type PublicationVerify,
   type WebhookAttempt,
+  isBillingReport,
   isPublicationVerify,
   isWebhookAttempt,
 } from './env.ts';
@@ -73,8 +78,13 @@ export async function handleJobEvents(
   const byTenant = new Map<string, Message<JobEvent>[]>();
   const attempts: Message<WebhookAttempt>[] = [];
   const checks: Message<PublicationVerify>[] = [];
+  const reports: Message<BillingReport>[] = [];
   for (const message of batch.messages) {
     const body = message.body;
+    if (isBillingReport(body)) {
+      reports.push(message as Message<BillingReport>);
+      continue;
+    }
     if (isPublicationVerify(body)) {
       checks.push(message as Message<PublicationVerify>);
       continue;
@@ -92,11 +102,25 @@ export async function handleJobEvents(
     // Events sent before job_events existed carry no id; they only go to the logs.
     const rows = messages.map((m) => m.body).filter((e) => e.id);
     try {
-      const sends = await withTenant(env, tenantId, async (tx) => {
+      const { sends, overage } = await withTenant(env, tenantId, async (tx) => {
         await insertJobEvents(tx, rows);
-        return fanOut(env, tx, tenantId, rows);
+        return {
+          sends: await fanOut(env, tx, tenantId, rows),
+          overage: await countUsage(tx, tenantId, rows),
+        };
       });
       await sendAttempts(env, sends);
+      if (overage.length) {
+        await env.JOB_EVENTS.sendBatch(
+          overage.map((jobId) => ({
+            body: {
+              kind: 'billing.report' as const,
+              tenant_id: tenantId,
+              job_id: jobId,
+            },
+          }))
+        );
+      }
       for (const message of messages) message.ack();
     } catch (error) {
       console.error('job_events insert failed', error);
@@ -120,6 +144,17 @@ export async function handleJobEvents(
       }
     })
   );
+  await Promise.all(
+    reports.map(async (message) => {
+      try {
+        await reportUsage(env, message.body.tenant_id, message.body.job_id);
+        message.ack();
+      } catch (error) {
+        console.error('usage report failed', error);
+        message.retry({ delaySeconds: 300 });
+      }
+    })
+  );
   // Each check schedules its own next try too.
   await Promise.all(
     checks.map(async (message) => {
@@ -136,4 +171,22 @@ export async function handleJobEvents(
       }
     })
   );
+}
+
+/** The finished jobs among `events` whose pages left overage still to report. */
+export async function countUsage(
+  tx: Tx,
+  tenantId: string,
+  events: readonly JobEvent[]
+): Promise<string[]> {
+  const overage: string[] = [];
+  for (const event of events) {
+    if (event.type !== 'job.completed' && event.type !== 'job.partial')
+      continue;
+    const pages = Number(event.detail?.billable_pages ?? 0);
+    if (await recordUsage(tx, tenantId, event.job_id, pages)) {
+      overage.push(event.job_id);
+    }
+  }
+  return overage;
 }

@@ -66,6 +66,7 @@ export const consolePage = `<!doctype html>
     <label for="tier">Tier (sets page concurrency)</label>
     <select id="tier" name="tier">
       <option value="free">free</option>
+      <option value="starter">starter</option>
       <option value="team" selected>team</option>
       <option value="campus">campus</option>
       <option value="system">system</option>

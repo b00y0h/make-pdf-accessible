@@ -7,8 +7,11 @@
 //                                   through a service binding
 //   POST /v1/sign-in/discover       {email}: SSO or password for this address
 //   /v1/tenants/...                 tenant administration (tenants.ts)
+//   POST /v1/billing/claim          {sessionId}: own the tenant a Stripe checkout bought
+//   GET  /billing/claim             the page a buyer lands on after paying (billing.ts)
 //   GET  /                          the sign-in page; GET /account shows who is signed in
 import { BASE_PATH, createAuth, type Auth } from './auth.ts';
+import { claimPage, claimTenant } from './billing.ts';
 import { makePool } from './db.ts';
 import { emailDomain } from './domains.ts';
 import { type Env, isLocal, list } from './env.ts';
@@ -112,6 +115,11 @@ async function route(
       headers: { 'content-type': 'text/html; charset=utf-8' },
     });
   }
+  if (request.method === 'GET' && url.pathname === '/billing/claim') {
+    return new Response(claimPage(), {
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
+  }
   if (url.pathname === '/health') return json({ ok: true });
 
   checkOrigin(env, request);
@@ -160,6 +168,14 @@ async function route(
       method: 'password',
       ssoRequired: Boolean(route?.ssoRequired),
     });
+  }
+
+  if (url.pathname === '/v1/billing/claim' && request.method === 'POST') {
+    const { caller: who } = await caller(auth, request, pool);
+    const body = await readJson(request);
+    return json(
+      await claimTenant(pool, who.userId, str(body, 'sessionId', true))
+    );
   }
 
   if (
