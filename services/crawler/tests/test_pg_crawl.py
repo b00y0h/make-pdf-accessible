@@ -396,3 +396,46 @@ def test_a_time_boxed_batch_reports_and_the_next_one_resumes(
             break
         status = run_batch(app, tenant.tenant_id, crawl, clock=_fast_clock()).status
     assert status == "completed"
+
+
+def test_counts_go_up_while_a_batch_runs_and_add_up_once(
+    app: Engine, tenant: Any, site_server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from mpa_db import tenant_transaction
+
+    from mpa_crawler import pgsink
+
+    seen: list[int] = []
+    add = pgsink._add_counts
+
+    def watched(conn: Any, crawl: uuid.UUID, delta: Any) -> None:
+        add(conn, crawl, delta)
+        if delta:
+            seen.append(
+                conn.execute(
+                    text("SELECT pages_fetched FROM crawls WHERE id = :c"), {"c": crawl}
+                ).scalar_one()
+            )
+
+    monkeypatch.setattr(pgsink, "PROGRESS_SECONDS", 0.0)
+    monkeypatch.setattr(pgsink, "_add_counts", watched)
+    _, crawl = _new_crawl(app, tenant.tenant_id, site_server.base)
+    result = pgsink.run_batch(
+        app, tenant.tenant_id, crawl, budget=1000, clock=_fast_clock()
+    )
+    assert result.status == "completed"
+
+    # Reported after every page, then the batch's end: the counter climbs as it goes.
+    assert len(seen) > 10
+    assert seen == sorted(seen)
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        row = (
+            conn.execute(text("SELECT * FROM crawls WHERE id = :c"), {"c": crawl})
+            .mappings()
+            .one()
+        )
+    # Nothing counted twice: the row holds exactly what the batch did.
+    assert row["pages_fetched"] == result.stats["pages_fetched"] == seen[-1]
+    assert row["pdfs_found"] == result.stats["pdfs_found"]
+    assert row["pdfs_new"] == result.stats["pdfs_new"] == 50
+    assert row["errors"] == result.stats["errors"]

@@ -287,11 +287,13 @@ class Crawler:
         should_stop: Callable[[], bool] = lambda: False,
         batch: int = 25,
         deadline: float | None = None,
+        progress: Callable[[CrawlStats], None] | None = None,
     ) -> CrawlStats:
         """Fetch until done, ``budget`` fetches, ``should_stop()``, or ``deadline``.
 
         ``deadline`` is a ``time.monotonic()`` value, checked before each fetch; past it
         the run returns unfinished, and the next run takes up the frontier where it stands.
+        ``progress`` is called with the stats after each URL, to report them as they grow.
         """
         fetched_here = 0
         while True:
@@ -325,6 +327,8 @@ class Crawler:
                     except Exception:  # noqa: BLE001
                         logger.exception("could not mark %s failed", url)
                 fetched_here += 1
+                if progress is not None:
+                    progress(self.stats)
 
     def _owned(self, url: str) -> bool:
         return owned_host(
