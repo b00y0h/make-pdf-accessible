@@ -31,7 +31,7 @@ export function SolutionPage({
             Get a free inventory of your site
           </ButtonLink>
           <ButtonLink href="/pilot/" variant="secondary">
-            Request a pilot
+            Join the pilot
           </ButtonLink>
         </div>
       </PageHeader>
@@ -85,7 +85,7 @@ export function SolutionPage({
                 Get a free inventory of your site
               </ButtonLink>
               <ButtonLink href="/pilot/" variant="secondary">
-                Request a pilot
+                Join the pilot
               </ButtonLink>
             </div>
           </div>
