@@ -16,9 +16,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, astuple, dataclass
 from typing import Any
 from uuid import UUID
 
@@ -27,6 +28,8 @@ from sqlalchemy import Engine, text
 from .crawler import CrawlConfig, Crawler, CrawlStats
 from .frontier import MAX_REFERRERS, Added, Referrer, State
 from .probe import Probe
+
+logger = logging.getLogger(__name__)
 
 
 def _hash(url: str) -> bytes:
@@ -307,6 +310,49 @@ class PgSink:
 #: Seconds a batch may run before it stops and reports (the Workflow step allows 15 min;
 #: one slow fetch can take two minutes with retries).
 DEFAULT_MAX_SECONDS = 240.0
+#: How often a running batch adds what it has done so far to the crawl's counters.
+PROGRESS_SECONDS = 10.0
+
+
+@dataclass
+class _Counts:
+    pages_fetched: int = 0
+    pdfs_found: int = 0
+    pdfs_new: int = 0
+    pdfs_changed: int = 0
+    errors: int = 0
+
+    @classmethod
+    def of(cls, stats: CrawlStats, sink: PgSink) -> _Counts:
+        return cls(
+            stats.pages_fetched, stats.pdfs_found, sink.new, sink.changed, stats.errors
+        )
+
+    def __sub__(self, other: _Counts) -> _Counts:
+        return _Counts(
+            *(a - b for a, b in zip(astuple(self), astuple(other), strict=True))
+        )
+
+    def __bool__(self) -> bool:
+        return any(astuple(self))
+
+    def update(self, other: _Counts) -> None:
+        for name, value in asdict(other).items():
+            setattr(self, name, value)
+
+
+def _add_counts(conn: Any, crawl: UUID, delta: _Counts) -> None:
+    if not delta:
+        return
+    conn.execute(
+        text(
+            "UPDATE crawls SET pages_fetched = pages_fetched + :pages_fetched,"
+            " pdfs_found = pdfs_found + :pdfs_found, pdfs_new = pdfs_new + :pdfs_new,"
+            " pdfs_changed = pdfs_changed + :pdfs_changed, errors = errors + :errors"
+            " WHERE id = :c"
+        ),
+        {**asdict(delta), "c": crawl},
+    )
 
 
 @dataclass(frozen=True)
@@ -380,8 +426,30 @@ def run_batch(
             ).scalar()
         return bool(status == "cancelled")
 
+    # The crawl's counters go up while the batch runs (every PROGRESS_SECONDS), so
+    # progress shows within seconds rather than when a batch of up to 4 minutes ends.
+    reported = _Counts()
+
+    def report(now: _Counts) -> None:
+        delta = now - reported
+        if delta:
+            with tenant_transaction(engine, tenant) as c:
+                _add_counts(c, crawl, delta)
+            reported.update(now)
+
+    last_report = [time.monotonic()]
+
+    def progress(running: CrawlStats) -> None:
+        if time.monotonic() - last_report[0] < PROGRESS_SECONDS:
+            return
+        last_report[0] = time.monotonic()
+        try:
+            report(_Counts.of(running, sink))
+        except Exception:  # noqa: BLE001 - progress is best effort; the batch goes on
+            logger.exception("could not report crawl progress")
+
     stats: CrawlStats = crawler.run(
-        budget=budget, should_stop=cancelled, deadline=deadline
+        budget=budget, should_stop=cancelled, deadline=deadline, progress=progress
     )
     status = (
         "cancelled" if stats.cancelled else "completed" if stats.finished else "running"
@@ -406,27 +474,18 @@ def run_batch(
                 ),
                 {"c": crawl, "s": row.site_id},
             )
+        # What progress() has not reported yet, with the batch's end state.
+        _add_counts(conn, crawl, _Counts.of(stats, sink) - reported)
         conn.execute(
             text(
                 "UPDATE crawls SET"
                 " status = CASE WHEN status = 'cancelled' THEN status ELSE :st END,"
-                " pages_fetched = pages_fetched + :pf, pdfs_found = pdfs_found + :pdf,"
-                " pdfs_new = pdfs_new + :new, pdfs_changed = pdfs_changed + :chg,"
-                " pdfs_removed = pdfs_removed + :rm, errors = errors + :err,"
+                " pdfs_removed = pdfs_removed + :rm,"
                 " finished_at = CASE WHEN :st IN ('completed', 'cancelled')"
                 "  THEN now() ELSE finished_at END"
                 " WHERE id = :c"
             ),
-            {
-                "st": status,
-                "pf": stats.pages_fetched,
-                "pdf": stats.pdfs_found,
-                "new": sink.new,
-                "chg": sink.changed,
-                "rm": removed,
-                "err": stats.errors,
-                "c": crawl,
-            },
+            {"st": status, "rm": removed, "c": crawl},
         )
     return BatchResult(
         crawl,
