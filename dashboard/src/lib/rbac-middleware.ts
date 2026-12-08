@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { User, UserRole } from '@/types/admin';
+import { sessionFromHeaders } from '@/lib/session';
 
 export interface RBACOptions {
   requiredRole?: UserRole;
@@ -21,12 +22,8 @@ export function withRBAC(
 ) {
   return async (request: NextRequest) => {
     try {
-      // Use BetterAuth session for authentication
-      const { auth } = await import('@/lib/auth-server');
-
-      const session = await auth.api.getSession({
-        headers: request.headers,
-      });
+      // The auth Worker says who this is (lib/session.ts)
+      const session = await sessionFromHeaders(request.headers);
 
       if (!session?.user) {
         return NextResponse.json(
@@ -36,7 +33,7 @@ export function withRBAC(
       }
 
       // Check role authorization
-      const userRole = (session.user.role || 'user') as UserRole;
+      const userRole = session.user.role as UserRole;
       if (options.requiredRole && userRole !== options.requiredRole) {
         return NextResponse.json(
           { error: 'Insufficient permissions' },
@@ -70,10 +67,7 @@ export function withRBAC(
         sub: session.user.id,
         email: session.user.email,
         name: session.user.name,
-        username: session.user.username,
         role: userRole,
-        createdAt: new Date(session.user.createdAt),
-        updatedAt: new Date(session.user.updatedAt),
       } as User;
 
       return await handler(authenticatedRequest);
@@ -84,24 +78,6 @@ export function withRBAC(
         { status: 500 }
       );
     }
-  };
-}
-
-/**
- * Client-side RBAC hook for components
- */
-export function useRBAC() {
-  const { useSession } = require('@/lib/auth');
-  const session = useSession();
-
-  return {
-    hasRole: (role: UserRole) => session.data?.user?.role === role,
-    canAccess: (resource: string, action: string) => {
-      // Implement resource-based access control as needed
-      return session.data?.user?.role === 'admin';
-    },
-    isAdmin: session.data?.user?.role === 'admin',
-    user: session.data?.user,
   };
 }
 

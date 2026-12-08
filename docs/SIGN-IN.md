@@ -50,6 +50,26 @@ browser ── session cookie ──────────────> jobs A
 
   Keys made before scopes were enforced keep read and upload access.
 
+## The dashboard
+
+The dashboard (`dashboard/`, Next.js on :3001) has no accounts or sessions of its own. Its
+middleware passes the browser's cookie to the auth Worker's `GET /v1/session`
+(`dashboard/src/lib/session.ts`); anyone not signed in goes to the auth Worker's `/sign-in` with
+`?redirect=` back to the page they wanted, so campus SSO, passwords and two-step codes all work
+there. Client components read the same answer from the dashboard's `/api/session`, and
+`/api/sign-out` signs out on the auth Worker.
+
+- **Cookies.** Locally everything is on `localhost`, and cookies ignore the port, so the cookie set
+  on :8788 reaches :3001. Deployed, the dashboard and the sign-in address must share a parent
+  domain and the auth Worker must set `COOKIE_DOMAIN` to it; `workers.dev` is a public suffix, so a
+  dashboard there can't see the cookie.
+- **The way back.** The auth Worker returns only to origins in its `TRUSTED_ORIGINS`, so the
+  dashboard's address (`NEXT_PUBLIC_APP_URL`) must be listed.
+- **Platform admins.** The costs and all-users screens are for the operators named in
+  `DASHBOARD_ADMIN_EMAILS`. Owning or administering a tenant does not open them.
+- **Settings.** `AUTH_URL` (where the dashboard's server asks), `NEXT_PUBLIC_SIGN_IN_URL` (where
+  browsers sign in, if different), `NEXT_PUBLIC_APP_URL`, `DASHBOARD_ADMIN_EMAILS`.
+
 ## Set up SSO for a campus (the admin API)
 
 All routes need a signed-in owner or admin of the tenant. `:t` is the tenant id.
