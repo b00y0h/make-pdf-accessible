@@ -23,7 +23,7 @@ from dataclasses import asdict, astuple, dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Engine, text
+from sqlalchemy import Connection, Engine, text
 
 from .crawler import CrawlConfig, Crawler, CrawlStats
 from .frontier import MAX_REFERRERS, Added, Referrer, State
@@ -303,6 +303,7 @@ class PgSink:
                 ),
                 {"i": item, "f": from_url, "t": text_ or None},
             )
+            _count_inbound(conn, item)
 
     def record_external(self, url: str, from_url: str) -> None:
         with self._s.tx() as conn:
@@ -322,6 +323,19 @@ class PgSink:
                 ),
                 {"i": item, "f": from_url},
             )
+            _count_inbound(conn, item)
+
+
+def _count_inbound(conn: Connection, item: Any) -> None:
+    """Keep ``inbound_page_count`` equal to the pages that link to the item."""
+    conn.execute(
+        text(
+            "UPDATE inventory_items SET inbound_page_count ="
+            " (SELECT count(*) FROM inventory_links WHERE inventory_item_id = :i)"
+            " WHERE id = :i"
+        ),
+        {"i": item},
+    )
 
 
 #: Seconds a batch may run before it stops and reports (the Workflow step allows 15 min;

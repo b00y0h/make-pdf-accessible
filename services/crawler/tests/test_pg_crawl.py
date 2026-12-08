@@ -121,6 +121,8 @@ def test_batches_fill_the_inventory(app: Engine, tenant: Any, site_server: Any) 
     assert orphans == {"doc47.pdf", "doc48.pdf", "doc49.pdf"}
     query = next(i for i in internal if i.url.endswith("/download?id=45"))
     assert query.links == 2
+    # the count shown and sorted on matches the links recorded
+    assert all(i.inbound_page_count == i.links for i in items)
     assert (stats["status"], stats["pdfs_new"], stats["pdfs_removed"]) == (
         "completed",
         50,
@@ -268,8 +270,26 @@ def test_triage_after_a_crawl(  # rules rows, staff kept, no repeats
             {"s": site},
         ).scalar_one()
 
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        # as a crawl made before the crawler kept the count left it
+        conn.execute(
+            text(
+                "UPDATE inventory_items SET inbound_page_count = 0 WHERE site_id = :s"
+            ),
+            {"s": site},
+        )
     first = _triage_all(app, tenant.tenant_id, crawl)
     assert first["items"] == live and first["decided"] == live
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        stale = conn.execute(
+            text(
+                "SELECT count(*) FROM inventory_items i WHERE site_id = :s"
+                " AND inbound_page_count <> (SELECT count(*) FROM inventory_links l"
+                " WHERE l.inventory_item_id = i.id)"
+            ),
+            {"s": site},
+        ).scalar_one()
+    assert stale == 0  # triage repaired the counts
     assert first["calls"] > 1  # paged by id
 
     with tenant_transaction(app, tenant.tenant_id) as conn:
