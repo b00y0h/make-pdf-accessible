@@ -108,6 +108,13 @@ class Fetched:
         return self.content.decode(self.encoding or "utf-8", errors="replace")
 
 
+@dataclass(frozen=True)
+class FetchFailed:
+    """Why a GET got no response: the exception's name, or ``blocked_address``."""
+
+    reason: str
+
+
 @dataclass
 class CrawlConfig:
     base_url: str
@@ -269,7 +276,7 @@ class Crawler:
                 continue
             seen.add(url)
             response = self._get(url)
-            if response is None or response.status_code != 200:
+            if not isinstance(response, Fetched) or response.status_code != 200:
                 continue
             try:
                 pages, children = parse_sitemap(response.content)
@@ -366,7 +373,9 @@ class Crawler:
         count = 0
         out_of_time = False
         queue = deque(work)
-        running: deque[tuple[str, int, Future[tuple[Fetched | None | bool, float]]]]
+        running: deque[
+            tuple[str, int, Future[tuple[Fetched | FetchFailed | bool, float]]]
+        ]
         running = deque()
         while queue or running:
             # keep up to `concurrency` fetches going; none starts past the deadline
@@ -392,13 +401,15 @@ class Crawler:
                 self.stats.waiting_seconds += time.monotonic() - started
                 started = time.monotonic()
                 self._visit(url, depth, fetched)
-            except Exception:  # noqa: BLE001 - one bad URL must not stop the crawl
+            except (
+                Exception
+            ) as exc:  # noqa: BLE001 - one bad URL must not stop the crawl
                 # A URL that fails the same way every time would otherwise fail
                 # every retry of the batch, and with it the whole crawl.
                 logger.exception("visiting %s failed", url)
                 self.stats.errors += 1
                 try:
-                    self.frontier.done(url, "failed")
+                    self.frontier.done(url, "failed", f"error {type(exc).__name__}")
                 except Exception:  # noqa: BLE001
                     logger.exception("could not mark %s failed", url)
             self.stats.saving_seconds += time.monotonic() - started
@@ -418,7 +429,7 @@ class Crawler:
             return False
         logger.warning("giving up on %s after %d attempts", url, MAX_URL_ATTEMPTS)
         self.stats.errors += 1
-        self.frontier.done(url, "failed")
+        self.frontier.done(url, "failed", "crashed_the_crawler")
         return True
 
     def _owned(self, url: str) -> bool:
@@ -452,7 +463,7 @@ class Crawler:
                 truncated=truncated,
             )
 
-    def _get(self, url: str) -> Fetched | None:
+    def _get(self, url: str) -> Fetched | FetchFailed:
         host = host_of(url)
         cap = max(self.config.max_pdf_bytes, MAX_HTML_BYTES)
         for attempt in range(self.config.retries + 1):
@@ -461,11 +472,11 @@ class Crawler:
                 response = self._read(url, cap)
             except BlockedAddressError:
                 logger.info("refused a non-public address: %s", url)
-                return None
+                return FetchFailed("blocked_address")
             except httpx.HTTPError as exc:
                 logger.info("fetch failed: %s (%s)", url, type(exc).__name__)
                 if attempt == self.config.retries:
-                    return None
+                    return FetchFailed(type(exc).__name__)
                 continue
             if response.status_code in (429, 503) and attempt < self.config.retries:
                 wait = min(
@@ -474,41 +485,48 @@ class Crawler:
                 self.clock.defer(host, wait)
                 continue
             return response
-        return None
+        return FetchFailed("no_attempts")  # only with retries < 0
 
-    def _fetch(self, url: str) -> Fetched | None | bool:
+    def _fetch(self, url: str) -> Fetched | FetchFailed | bool:
         """Runs on a fetch thread: False when robots.txt disallows ``url``."""
         if not self.robots_for(url).allowed(url):
             return False
         return self._get(url)
 
-    def _timed_fetch(self, url: str) -> tuple[Fetched | None | bool, float]:
+    def _timed_fetch(self, url: str) -> tuple[Fetched | FetchFailed | bool, float]:
         started = time.monotonic()
         fetched = self._fetch(url)
         return fetched, time.monotonic() - started
 
-    def _visit(self, url: str, depth: int, fetched: Fetched | None | bool) -> None:
+    def _visit(
+        self, url: str, depth: int, fetched: Fetched | FetchFailed | bool
+    ) -> None:
         """Handle what :meth:`_fetch` got for ``url``: on the crawl's own thread."""
         if fetched is False:
             self.stats.skipped_robots += 1
-            self.frontier.done(url, "skipped")
+            self.frontier.done(url, "skipped", "robots")
             return
-        response = fetched if isinstance(fetched, Fetched) else None
         self.stats.pages_fetched += 1
-        if response is None or response.status_code >= 400:
+        if not isinstance(fetched, Fetched):
             self.stats.errors += 1
-            self.frontier.done(url, "failed")
+            reason = fetched.reason if isinstance(fetched, FetchFailed) else None
+            self.frontier.done(url, "failed", reason)
+            return
+        response = fetched
+        if response.status_code >= 400:
+            self.stats.errors += 1
+            self.frontier.done(url, "failed", f"http_{response.status_code}")
             return
         final = canonicalize(str(response.url)) or url
         on_site = same_site(final, self.base_host)
         if final != url and not (
             (on_site or self._owned(final)) and self.robots_for(final).allowed(final)
         ):
-            self.frontier.done(url, "skipped")
+            self.frontier.done(url, "skipped", f"redirected_to {final}")
             return
         if response.truncated:
             self.stats.errors += 1  # larger than any file the crawler keeps
-            self.frontier.done(url, "failed")
+            self.frontier.done(url, "failed", "too_large")
             return
         content_type = response.headers.get("content-type", "").split(";")[0].lower()
         body = response.content
@@ -517,7 +535,7 @@ class Crawler:
         elif not on_site:
             # an owned host's page (a sign-in screen, a viewer): not ours to crawl
             self.stats.errors += 1
-            self.frontier.done(url, "failed")
+            self.frontier.done(url, "failed", "not_a_pdf_on_file_host")
             return
         elif content_type in HTML_TYPES and len(body) <= MAX_HTML_BYTES:
             # resolve links against the URL as served: canonical form drops a

@@ -11,6 +11,8 @@
 //   POST /v1/crawls/:crawl_id/cancel      cancel it                inventory:write
 //   POST /v1/crawls/:crawl_id/resume      go on with a failed or   inventory:write
 //                                         cancelled crawl from where it stopped
+//   GET  /v1/crawls/:crawl_id/failures    URLs that failed, why,   inventory:read
+//        and the pages linking to them; `reasons` totals them   ?cursor=<url>&limit=<1..500>
 //
 // A failed crawl keeps its reason in `error_code` and `error_message`. Resuming keeps its id
 // and counts, starts a new Workflow instance (`<crawl id>-r<n>`) and takes up the frontier
@@ -40,7 +42,8 @@ export type CrawlRoute =
   | { kind: 'list'; siteId: string }
   | { kind: 'get'; crawlId: string; siteId?: string }
   | { kind: 'cancel'; crawlId: string }
-  | { kind: 'resume'; crawlId: string };
+  | { kind: 'resume'; crawlId: string }
+  | { kind: 'failures'; crawlId: string };
 
 /** Which crawl route a method and path name, or null when none does. */
 export function matchCrawlRoute(
@@ -68,13 +71,15 @@ export function matchCrawlRoute(
       return { kind: 'cancel', crawlId };
     if (parts.length === 4 && parts[3] === 'resume' && method === 'POST')
       return { kind: 'resume', crawlId };
+    if (parts.length === 4 && parts[3] === 'failures' && method === 'GET')
+      return { kind: 'failures', crawlId };
   }
   return null;
 }
 
 /** True for the paths this module serves, whatever the method. */
 export const isCrawlPath = (pathname: string): boolean =>
-  /^\/v1\/(sites\/[^/]+\/crawls(\/[^/]+)?|crawls\/[^/]+(\/(cancel|resume))?)\/?$/.test(
+  /^\/v1\/(sites\/[^/]+\/crawls(\/[^/]+)?|crawls\/[^/]+(\/(cancel|resume|failures))?)\/?$/.test(
     pathname
   );
 
@@ -98,45 +103,120 @@ export interface CrawlQueue {
   found: number;
   /** URLs found and not fetched yet. */
   pending: number;
-  /** Seconds until the pending URLs are fetched at the pace so far; null when unknown. */
+  /** URLs that failed (GET /v1/crawls/:id/failures lists them with the reason). */
+  failed: number;
+  /** Seconds until the pending URLs are fetched at the recent pace; null when unknown. */
   eta_seconds: number | null;
 }
 
-/** The crawl's queue from its frontier counts, with an estimate while it runs. */
+/** The window the estimate's pace is taken over. */
+export const PACE_WINDOW_SECONDS = 600;
+
+export interface FrontierCounts {
+  found: number;
+  pending: number;
+  failed: number;
+  /** URLs done in the last PACE_WINDOW_SECONDS (frontier `done_at`). */
+  recent: number;
+}
+
+/**
+ * The crawl's queue from its frontier counts, with an estimate while it runs. The pace is
+ * the last ten minutes' (or since the start, if later), so a slow start, a resume or a
+ * deploy does not skew it; before `done_at` was recorded it falls back to the whole run.
+ */
 export function crawlQueue(
   crawl: { status: string; started_at?: unknown; pages_fetched?: unknown },
-  found: number,
-  pending: number,
+  counts: FrontierCounts,
   now: number = Date.now()
 ): CrawlQueue {
+  const { found, pending, failed, recent } = counts;
   let eta: number | null = null;
   const started =
     crawl.started_at == null
       ? NaN
       : new Date(crawl.started_at as string).getTime();
-  const fetched = Number(crawl.pages_fetched ?? 0);
   const elapsed = (now - started) / 1000;
-  if (crawl.status === 'running' && fetched > 0 && elapsed > 0) {
-    eta = Math.round(pending / (fetched / elapsed));
+  if (crawl.status === 'running' && elapsed > 0) {
+    const window = Math.min(PACE_WINDOW_SECONDS, elapsed);
+    const fetched = Number(crawl.pages_fetched ?? 0);
+    const perSecond = recent > 0 ? recent / window : fetched / elapsed;
+    if (perSecond > 0) eta = Math.round(pending / perSecond);
   }
   const done = found > 0 && pending === 0;
-  return { found, pending, eta_seconds: done ? 0 : eta };
+  return { found, pending, failed, eta_seconds: done ? 0 : eta };
 }
 
 async function getQueue(tx: Tx, crawl: CrawlRow): Promise<CrawlQueue> {
-  const rows = await tx.query<{
-    found: string | number;
-    pending: string | number;
-  }>(
-    `SELECT count(*) AS found, count(*) FILTER (WHERE state = 'pending') AS pending
+  const rows = await tx.query<Record<keyof FrontierCounts, string | number>>(
+    `SELECT count(*) AS found,
+            count(*) FILTER (WHERE state = 'pending') AS pending,
+            count(*) FILTER (WHERE state = 'failed') AS failed,
+            count(*) FILTER (WHERE done_at > now() - make_interval(secs => $2))
+              AS recent
        FROM crawl_frontier WHERE crawl_id = $1`,
-    [crawl.id]
+    [crawl.id, PACE_WINDOW_SECONDS]
   );
-  return crawlQueue(
-    crawl,
-    Number(rows[0]?.found ?? 0),
-    Number(rows[0]?.pending ?? 0)
+  const row = rows[0];
+  return crawlQueue(crawl, {
+    found: Number(row?.found ?? 0),
+    pending: Number(row?.pending ?? 0),
+    failed: Number(row?.failed ?? 0),
+    recent: Number(row?.recent ?? 0),
+  });
+}
+
+/** Most failures listed per page. */
+const MAX_FAILURES_PAGE = 500;
+
+export interface CrawlFailure {
+  url: string;
+  /** http_404, ConnectTimeout, too_large, crashed_the_crawler, ...; null if unrecorded. */
+  reason: string | null;
+  /** Pages that link to the URL, with the link text (up to the frontier's limit). */
+  linked_from: { page: string; text: string }[];
+}
+
+async function listFailures(
+  tx: Tx,
+  crawlId: string,
+  after: string | null,
+  limit: number
+): Promise<{
+  reasons: Record<string, number>;
+  failures: CrawlFailure[];
+  next_cursor: string | null;
+}> {
+  const totals = await tx.query<{ reason: string | null; n: string | number }>(
+    `SELECT reason, count(*) AS n FROM crawl_frontier
+      WHERE crawl_id = $1 AND state = 'failed' GROUP BY reason ORDER BY count(*) DESC`,
+    [crawlId]
   );
+  const rows = await tx.query<{
+    url: string;
+    reason: string | null;
+    referrers: unknown;
+  }>(
+    `SELECT url, reason, referrers FROM crawl_frontier
+      WHERE crawl_id = $1 AND state = 'failed' AND ($2::text IS NULL OR url > $2)
+      ORDER BY url LIMIT $3`,
+    [crawlId, after, limit + 1]
+  );
+  const more = rows.length > limit;
+  const page = rows.slice(0, limit);
+  return {
+    reasons: Object.fromEntries(
+      totals.map((t) => [t.reason ?? 'unrecorded', Number(t.n)])
+    ),
+    failures: page.map((r) => ({
+      url: r.url,
+      reason: r.reason,
+      linked_from: (Array.isArray(r.referrers) ? r.referrers : [])
+        .filter((ref): ref is [string, string] => Array.isArray(ref))
+        .map(([p, t]) => ({ page: String(p), text: String(t ?? '') })),
+    })),
+    next_cursor: more ? page[page.length - 1]!.url : null,
+  };
 }
 
 async function startCrawl(
@@ -448,6 +528,21 @@ export async function handleCrawls(
       if (!found || (route.siteId && found.crawl.site_id !== route.siteId))
         throw notFound('crawl');
       return json({ crawl: { ...found.crawl, queue: found.queue } });
+    }
+    case 'failures': {
+      const params = new URL(request.url).searchParams;
+      const limit = Number(params.get('limit') ?? 100);
+      if (!Number.isInteger(limit) || limit < 1 || limit > MAX_FAILURES_PAGE)
+        throw new HttpError(
+          400,
+          'BAD_REQUEST',
+          `limit must be 1 to ${MAX_FAILURES_PAGE}`
+        );
+      const out = await withTenant(env, tenantId, async (tx) => {
+        if (!(await getCrawl(tx, route.crawlId))) throw notFound('crawl');
+        return listFailures(tx, route.crawlId, params.get('cursor'), limit);
+      });
+      return json(out);
     }
   }
 }
