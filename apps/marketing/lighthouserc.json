@@ -18,7 +18,8 @@
         "/security/",
         "/bot/",
         "/resources/",
-        "/resources/title-ii-pdf-requirements/"
+        "/resources/title-ii-pdf-requirements/",
+        "/resources/title-ii-exceptions/"
       ],
       "numberOfRuns": 2
     },

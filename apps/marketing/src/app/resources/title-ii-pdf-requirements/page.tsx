@@ -205,10 +205,16 @@ export default function TitleIIPdfRequirementsPage() {
         An exception lifts the WCAG requirement only. If someone with a
         disability asks for an exempt document, you generally still have to
         provide the information in an accessible form under Title II&apos;s
-        effective communication rules.
+        effective communication rules. Our guide to{' '}
+        <Link href={articleHref('title-ii-exceptions')}>
+          which PDFs are exempt
+        </Link>{' '}
+        walks through each exception with a decision chart.
       </p>
 
-      <h2>Undue burden, alternate versions and other limits</h2>
+      <h2 id="undue-burden">
+        Undue burden, alternate versions and other limits
+      </h2>
       <ul>
         <li>
           <strong>Waiting until after the deadline.</strong> Content you post
@@ -266,7 +272,11 @@ export default function TitleIIPdfRequirementsPage() {
         <li>
           <strong>Write down each decision.</strong> For every document you
           archive, remove or treat as exempt, record which exception applies and
-          why. That record is what you will point to if a complaint arrives.
+          why. That record is what you will point to if a complaint arrives. The{' '}
+          <Link href={articleHref('title-ii-exceptions')}>
+            exceptions guide
+          </Link>{' '}
+          lists what to record.
         </li>
       </ol>
       <p>

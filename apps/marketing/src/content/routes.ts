@@ -17,4 +17,5 @@ export const ROUTES = [
   '/bot/',
   '/resources/',
   '/resources/title-ii-pdf-requirements/',
+  '/resources/title-ii-exceptions/',
 ] as const;
