@@ -8,6 +8,7 @@
 
 require __DIR__ . '/fixtures/wp-shims.php';
 require __DIR__ . '/../includes/class-make-pdf-accessible-connector.php';
+require __DIR__ . '/../includes/class-make-pdf-accessible-admin.php';
 
 $failures = 0;
 $total = 0;
@@ -73,6 +74,12 @@ check('service url: look-alike host', false, $c::is_service_url('https://api.mak
 check('service url: plain http', false, $c::is_service_url('http://api.makepdfaccessible.com/x', $base));
 check('service url: other port', false, $c::is_service_url('https://api.makepdfaccessible.com:8443/x', $base));
 check('service url: local dev port', true, $c::is_service_url('http://localhost:8787/v1/jobs', 'http://localhost:8787'));
+
+// One-click connect: the PKCE challenge (RFC 7636, appendix B), as the service computes it.
+$a = 'Make_PDF_Accessible_Admin';
+check('pkce: S256 challenge', 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM', $a::challenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk'));
+check('pkce: verifier length', 64, strlen($a::base64url(random_bytes(48))));
+check('pkce: url-safe', 1, preg_match('/^[A-Za-z0-9_-]+$/', $a::base64url("\xfb\xff\xfe")));
 
 echo "\n" . ($total - $failures) . "/$total passed\n";
 exit($failures ? 1 : 0);

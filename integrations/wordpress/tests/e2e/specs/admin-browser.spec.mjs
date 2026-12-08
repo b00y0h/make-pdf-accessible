@@ -72,8 +72,16 @@ test('the inventory page has no WCAG 2.2 A/AA violations', async ({ page }) => {
 });
 
 test('the settings page has no WCAG 2.2 A/AA violations', async ({ page }) => {
+  // The welcome screen (not connected yet) and every setting.
   await page.goto(
     '/wp-admin/options-general.php?page=make-pdf-accessible-settings'
+  );
+  await expect(page.locator('#mpa-scan')).toHaveAttribute('data-scanned', '1', {
+    timeout: 60_000,
+  });
+  await expectNoViolations(page);
+  await page.goto(
+    '/wp-admin/options-general.php?page=make-pdf-accessible-settings&view=advanced'
   );
   await expectNoViolations(page);
 });

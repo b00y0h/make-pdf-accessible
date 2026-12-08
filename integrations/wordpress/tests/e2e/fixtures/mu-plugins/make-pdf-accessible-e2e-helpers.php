@@ -69,6 +69,21 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
         'body' => $method === 'POST' && strpos($path, '/v1/jobs') === 0 ? strlen($args['body']) : $args['body'],
     ];
     update_option('make_pdf_accessible_e2e_api_log', $log, false);
+    // One-click connect: the code from the (faked) connect page buys a key, no auth needed.
+    if ($method === 'POST' && $path === '/v1/connect/token') {
+        $sent = json_decode($args['body'], true);
+        if (!is_array($sent) || $sent['code'] !== 'e2e-code' || strlen((string) $sent['code_verifier']) < 43) {
+            return make_pdf_accessible_e2e_reply(400, ['error_code' => 'INVALID_CODE', 'message' => 'this code is not valid']);
+        }
+        return make_pdf_accessible_e2e_reply(200, [
+            'api_key' => 'mpa_conn_e2e',
+            'webhook_secret' => 'whsec_e2e_connect',
+            'connector' => ['id' => 'c1', 'external_id' => home_url(), 'name' => 'E2E site'],
+            'account' => ['email' => 'webmaster@e2e.test'],
+            'tenant' => ['id' => 't1', 'name' => 'E2E College', 'plan' => 'free'],
+            'dashboard_url' => null,
+        ]);
+    }
     if ($auth !== 'Bearer mpa_conn_e2e') {
         return make_pdf_accessible_e2e_reply(401, ['error_code' => 'INVALID_API_KEY', 'message' => 'bad key']);
     }
@@ -88,6 +103,9 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
 
     if ($method === 'GET' && $path === '/v1/connectors/me') {
         return make_pdf_accessible_e2e_reply(200, ['connector' => ['id' => 'c1', 'name' => 'E2E site']]);
+    }
+    if ($method === 'POST' && $path === '/v1/connectors/me/revoke') {
+        return make_pdf_accessible_e2e_reply(204, '');
     }
     if ($method === 'POST' && $path === '/v1/jobs') {
         $html = strpos($query, 'profile=html_first') !== false;
