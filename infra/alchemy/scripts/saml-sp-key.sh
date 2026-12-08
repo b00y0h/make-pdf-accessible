@@ -121,7 +121,9 @@ main() {
       fi
       local dir
       dir=$(mktemp -d)
-      trap 'rm -rf "$dir"' EXIT
+      # Expanded now: $dir is local, and an EXIT trap runs after main returns.
+      # shellcheck disable=SC2064
+      trap "rm -rf '$dir'" EXIT
       generate "$env" "$dir"
       echo "SAML SP key for $env:"
       put_secret "$base" "$key_name" "$dir/key.pem" "SAML SP private key ($env)"
