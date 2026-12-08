@@ -35,6 +35,15 @@ export const ARTICLES: readonly Article[] = [
     published: '2026-12-08',
     updated: '2026-12-08',
   },
+  {
+    slug: 'getting-ready-for-launch',
+    title:
+      'Getting ready for launch: better results on hard PDFs today, and what’s coming next',
+    description:
+      'Better results on hard PDFs are available now. A faster free PDF inventory and Make accessible in WordPress are coming at launch, with three new Title II guides.',
+    published: '2026-12-08',
+    updated: '2026-12-08',
+  },
 ] as const;
 
 export const articleHref = (slug: string) => `/resources/${slug}/`;
