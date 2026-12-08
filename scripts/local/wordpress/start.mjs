@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
  * `make wordpress`: a local WordPress (WordPress Playground, no Docker or PHP install needed)
- * with the Make PDF Accessible plugin from integrations/wordpress, real sample PDFs in the media
- * library, and the plugin already connected to a jobs API that works.
+ * with the Make PDF Accessible plugin from integrations/wordpress and real sample PDFs in the
+ * media library, pointed at a jobs API that works.
  *
- * By default it connects to the local stack (`make local`, in another terminal): it mints a
- * connector key and a webhook endpoint with the local demo key, so jobs finish through the
- * signed webhook within seconds.
+ * By default the plugin starts unconnected, so you can try one-click connect against the local
+ * stack (`make local`, in another terminal): Settings -> Make PDF Accessible, Create account
+ * and connect, sign up or sign in, Approve. WP_CONNECT=key skips that: it mints a connector key
+ * and a webhook endpoint with the local demo key and saves them in the plugin, as before.
  *
  * Environment:
+ *   WP_CONNECT         "key" to start already connected (default: unconnected, for one-click)
  *   MPA_API            Jobs API address (default http://localhost:8787, the local stack)
  *   MPA_ADMIN_KEY      An API key with connectors:manage, used to mint the connector key and the
  *                      webhook endpoint (default: the local demo key, for a local MPA_API only)
@@ -113,15 +115,17 @@ const state = existsSync(stateFile)
   : {};
 
 // --- Connector key ---------------------------------------------------------------------------
+const preconnect =
+  process.env.WP_CONNECT === 'key' || Boolean(process.env.MPA_CONNECTOR_KEY);
 let connectorKey = process.env.MPA_CONNECTOR_KEY || '';
-if (!connectorKey && state.connector_key) {
+if (preconnect && !connectorKey && state.connector_key) {
   const me = await call('GET', '/v1/connectors/me', state.connector_key);
   if (me.status === 200) {
     connectorKey = state.connector_key;
     say(`Reusing connector "${me.body.connector.name}"`);
   }
 }
-if (!connectorKey) {
+if (preconnect && !connectorKey) {
   if (!adminKey) {
     fail(
       'no connector key. Set MPA_CONNECTOR_KEY to one from the dashboard (Settings > Integrations), ' +
@@ -155,7 +159,7 @@ if (!connectorKey) {
 // The service posts job.completed to the site. Only a local stack can reach 127.0.0.1; against
 // a deployed API the plugin's five-minute check of running jobs finishes them instead.
 let webhookSecret = process.env.MPA_WEBHOOK_SECRET || '';
-if (!webhookSecret && apiIsLocal && adminKey) {
+if (preconnect && !webhookSecret && apiIsLocal && adminKey) {
   if (state.webhook_secret && state.endpoint_id) {
     const list = await call('GET', '/v1/webhooks/endpoints', adminKey);
     const kept = (list.body.endpoints || []).find(
@@ -267,15 +271,24 @@ child.stdout.on('data', (chunk) => {
   process.stdout.write(chunk);
   if (announced || !/Ready!/.test(String(chunk))) return;
   announced = true;
+  const connectLines = connectorKey
+    ? ''
+    : `
+  The plugin is not connected yet. Try one-click connect:
+    1. Open Settings (below). The free scan runs on its own.
+    2. Choose "Create account and connect this site". Sign up with any e-mail and password
+       (or "Sign in and connect" with demo@example.com / demo-password-1).
+    3. Approve the site. You land back in WordPress, connected, on the setup step.
+`;
   console.log(`
   Local WordPress is running. Sign in as admin / password.
-
+${connectLines}
     Media Library   ${site}/wp-admin/upload.php?mode=list   (hover a PDF: "Make accessible")
     PDF Inventory   ${site}/wp-admin/upload.php?page=make-pdf-accessible-inventory
     Settings        ${site}/wp-admin/options-general.php?page=make-pdf-accessible-settings
     Site            ${site}/   (links to the sample PDFs)
 
-    Jobs API        ${api}   ${webhookSecret ? '(jobs finish through the signed webhook)' : '(no webhook: running jobs are checked every five minutes)'}${
+    Jobs API        ${api}   ${!connectorKey ? '(one-click connect sets up the key and webhook)' : webhookSecret ? '(jobs finish through the signed webhook)' : '(no webhook: running jobs are checked every five minutes)'}${
       apiIsLocal
         ? `\n    Job inspector   ${api}/   (sign in: demo@example.com / demo-password-1)`
         : ''

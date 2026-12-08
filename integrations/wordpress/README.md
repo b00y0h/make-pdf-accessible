@@ -61,7 +61,9 @@ Pages in untagged and scanned PDFs, multiplied by typical manual remediation rat
 
 `make wordpress` (from the repository root) starts WordPress Playground at http://127.0.0.1:9400 with this plugin, seven real PDFs from `services/pipeline/eval/corpus` in the media library, and two published pages that link to them. You're signed in as `admin` (password `password`). It needs Node.js 20.18 or later; no Docker or PHP.
 
-By default the plugin is connected to the local stack: run `make local` in another terminal first. The script mints a connector key (`POST /v1/connectors`) and a `job.completed` webhook endpoint with the local demo key, keeps them in `scripts/local/wordpress/.state/`, and fills in the plugin settings, so a job finishes within seconds of the pipeline completing.
+Run `make local` in another terminal first. The plugin starts unconnected, pointed at the local stack, so you can try one-click connect: open Settings → Make PDF Accessible, choose **Create account and connect this site**, sign up with any e-mail and password (or **Sign in and connect** as `demo@example.com` / `demo-password-1`), and approve the site. You come back connected, with the key and a webhook endpoint saved, on the setup step.
+
+`WP_CONNECT=key make wordpress` skips that: the script mints a connector key (`POST /v1/connectors`) and a `job.completed` webhook endpoint with the local demo key, keeps them in `scripts/local/wordpress/.state/`, and fills in the plugin settings.
 
 To use a deployed API instead, pass its address and a connector key made in its dashboard:
 
@@ -70,6 +72,16 @@ MPA_API=https://<api host> MPA_CONNECTOR_KEY=mpa_conn_... make wordpress
 ```
 
 A deployed API can't reach 127.0.0.1, so there is no webhook; the plugin's five-minute check of running jobs finishes them, and the service's publication check can't reach the site. Each start is a fresh site. `WP_PORT`, `WP_VERSION` and `PHP_VERSION` change the defaults.
+
+## Connecting in one click
+
+The settings screen (Settings → Make PDF Accessible) shows a welcome screen until the site is connected: the free scan runs on its own, and **Create account and connect this site** (or **Sign in and connect**) starts an OAuth-style handoff with PKCE:
+
+1. `admin-post.php?action=make_pdf_accessible_connect` makes a `state` and a code verifier (kept in a transient for 20 minutes, bound to the admin), and sends the browser to `<service>/connect/wordpress` with `site_url`, `site_name`, `return_url`, `webhook_url`, `state`, `code_challenge` (S256), `mode` (signup or signin) and `email`.
+2. The service signs the person in (or up) on the auth Worker, shows an approve page, and on **Approve and connect** creates the WordPress connector (or re-keys an existing one for the same address, revoking its old key) and a webhook endpoint for `webhook_url`. It redirects to `return_url` with a one-time `code` (sealed, valid five minutes) and the `state`.
+3. `admin-post.php?action=make_pdf_accessible_connect_return` checks the state and trades the code and verifier at `POST /v1/connect/token` for the connector key, webhook secret, account e-mail and plan, saves them, and opens the setup step (publish policy, uploads, the most-linked PDFs that fit in the free pages).
+
+Once connected, the screen is the connected home: plan, inventory counts, recent PDFs, settings, and connection details with **Reconnect** and **Disconnect this site** (`POST /v1/connectors/me/revoke`). **Change** (or `?view=advanced`) opens every setting, including entering a connector key by hand.
 
 ## Publishing accessible versions back
 

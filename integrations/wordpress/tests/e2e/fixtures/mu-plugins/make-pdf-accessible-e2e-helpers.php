@@ -69,6 +69,21 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
         'body' => $method === 'POST' && strpos($path, '/v1/jobs') === 0 ? strlen($args['body']) : $args['body'],
     ];
     update_option('make_pdf_accessible_e2e_api_log', $log, false);
+    // One-click connect: the code from the (faked) connect page buys a key, no auth needed.
+    if ($method === 'POST' && $path === '/v1/connect/token') {
+        $sent = json_decode($args['body'], true);
+        if (!is_array($sent) || $sent['code'] !== 'e2e-code' || strlen((string) $sent['code_verifier']) < 43) {
+            return make_pdf_accessible_e2e_reply(400, ['error_code' => 'INVALID_CODE', 'message' => 'this code is not valid']);
+        }
+        return make_pdf_accessible_e2e_reply(200, [
+            'api_key' => 'mpa_conn_e2e',
+            'webhook_secret' => 'whsec_e2e_connect',
+            'connector' => ['id' => 'c1', 'external_id' => home_url(), 'name' => 'E2E site'],
+            'account' => ['email' => 'webmaster@e2e.test'],
+            'tenant' => ['id' => 't1', 'name' => 'E2E College', 'plan' => 'free'],
+            'dashboard_url' => null,
+        ]);
+    }
     if ($auth !== 'Bearer mpa_conn_e2e') {
         return make_pdf_accessible_e2e_reply(401, ['error_code' => 'INVALID_API_KEY', 'message' => 'bad key']);
     }
@@ -88,6 +103,9 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
 
     if ($method === 'GET' && $path === '/v1/connectors/me') {
         return make_pdf_accessible_e2e_reply(200, ['connector' => ['id' => 'c1', 'name' => 'E2E site']]);
+    }
+    if ($method === 'POST' && $path === '/v1/connectors/me/revoke') {
+        return make_pdf_accessible_e2e_reply(204, '');
     }
     if ($method === 'POST' && $path === '/v1/jobs') {
         $html = strpos($query, 'profile=html_first') !== false;
@@ -113,7 +131,28 @@ add_filter('pre_http_request', function ($pre, $args, $url) {
     return make_pdf_accessible_e2e_reply(404, ['error_code' => 'NOT_FOUND', 'message' => $path]);
 }, 10, 3);
 
+/*
+ * The service's connect page, played in process: a redirect to it goes straight back to the
+ * site's return_url with the answer in the option make_pdf_accessible_e2e_connect_answer
+ * (a query string, such as code=e2e-code or error=access_denied). The request is kept in
+ * make_pdf_accessible_e2e_connect_request for the test to check.
+ */
+add_filter('wp_redirect', function ($location) {
+    if (strpos((string) $location, MAKE_PDF_ACCESSIBLE_E2E_API . '/connect/wordpress?') !== 0) {
+        return $location;
+    }
+    parse_str((string) wp_parse_url($location, PHP_URL_QUERY), $asked);
+    update_option('make_pdf_accessible_e2e_connect_request', $asked, false);
+    parse_str((string) get_option('make_pdf_accessible_e2e_connect_answer', 'code=e2e-code'), $answer);
+    $answer['state'] = $asked['state'];
+    return add_query_arg(array_map('rawurlencode', $answer), $asked['return_url']);
+});
+
 add_action('init', function () {
+    // ?e2e_connect_request=1: what the site last asked the connect page for.
+    if (isset($_GET['e2e_connect_request'])) {
+        wp_send_json(get_option('make_pdf_accessible_e2e_connect_request', null));
+    }
     // ?e2e_upload_pdf=name: a new PDF attachment; answers its id and URL.
     if (isset($_GET['e2e_upload_pdf'])) {
         require_once WP_PLUGIN_DIR . '/make-pdf-accessible/tests/fixtures/pdf-builder.php';

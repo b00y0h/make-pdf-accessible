@@ -3,7 +3,7 @@
  * Plugin Name: Make PDF Accessible
  * Plugin URI: https://makepdfaccessible.com/
  * Description: Inventories your PDFs for accessibility, makes uploaded PDFs accessible, and serves Markdown versions of your posts and pages to AI agents.
- * Version: 1.3.0
+ * Version: 1.4.0
  * Author: Make PDF Accessible
  * License: GPL v2 or later
  * License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -17,7 +17,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('MAKE_PDF_ACCESSIBLE_VERSION', '1.3.0');
+define('MAKE_PDF_ACCESSIBLE_VERSION', '1.4.0');
 define('MAKE_PDF_ACCESSIBLE_PLUGIN_FILE', __FILE__);
 
 require_once __DIR__ . '/includes/class-make-pdf-accessible-html-to-markdown.php';
@@ -26,10 +26,12 @@ require_once __DIR__ . '/includes/class-make-pdf-accessible-pdf-analyzer.php';
 require_once __DIR__ . '/includes/class-make-pdf-accessible-inventory.php';
 require_once __DIR__ . '/includes/class-make-pdf-accessible-inventory-page.php';
 require_once __DIR__ . '/includes/class-make-pdf-accessible-connector.php';
+require_once __DIR__ . '/includes/class-make-pdf-accessible-admin.php';
 
 class Make_PDF_Accessible_Plugin {
     private $api_key;
     private $connector;
+    private $admin;
 
     public function __construct() {
         $this->api_key = get_option('make_pdf_accessible_api_key', '');
@@ -49,6 +51,8 @@ class Make_PDF_Accessible_Plugin {
         $inventory->register();
         if (is_admin()) {
             (new Make_PDF_Accessible_Inventory_Page($inventory))->register();
+            $this->admin = new Make_PDF_Accessible_Admin($this->connector, $inventory);
+            $this->admin->register();
         }
     }
 
@@ -126,10 +130,18 @@ class Make_PDF_Accessible_Plugin {
         return Make_PDF_Accessible_Connector::status_html($attachment_id);
     }
 
+    /** Welcome, setup or the connected home; ?view=advanced shows every setting. */
     public function settings_page() {
+        $view = isset($_GET['view']) ? sanitize_key($_GET['view']) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display only.
+        if ($view !== 'advanced' && !isset($_GET['settings-updated'])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display only.
+            $this->admin->render();
+            return;
+        }
+        $this->api_key = get_option('make_pdf_accessible_api_key', '');
         ?>
         <div class="wrap">
-            <h1>Make PDF Accessible Settings</h1>
+            <h1>Make PDF Accessible settings</h1>
+            <p><a href="<?php echo esc_url(Make_PDF_Accessible_Admin::url()); ?>">&larr; <?php echo Make_PDF_Accessible_Admin::connected() ? 'Back to Make PDF Accessible' : 'Connect in one click instead'; ?></a></p>
             <form method="post" action="options.php">
                 <?php settings_fields('make_pdf_accessible_settings'); ?>
                 <table class="form-table">
@@ -138,7 +150,7 @@ class Make_PDF_Accessible_Plugin {
                         <th scope="row"><label for="make_pdf_accessible_api_key">Connector key</label></th>
                         <td>
                             <input type="password" id="make_pdf_accessible_api_key" name="make_pdf_accessible_api_key" value="<?php echo esc_attr($this->api_key); ?>" class="regular-text" autocomplete="off" />
-                            <p class="description">Add this site as a WordPress connector in your Make PDF Accessible dashboard and paste the key it shows.</p>
+                            <p class="description">Filled in for you when you connect in one click. To enter one by hand, add this site as a WordPress connector in your dashboard and paste the key it shows.</p>
                             <p class="description" role="status"><strong><?php echo esc_html($connection['message']); ?></strong></p>
                         </td>
                     </tr>
@@ -175,7 +187,7 @@ class Make_PDF_Accessible_Plugin {
                         <th scope="row"><label for="make_pdf_accessible_webhook_secret">Webhook signing secret</label></th>
                         <td>
                             <input type="password" id="make_pdf_accessible_webhook_secret" name="make_pdf_accessible_webhook_secret" value="<?php echo esc_attr(get_option('make_pdf_accessible_webhook_secret', '')); ?>" class="regular-text" autocomplete="off" />
-                            <p class="description">Optional, for faster updates: add a webhook endpoint for <code>job.completed</code> and <code>job.failed</code> at <code><?php echo esc_html(Make_PDF_Accessible_Connector::webhook_url()); ?></code> in your dashboard and paste its secret. Without it, this site checks running jobs every five minutes.</p>
+                            <p class="description">Filled in for you when you connect in one click. By hand: add a webhook endpoint for <code>job.completed</code> and <code>job.failed</code> at <code><?php echo esc_html(Make_PDF_Accessible_Connector::webhook_url()); ?></code> in your dashboard and paste its secret. Without it, this site checks running jobs every five minutes.</p>
                         </td>
                     </tr>
                     <tr>

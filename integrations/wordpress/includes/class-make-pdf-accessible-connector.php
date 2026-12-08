@@ -180,8 +180,13 @@ class Make_PDF_Accessible_Connector {
         }
         list($status, $body) = $this->api('GET', '/v1/connectors/me');
         $result = $status === 200 && isset($body['connector'])
-            ? ['ok' => true, 'message' => sprintf('Connected as %s.', $body['connector']['name'])]
-            : ['ok' => false, 'message' => $this->error_text($status, $body)];
+            ? [
+                'ok' => true,
+                'message' => sprintf('Connected as %s.', $body['connector']['name']),
+                'name' => (string) $body['connector']['name'],
+                'tenant' => isset($body['tenant']) && is_array($body['tenant']) ? $body['tenant'] : null,
+            ]
+            : ['ok' => false, 'message' => $this->error_text($status, $body), 'status' => $status];
         set_transient('make_pdf_accessible_connection', $result, 5 * MINUTE_IN_SECONDS);
         return $result;
     }
@@ -222,6 +227,42 @@ class Make_PDF_Accessible_Connector {
         }
         $decoded = json_decode($text, true);
         return [$status, is_array($decoded) ? $decoded : ['message' => substr($text, 0, 300)]];
+    }
+
+    /**
+     * Trades the one-time code from the connect page, with this site's PKCE verifier, for a
+     * connector key and webhook secret (POST /v1/connect/token). Returns the answer, or a
+     * WP_Error.
+     */
+    public static function exchange_code($code, $verifier) {
+        $response = wp_remote_post(self::api_base() . '/v1/connect/token', [
+            'timeout' => 30,
+            'headers' => [
+                'Content-Type' => 'application/json',
+                'User-Agent' => 'MakePDFAccessible-WordPress/' . MAKE_PDF_ACCESSIBLE_VERSION,
+            ],
+            'body' => wp_json_encode(['code' => (string) $code, 'code_verifier' => (string) $verifier]),
+        ]);
+        if (is_wp_error($response)) {
+            return $response;
+        }
+        $status = (int) wp_remote_retrieve_response_code($response);
+        $body = json_decode(wp_remote_retrieve_body($response), true);
+        if ($status !== 200 || !is_array($body) || empty($body['api_key'])) {
+            $message = is_array($body) && isset($body['message']) ? $body['message'] : 'no answer';
+            return new WP_Error('make_pdf_accessible_connect', sprintf('The service answered %d: %s', $status, $message));
+        }
+        return $body;
+    }
+
+    /** Revokes this site's own key on the service (POST /v1/connectors/me/revoke). */
+    public function revoke_self() {
+        if ($this->key() === '') {
+            return true;
+        }
+        list($status) = $this->api('POST', '/v1/connectors/me/revoke');
+        // 401 or 403: the key no longer works anyway.
+        return in_array($status, [204, 401, 403], true);
     }
 
     private function error_text($status, $body) {

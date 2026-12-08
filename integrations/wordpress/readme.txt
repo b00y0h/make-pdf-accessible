@@ -4,7 +4,7 @@ Tags: accessibility, pdf, wcag, ada, markdown
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,7 +29,7 @@ Export everything as a CSV.
 
 = Make PDFs accessible (optional, needs an account) =
 
-With a connector key from your Make PDF Accessible dashboard, select **Make accessible** on any PDF in the Media Library, one at a time or in bulk, or turn on Auto-Process PDFs for new uploads. When the accessible version is ready, the plugin either:
+Connect the site in one click from Settings → Make PDF Accessible: create a free account or sign in, approve the site, and you're back in WordPress with the connector key and webhook set up for you. Then select **Make accessible** on any PDF in the Media Library, one at a time or in bulk, or turn on Auto-Process PDFs for new uploads. When the accessible version is ready, the plugin either:
 
 * replaces the PDF with its tagged version at the same address, keeping the original beside it, or
 * makes a page from it (as a draft for you to review, or published) that links the original as a download. Once that page is published, the PDF's old address sends visitors to it with a 301 redirect.
@@ -50,7 +50,7 @@ Visitors always see the normal page. Drafts, private and password-protected post
 
 1. Install and activate the plugin.
 2. Go to Media → PDF Inventory and select Scan PDFs.
-3. Optional: to make PDFs accessible, paste a connector key from your Make PDF Accessible dashboard under Settings → Make PDF Accessible, and choose what happens when a PDF is ready.
+3. Optional: to make PDFs accessible, open Settings → Make PDF Accessible and choose Create account and connect this site (or Sign in and connect). Approve the site, then choose what happens when a PDF is ready and which PDFs to start with.
 4. Optional: adjust Markdown settings on the same page.
 
 == Frequently Asked Questions ==
@@ -73,16 +73,18 @@ Markdown responses point search engines to the HTML page as the canonical versio
 
 == External services ==
 
-This plugin connects to the Make PDF Accessible API (https://api.makepdfaccessible.com, or another address you enter under Settings → Make PDF Accessible) to make PDFs accessible. It connects only after you paste a connector key there. Without a key, nothing is sent.
+This plugin connects to the Make PDF Accessible API (https://api.makepdfaccessible.com, or another address you enter under Settings → Make PDF Accessible) to make PDFs accessible. It connects only after you choose Connect on the plugin's settings page (or enter a connector key by hand). Until then, nothing is sent.
 
 What is sent, and when:
 
+* When you choose Connect: your browser goes to the service's connect page (https://api.makepdfaccessible.com/connect/wordpress) with this site's name and address, its webhook address, the admin email you entered, and a one-time challenge. After you approve, the plugin trades the one-time code it gets back for the site's connector key and webhook secret.
 * When you select Make accessible on a PDF, or upload a PDF with Auto-Process PDFs turned on: the PDF file itself and its file name, so the service can make an accessible version of it.
 * While that PDF is being processed: the job's ID, to check whether it has finished (every five minutes, until it does), and a request to download the result.
 * When the result is published on your site: the address of the replaced PDF or of the new page, and the PDF's old address if it now redirects, so the service can confirm the change is live.
-* When you open the plugin's settings page: a check that your connector key works, at most every five minutes.
+* When you open the plugin's settings page: a check that your connector key works and which plan the account is on, at most every five minutes.
+* When you choose Disconnect this site: a request that revokes the site's key.
 
-Every request carries your connector key and the plugin's version. If you set a webhook signing secret, the service also calls your site's webhook address (/wp-json/make-pdf-accessible/v1/webhook) when a job finishes; the plugin ignores any call without a valid signature.
+Every request carries your connector key and the plugin's version. Once a webhook signing secret is set (connecting sets one up), the service also calls your site's webhook address (/wp-json/make-pdf-accessible/v1/webhook) when a job finishes; the plugin ignores any call without a valid signature.
 
 The service is provided by Make PDF Accessible:
 
@@ -97,6 +99,11 @@ The PDF inventory and Markdown features don't use any external service.
 1. The PDF Inventory: a summary, the estimated cost to fix, and every PDF with its status and the pages that link to it.
 
 == Changelog ==
+
+= 1.4.0 =
+* New: connect in one click. Create an account or sign in, approve the site, and the connector key and webhook are set up for you. Nothing to copy or paste.
+* New: a welcome screen that runs the free PDF scan on its own and shows the most-linked PDFs that need work, a short setup step (what happens when a PDF is ready, uploads, the first PDFs to fix), and a home screen with your plan, inventory and recent PDFs.
+* New: Disconnect this site revokes its key. A "Finish setup" reminder on the Plugins screen, which you can put off for a day.
 
 = 1.3.0 =
 * New: "Make accessible" on any PDF in the Media Library, with a connector key from your dashboard: a button on the file's screen, and one that appears when you select files in the list or grid.
@@ -116,6 +123,9 @@ The PDF inventory and Markdown features don't use any external service.
 * Removed: public embeddings API integration.
 
 == Upgrade Notice ==
+
+= 1.4.0 =
+Connect in one click: no more pasting connector keys.
 
 = 1.3.0 =
 Publishes accessible versions of your PDFs back into WordPress. Needs a connector key.

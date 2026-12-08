@@ -30,7 +30,8 @@ export function signInPage(opts: {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · Make PDF Accessible</title><style>${STYLE}</style></head>
 <body><main>
-<h1>Sign in</h1>
+<h1 id="title">Sign in</h1>
+<p id="context" class="hint" hidden></p>
 <form id="email-form" novalidate>
   <label for="email">Work e-mail</label>
   <input id="email" name="email" type="email" autocomplete="username" required>
@@ -39,7 +40,7 @@ export function signInPage(opts: {
 <form id="password-form" hidden novalidate>
   <label for="password">Password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
-  <button type="submit">Sign in</button>
+  <button type="submit" id="sign-in-button">Sign in</button>
   <p><button type="button" id="sign-up">Create an account instead</button></p>
 </form>
 <p id="status" role="status"></p>
@@ -59,6 +60,20 @@ const errorCallbackURL = new URL('/sign-in', location.origin).toString();
 const $ = (id) => document.getElementById(id);
 const say = (msg) => { $('error').textContent = msg || ''; };
 if (params.get('error')) say(params.get('error_description') || params.get('error'));
+
+// Arriving from a site that is connecting (?for=, ?mode=signup, ?email=): new people
+// create an account first, and the address they gave the site is filled in.
+const signUpFirst = params.get('mode') === 'signup';
+if (params.get('for')) {
+  $('context').textContent = 'to connect ' + params.get('for');
+  $('context').hidden = false;
+}
+if (signUpFirst) {
+  $('title').textContent = 'Create your account';
+  $('password').autocomplete = 'new-password';
+  $('sign-in-button').textContent = 'Create account';
+  $('sign-up').textContent = 'I already have an account: sign in';
+}
 
 async function post(path, body) {
   const res = await fetch(path, { method: 'POST', credentials: 'include',
@@ -86,8 +101,19 @@ $('email-form').addEventListener('submit', async (e) => {
   } catch (err) { say(err.message); }
 });
 
+async function signUp() {
+  say('');
+  const email = $('email').value.trim();
+  try {
+    await post('/api/auth/sign-up/email', { email, password: $('password').value,
+      name: email.split('@')[0], callbackURL });
+    location.href = callbackURL;
+  } catch (err) { say(err.message); }
+}
+
 $('password-form').addEventListener('submit', async (e) => {
   e.preventDefault(); say('');
+  if (signUpFirst) return signUp();
   try {
     await post('/api/auth/sign-in/email', { email: $('email').value.trim(),
       password: $('password').value, callbackURL });
@@ -96,14 +122,19 @@ $('password-form').addEventListener('submit', async (e) => {
 });
 
 $('sign-up').addEventListener('click', async () => {
+  if (!signUpFirst) return signUp();
+  // Switch to signing in with an existing account.
   say('');
-  const email = $('email').value.trim();
-  try {
-    await post('/api/auth/sign-up/email', { email, password: $('password').value,
-      name: email.split('@')[0], callbackURL });
-    location.href = callbackURL;
-  } catch (err) { say(err.message); }
+  await post('/api/auth/sign-in/email', { email: $('email').value.trim(),
+    password: $('password').value, callbackURL })
+    .then(() => { location.href = callbackURL; })
+    .catch((err) => say(err.message));
 });
+
+if (params.get('email')) {
+  $('email').value = params.get('email');
+  $('email-form').requestSubmit();
+}
 </script></body></html>`;
 }
 

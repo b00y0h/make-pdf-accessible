@@ -108,6 +108,8 @@ export interface Env {
    * generates one per stage. Unset: the webhook routes answer 503.
    */
   WEBHOOK_KEK?: string;
+  /** The customer dashboard, linked from connected plugins. Unset: none (local: the console). */
+  DASHBOARD_URL?: string;
   /** This Worker's public base URL, for links in webhook payloads. */
   PUBLIC_URL?: string;
   /** Stripe secret key (test mode outside prod). Unset: the billing routes answer 503. */

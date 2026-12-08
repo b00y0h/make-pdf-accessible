@@ -16,6 +16,7 @@ import { handleJobEvents } from './events.ts';
 import { handleWebhooks, isWebhookPath } from './webhooks.ts';
 import { handleConnectors, isConnectorPath } from './connectors.ts';
 import { handleBilling, isBillingPath } from './billing.ts';
+import { handleConnect, isConnectPath } from './connect.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
@@ -51,6 +52,8 @@ export default {
       if (isProfilesPath(pathname)) return handleProfiles(request, env);
       if (isCrawlPath(pathname)) return await handleCrawls(request, env);
       if (isInventoryPath(pathname)) return await handleInventory(request, env);
+      // One-click connect for the WordPress plugin (connect.ts): its own sign-in checks.
+      if (isConnectPath(pathname)) return await handleConnect(request, env);
       if (isWebhookPath(pathname)) return await handleWebhooks(request, env);
       if (isBillingPath(pathname)) return await handleBilling(request, env);
       if (isConnectorPath(pathname))

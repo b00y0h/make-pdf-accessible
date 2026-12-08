@@ -137,12 +137,12 @@ export function checkConfig(value: unknown): Record<string, unknown> {
   return out;
 }
 
-const randomKey = (): string => {
+export const randomKey = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
   return `mpa_conn_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
 };
 
-async function sha256Text(text: string): Promise<string> {
+export async function sha256Text(text: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(text)
@@ -152,7 +152,7 @@ async function sha256Text(text: string): Promise<string> {
   ).join('');
 }
 
-const CONNECTOR_COLUMNS = `c.id, c.kind, c.external_id, c.name, c.site_id, c.config, c.status,
+export const CONNECTOR_COLUMNS = `c.id, c.kind, c.external_id, c.name, c.site_id, c.config, c.status,
   c.created_at, c.last_seen_at, k.prefix AS key_prefix, k.last_used_at AS key_last_used_at`;
 const PUBLICATION_COLUMNS = `id, connector_id, document_id, job_id, kind, target_ref,
   target_url, redirect_from_url, published_at, verified_at, verify_attempts, verify_error`;
@@ -168,8 +168,25 @@ export async function handleConnectors(
   const method = request.method;
 
   if (parts[1] === 'connectors') {
-    if (parts.length === 3 && parts[2] === 'me' && method === 'GET')
-      return json({ connector: await callingConnector(env, principal, true) });
+    if (parts.length === 3 && parts[2] === 'me' && method === 'GET') {
+      const connector = await callingConnector(env, principal, true);
+      const tenant = await withTenant(env, principal.tenantId, (tx) =>
+        tx.query('SELECT name, plan FROM tenants WHERE id = $1', [
+          principal.tenantId,
+        ])
+      );
+      return json({ connector, tenant: tenant[0] ?? null });
+    }
+    // A site disconnecting itself: its key and connector stop working.
+    if (
+      parts.length === 4 &&
+      parts[2] === 'me' &&
+      parts[3] === 'revoke' &&
+      method === 'POST'
+    ) {
+      const connector = await callingConnector(env, principal);
+      return revokeConnector(env, principal, connector.id);
+    }
     requirePermission(principal, 'connectors:manage');
     if (parts.length === 2) {
       if (method === 'GET') return listConnectors(env, principal);

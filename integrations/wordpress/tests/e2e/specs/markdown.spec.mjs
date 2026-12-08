@@ -170,7 +170,7 @@ test('the settings form saves through wp-admin', async ({ baseURL }) => {
   const admin = await session(baseURL, 'admin', 'password');
   const page = await (
     await admin.get(
-      '/wp-admin/options-general.php?page=make-pdf-accessible-settings'
+      '/wp-admin/options-general.php?page=make-pdf-accessible-settings&view=advanced'
     )
   ).text();
   expect(page).toContain('id="make_pdf_accessible_serve_markdown"');
@@ -194,7 +194,7 @@ test('the settings form saves through wp-admin', async ({ baseURL }) => {
   expect(
     await (
       await admin.get(
-        '/wp-admin/options-general.php?page=make-pdf-accessible-settings'
+        '/wp-admin/options-general.php?page=make-pdf-accessible-settings&view=advanced'
       )
     ).text()
   ).toContain('value="test-key"');
