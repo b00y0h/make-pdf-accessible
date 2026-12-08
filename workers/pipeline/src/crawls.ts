@@ -6,6 +6,12 @@
 //   GET  /v1/sites/:id/crawls/:crawl_id   one crawl's progress     inventory:read
 //   GET  /v1/crawls/:crawl_id             the same, by crawl id    inventory:read
 //   POST /v1/crawls/:crawl_id/cancel      cancel it                inventory:write
+//   POST /v1/crawls/:crawl_id/resume      go on with a failed or   inventory:write
+//                                         cancelled crawl from where it stopped
+//
+// A failed crawl keeps its reason in `error_code` and `error_message`. Resuming keeps its id
+// and counts, starts a new Workflow instance (`<crawl id>-r<n>`) and takes up the frontier
+// where it stands, so nothing already fetched is fetched again.
 //
 // A site runs one crawl at a time: starting another while one is queued or running answers
 // 409 with the running crawl.
@@ -18,7 +24,7 @@ import { isUuid } from './keys.ts';
 
 const CRAWL_COLUMNS = `id, site_id, status, workflow_instance_id, started_at, finished_at,
   pages_fetched, pdfs_found, pdfs_new, pdfs_changed, pdfs_removed, errors,
-  requested_by, created_at, updated_at`;
+  error_code, error_message, resumes, requested_by, created_at, updated_at`;
 
 export interface CrawlRow extends Record<string, unknown> {
   id: string;
@@ -30,7 +36,8 @@ export type CrawlRoute =
   | { kind: 'start'; siteId: string }
   | { kind: 'list'; siteId: string }
   | { kind: 'get'; crawlId: string; siteId?: string }
-  | { kind: 'cancel'; crawlId: string };
+  | { kind: 'cancel'; crawlId: string }
+  | { kind: 'resume'; crawlId: string };
 
 /** Which crawl route a method and path name, or null when none does. */
 export function matchCrawlRoute(
@@ -56,13 +63,15 @@ export function matchCrawlRoute(
     if (parts.length === 3 && method === 'GET') return { kind: 'get', crawlId };
     if (parts.length === 4 && parts[3] === 'cancel' && method === 'POST')
       return { kind: 'cancel', crawlId };
+    if (parts.length === 4 && parts[3] === 'resume' && method === 'POST')
+      return { kind: 'resume', crawlId };
   }
   return null;
 }
 
 /** True for the paths this module serves, whatever the method. */
 export const isCrawlPath = (pathname: string): boolean =>
-  /^\/v1\/(sites\/[^/]+\/crawls(\/[^/]+)?|crawls\/[^/]+(\/cancel)?)\/?$/.test(
+  /^\/v1\/(sites\/[^/]+\/crawls(\/[^/]+)?|crawls\/[^/]+(\/(cancel|resume))?)\/?$/.test(
     pathname
   );
 
@@ -197,6 +206,144 @@ async function cancelCrawl(
   return json({ crawl });
 }
 
+/** Workflow instance states that may still run a batch. */
+const LIVE_INSTANCE = new Set([
+  'queued',
+  'running',
+  'paused',
+  'waiting',
+  'waitingForPause',
+]);
+
+async function stillRunning(
+  env: Env,
+  instanceId: string | null
+): Promise<boolean> {
+  if (!instanceId) return false;
+  try {
+    const { status } = await (await env.CRAWL.get(instanceId)).status();
+    return LIVE_INSTANCE.has(status);
+  } catch {
+    return false; // gone (instances are kept for a while, then deleted)
+  }
+}
+
+/** Statuses a crawl can be resumed from. */
+const RESUMABLE = new Set(['failed', 'cancelled']);
+
+/** The Workflow instance id of a crawl's `n`th resume (the first run uses the crawl id). */
+export const resumeInstanceId = (crawlId: string, n: number): string =>
+  n === 0 ? crawlId : `${crawlId}-r${n}`;
+
+async function resumeCrawl(
+  env: Env,
+  tenantId: string,
+  crawlId: string
+): Promise<Response> {
+  const resumed = await withTenant(env, tenantId, async (tx) => {
+    const rows = await tx.query<
+      CrawlRow & {
+        site_id: string;
+        resumes: number;
+        plan: string;
+        workflow_instance_id: string | null;
+      }
+    >(
+      `SELECT c.id, c.site_id, c.status, c.resumes, c.workflow_instance_id, t.plan
+         FROM crawls c JOIN tenants t ON t.id = c.tenant_id
+        WHERE c.id = $1 FOR UPDATE OF c`,
+      [crawlId]
+    );
+    const crawl = rows[0];
+    if (!crawl) throw notFound('crawl');
+    if (!RESUMABLE.has(crawl.status)) {
+      throw new HttpError(
+        409,
+        'CRAWL_NOT_RESUMABLE',
+        `a ${crawl.status} crawl cannot be resumed`
+      );
+    }
+    // A cancelled crawl's Workflow ends only once its running batch sees the cancel; two
+    // instances on one frontier would fetch the same URLs, so wait for it.
+    if (await stillRunning(env, crawl.workflow_instance_id)) {
+      throw new HttpError(
+        409,
+        'CRAWL_STOPPING',
+        'the crawl is still stopping; try again in a minute'
+      );
+    }
+    const running = await tx.query<CrawlRow>(
+      `SELECT ${CRAWL_COLUMNS} FROM crawls
+        WHERE site_id = $1 AND status IN ('queued', 'running') AND id <> $2 LIMIT 1`,
+      [crawl.site_id, crawlId]
+    );
+    if (running[0]) {
+      throw new HttpError(
+        409,
+        'CRAWL_RUNNING',
+        'this site already has a crawl in progress'
+      );
+    }
+    // The frontier is kept seven days after a URL was queued (services/db 0010); give what
+    // is left another seven.
+    const pending = await tx.query<{ n: string }>(
+      `WITH kept AS (
+         UPDATE crawl_frontier SET expires_at = now() + interval '7 days'
+          WHERE crawl_id = $1 RETURNING state)
+       SELECT count(*) FILTER (WHERE state = 'pending') AS n FROM kept`,
+      [crawlId]
+    );
+    if (Number(pending[0]?.n ?? 0) === 0) {
+      throw new HttpError(
+        409,
+        'NOTHING_TO_RESUME',
+        'this crawl has no URLs left to fetch; start a new crawl instead'
+      );
+    }
+    const updated = await tx.query<CrawlRow & { resumes: number }>(
+      `UPDATE crawls SET status = 'queued', finished_at = NULL, error_code = NULL,
+              error_message = NULL, resumes = resumes + 1
+        WHERE id = $1 RETURNING resumes`,
+      [crawlId]
+    );
+    return { resumes: Number(updated[0]!.resumes), plan: crawl.plan };
+  });
+  const params: CrawlParams = {
+    tenantId,
+    crawlId,
+    maxPages: crawlCap(resumed.plan),
+  };
+  try {
+    const instance = await env.CRAWL.create({
+      id: resumeInstanceId(crawlId, resumed.resumes),
+      params,
+    });
+    const crawl = await withTenant(env, tenantId, async (tx) => {
+      await tx.query(
+        'UPDATE crawls SET workflow_instance_id = $2 WHERE id = $1',
+        [crawlId, instance.id]
+      );
+      return getCrawl(tx, crawlId);
+    });
+    return json({ crawl, max_pages: params.maxPages }, 202);
+  } catch (error) {
+    console.error('crawl Workflow did not resume', error);
+    await withTenant(env, tenantId, (tx) =>
+      tx.query(
+        `UPDATE crawls SET status = 'failed', finished_at = now(),
+                error_code = 'WORKFLOW_START_FAILED'
+          WHERE id = $1 AND status = 'queued'`,
+        [crawlId]
+      )
+    );
+    throw new HttpError(
+      503,
+      'WORKFLOW_START_FAILED',
+      'the crawl could not resume'
+    );
+  }
+}
+
 export async function handleCrawls(
   request: Request,
   env: Env
@@ -216,7 +363,10 @@ export async function handleCrawls(
     );
   }
   const principal = await authenticate(request, env);
-  const write = route.kind === 'start' || route.kind === 'cancel';
+  const write =
+    route.kind === 'start' ||
+    route.kind === 'cancel' ||
+    route.kind === 'resume';
   requirePermission(principal, write ? 'inventory:write' : 'inventory:read');
   const { tenantId } = principal;
 
@@ -225,6 +375,8 @@ export async function handleCrawls(
       return startCrawl(env, principal, route.siteId);
     case 'cancel':
       return cancelCrawl(env, tenantId, route.crawlId);
+    case 'resume':
+      return resumeCrawl(env, tenantId, route.crawlId);
     case 'list': {
       const crawls = await withTenant(env, tenantId, async (tx) => {
         const sites = await tx.query('SELECT id FROM sites WHERE id = $1', [

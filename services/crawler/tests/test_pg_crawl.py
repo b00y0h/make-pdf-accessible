@@ -439,3 +439,62 @@ def test_counts_go_up_while_a_batch_runs_and_add_up_once(
     assert row["pdfs_found"] == result.stats["pdfs_found"]
     assert row["pdfs_new"] == result.stats["pdfs_new"] == 50
     assert row["errors"] == result.stats["errors"]
+
+
+def test_a_url_that_kills_the_crawler_is_skipped_not_the_crawl(
+    app: Engine, tenant: Any, site_server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A PDF that runs the crawler out of memory used to fail every retry of the crawl."""
+    from mpa_db import tenant_transaction
+
+    from mpa_crawler import crawler as crawler_module
+    from mpa_crawler.pgsink import run_batch
+
+    class Killed(BaseException):
+        """Stands in for the process dying: not caught as one URL's error."""
+
+    visit = crawler_module.Crawler._visit
+
+    def dies_on_doc5(self: Any, url: str, depth: int) -> None:
+        if url.endswith("/files/doc5.pdf"):
+            raise Killed(url)
+        visit(self, url, depth)
+
+    monkeypatch.setattr(crawler_module.Crawler, "_visit", dies_on_doc5)
+    site_id, crawl = _new_crawl(app, tenant.tenant_id, site_server.base)
+
+    # The batch dies on the URL each time it starts it, as many times as allowed ...
+    deaths = 0
+    status = "running"
+    for _ in range(20):
+        try:
+            status = run_batch(app, tenant.tenant_id, crawl, clock=_fast_clock()).status
+        except Killed:
+            deaths += 1
+            continue
+        if status != "running":
+            break
+    # ... and then it is given up on, and the crawl completes without it.
+    assert deaths == crawler_module.MAX_URL_ATTEMPTS
+    assert status == "completed"
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        state = conn.execute(
+            text(
+                "SELECT state, attempts FROM crawl_frontier"
+                " WHERE crawl_id = :c AND url LIKE '%/files/doc5.pdf'"
+            ),
+            {"c": crawl},
+        ).one()
+        items = conn.execute(
+            text(
+                "SELECT count(*) FROM inventory_items WHERE site_id = :s"
+                " AND NOT ('external' = ANY(source_flags))"
+            ),
+            {"s": site_id},
+        ).scalar_one()
+        errors = conn.execute(
+            text("SELECT errors FROM crawls WHERE id = :c"), {"c": crawl}
+        ).scalar_one()
+    assert (state.state, state.attempts) == ("failed", 3)
+    assert items == 49
+    assert errors >= 1

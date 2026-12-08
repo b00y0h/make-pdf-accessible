@@ -7,7 +7,12 @@ import {
   type TriageAnswer,
   runCrawl,
 } from '../src/crawl.ts';
-import { crawlCap, isCrawlPath, matchCrawlRoute } from '../src/crawls.ts';
+import {
+  crawlCap,
+  isCrawlPath,
+  matchCrawlRoute,
+  resumeInstanceId,
+} from '../src/crawls.ts';
 
 const SITE = '5b0e2c1a-8d4f-4a77-9c1e-2f3b4c5d6e7f';
 const CRAWL = '0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
@@ -103,11 +108,12 @@ describe('runCrawl', () => {
           throw new Error('CRAWL_NOT_FOUND: no such crawl');
         },
         announce: noDrift,
-        fail: async (reason) => void failed.push(reason),
+        fail: async (code, message) => void failed.push(`${code} ${message}`),
         triage: noTriage,
       })
     ).rejects.toThrow(/CRAWL_NOT_FOUND/);
-    expect(failed).toEqual(['CRAWL_NOT_FOUND']);
+    // the reason is kept with its message, for GET /v1/crawls/:id
+    expect(failed).toEqual(['CRAWL_NOT_FOUND no such crawl']);
     expect(names).toEqual(['batch 1', 'mark failed']);
   });
 
@@ -227,15 +233,26 @@ describe('crawl routes', () => {
       kind: 'cancel',
       crawlId: CRAWL,
     });
+    expect(matchCrawlRoute('POST', `/v1/crawls/${CRAWL}/resume`)).toEqual({
+      kind: 'resume',
+      crawlId: CRAWL,
+    });
+    expect(matchCrawlRoute('GET', `/v1/crawls/${CRAWL}/resume`)).toBeNull();
     expect(matchCrawlRoute('DELETE', `/v1/crawls/${CRAWL}`)).toBeNull();
     expect(matchCrawlRoute('GET', `/v1/jobs/${CRAWL}`)).toBeNull();
   });
 
   it('leaves other paths to the jobs API', () => {
     expect(isCrawlPath(`/v1/crawls/${CRAWL}/cancel`)).toBe(true);
+    expect(isCrawlPath(`/v1/crawls/${CRAWL}/resume`)).toBe(true);
     expect(isCrawlPath(`/v1/sites/${SITE}/crawls`)).toBe(true);
     expect(isCrawlPath('/v1/jobs')).toBe(false);
     expect(isCrawlPath(`/v1/sites/${SITE}`)).toBe(false);
+  });
+
+  it('gives each resume its own Workflow instance id', () => {
+    expect(resumeInstanceId(CRAWL, 0)).toBe(CRAWL);
+    expect(resumeInstanceId(CRAWL, 2)).toBe(`${CRAWL}-r2`);
   });
 
   it('caps a crawl by plan, and an unknown plan as free', () => {
