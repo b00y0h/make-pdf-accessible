@@ -19,7 +19,8 @@
     var button = document.createElement('button');
     button.type = 'button';
     button.className = 'button button-primary make-pdf-accessible-selected';
-    button.hidden = true;
+    // .button sets display, which beats the hidden attribute.
+    button.style.display = 'none';
     return button;
   }
 
@@ -40,7 +41,7 @@
     }
     function update() {
       var count = checked();
-      button.hidden = count === 0;
+      button.style.display = count === 0 ? 'none' : '';
       button.textContent = label(count);
     }
     form.addEventListener('change', update);
@@ -124,7 +125,7 @@
       }
       var selecting = frame.isModeActive && frame.isModeActive('select');
       var count = pdfIds().length;
-      button.hidden = !selecting || count === 0;
+      button.style.display = !selecting || count === 0 ? 'none' : '';
       button.textContent = label(count);
     }
     button.addEventListener('click', function () {
