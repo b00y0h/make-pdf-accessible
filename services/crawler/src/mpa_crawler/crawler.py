@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 USER_AGENT = "MakePDFAccessibleBot/1.0 (+https://makepdfaccessible.com/bot)"
 HTML_TYPES = ("text/html", "application/xhtml+xml")
 MAX_HTML_BYTES = 5 * 1024 * 1024
+#: Starts of one URL before the crawler gives up on it (a URL that keeps killing it).
+MAX_URL_ATTEMPTS = 2
 MAX_ROBOTS_BYTES = 512 * 1024  # RFC 9309 asks crawlers to read at least 500 KiB
 
 #: File and storage services an institution uses for its own documents. A PDF a
@@ -315,6 +317,9 @@ class Crawler:
                 if deadline is not None and time.monotonic() >= deadline:
                     self.frontier.release(work[i:])  # the next run starts with these
                     return self.stats
+                if self._gave_up_on(url):
+                    fetched_here += 1
+                    continue
                 try:
                     self._visit(url, depth)
                 except Exception:  # noqa: BLE001 - one bad URL must not stop the crawl
@@ -329,6 +334,20 @@ class Crawler:
                 fetched_here += 1
                 if progress is not None:
                     progress(self.stats)
+
+    def _gave_up_on(self, url: str) -> bool:
+        """Skip a URL that was started MAX_URL_ATTEMPTS times without finishing.
+
+        Its earlier starts ended with the crawler itself (out of memory, killed): without
+        this, every retry of the batch would take it first and die the same way.
+        """
+        begin = getattr(self.frontier, "begin", None)
+        if begin is None or begin(url) <= MAX_URL_ATTEMPTS:
+            return False
+        logger.warning("giving up on %s after %d attempts", url, MAX_URL_ATTEMPTS)
+        self.stats.errors += 1
+        self.frontier.done(url, "failed")
+        return True
 
     def _owned(self, url: str) -> bool:
         return owned_host(

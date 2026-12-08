@@ -20,7 +20,7 @@ import {
 import { type Tx, withTenant } from './db.ts';
 import { resendable, throughRestarts } from './restarts.ts';
 import type { Env, Tier } from './env.ts';
-import { ensureOk, errorCodeOf } from './pipeline.ts';
+import { ensureOk, errorCodeOf, errorMessageOf } from './pipeline.ts';
 import { deliveriesFor, publicBase, sendAttempts } from './webhooks.ts';
 
 export interface CrawlParams {
@@ -82,8 +82,8 @@ const FINISHED = new Set(['completed', 'cancelled', 'failed']);
 export interface CrawlDeps {
   /** Runs one batch through the crawler service. */
   batch(budget: number): Promise<BatchAnswer>;
-  /** Marks the crawl failed unless it already ended. */
-  fail(reason: string): Promise<void>;
+  /** Marks the crawl failed unless it already ended, keeping the reason. */
+  fail(code: string, message?: string): Promise<void>;
   /** Triages one page of the site's items, after the item id `after`. */
   triage(after: string | null, limit: number): Promise<TriageAnswer>;
   /** Sends `inventory.drift` when the crawl found changes; the deliveries queued. */
@@ -120,11 +120,14 @@ export async function runCrawl(
     }
   } catch (error) {
     const code = errorCodeOf(error);
-    await step.do('mark failed', () => deps.fail(code));
+    const message = errorMessageOf(error);
+    await step.do('mark failed', () => deps.fail(code, message));
     throw error;
   }
   if (status === 'failed') {
-    await step.do('mark failed', () => deps.fail('TOO_MANY_BATCHES'));
+    await step.do('mark failed', () =>
+      deps.fail('TOO_MANY_BATCHES', `stopped after ${maxBatches} batches`)
+    );
     return { status, batches, triaged: null };
   }
   if (status !== 'completed') return { status, batches, triaged: null };
@@ -287,13 +290,14 @@ export class CrawlWorkflow extends WorkflowEntrypoint<Env, CrawlParams> {
         await sendAttempts(env, sends);
         return sends.length;
       },
-      async fail(reason) {
-        console.error(`crawl ${crawlId} failed: ${reason}`);
+      async fail(code, message) {
+        console.error(`crawl ${crawlId} failed: ${code} ${message ?? ''}`);
         await withTenant(env, tenantId, (tx) =>
           tx.query(
-            `UPDATE crawls SET status = 'failed', finished_at = now()
+            `UPDATE crawls SET status = 'failed', finished_at = now(),
+                    error_code = $2, error_message = $3
               WHERE id = $1 AND status IN ('queued', 'running')`,
-            [crawlId]
+            [crawlId, code, message?.slice(0, 1000) ?? null]
           )
         );
       },

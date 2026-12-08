@@ -406,6 +406,53 @@ def test_a_crawl_can_be_cancelled() -> None:
         assert crawl["pdfs_found"] < 50
 
 
+def test_a_stopped_crawl_resumes_where_it_was() -> None:
+    """A failed or cancelled crawl goes on from its frontier: nothing is fetched twice."""
+    from collections import Counter
+
+    with serve(build_site()) as other:
+        other.delay = 0.05
+        site_id = _new_site(other.base)
+        status, body = _json("POST", f"{API}/v1/sites/{site_id}/crawls")
+        assert status == 202, body
+        crawl_id = body["crawl"]["id"]
+        deadline = time.monotonic() + 60
+        while len(other.requests) < 30 and time.monotonic() < deadline:
+            time.sleep(0.1)
+        _json("POST", f"{API}/v1/crawls/{crawl_id}/cancel")
+        stopped = _wait(crawl_id)
+        assert stopped["status"] == "cancelled" and stopped["pdfs_new"] < 50, stopped
+
+        # A running or completed crawl cannot be resumed; this one can, once its
+        # Workflow has stopped (CRAWL_STOPPING until then).
+        deadline = time.monotonic() + 120
+        while True:
+            status, body = _json("POST", f"{API}/v1/crawls/{crawl_id}/resume")
+            if status != 409 or body["error_code"] != "CRAWL_STOPPING":
+                break
+            assert time.monotonic() < deadline, "the cancelled crawl never stopped"
+            time.sleep(2)
+        assert status == 202, body
+        assert body["crawl"]["resumes"] == 1
+        assert body["crawl"]["workflow_instance_id"] == f"{crawl_id}-r1"
+        again, conflict = _json("POST", f"{API}/v1/crawls/{crawl_id}/resume")
+        assert again == 409 and conflict["error_code"] == "CRAWL_NOT_RESUMABLE"
+
+        crawl = _wait(crawl_id)
+        assert crawl["status"] == "completed", crawl
+        assert crawl["pdfs_new"] == 50
+        assert crawl["error_code"] is None
+        fetched = Counter(
+            path
+            for path, _ in other.requests
+            if path not in ("/robots.txt", "/sitemap.xml")
+        )
+        assert {p: n for p, n in fetched.items() if n > 1} == {}
+
+        status, body = _json("POST", f"{API}/v1/crawls/{crawl_id}/resume")
+        assert status == 409 and body["error_code"] == "CRAWL_NOT_RESUMABLE", body
+
+
 def test_unknown_and_malformed_ids_are_not_found() -> None:
     status, body = _json(
         "POST", f"{API}/v1/sites/00000000-0000-4000-8000-0000000000ff/crawls"

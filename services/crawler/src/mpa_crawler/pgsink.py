@@ -139,6 +139,23 @@ class PgFrontier:
     def release(self, items: list[tuple[str, int]]) -> None:
         """Nothing to do: taking a URL leaves it pending until :meth:`done`."""
 
+    def begin(self, url: str) -> int:
+        """Count a start on ``url`` and return how many there have been, this one included.
+
+        A URL stays pending until it is done, so one that crashed the crawler is taken
+        again by the next batch; the count is how the crawler gives up on it
+        (``MAX_URL_ATTEMPTS``) instead of failing every retry of the crawl.
+        """
+        with self._s.tx() as conn:
+            attempts = conn.execute(
+                text(
+                    "UPDATE crawl_frontier SET attempts = attempts + 1"
+                    " WHERE crawl_id = :c AND url_hash = :h RETURNING attempts"
+                ),
+                {"c": self._s.crawl_id, "h": _hash(url)},
+            ).scalar()
+        return int(attempts or 1)
+
     def referrers(self, url: str) -> list[Referrer]:
         with self._s.tx() as conn:
             refs = conn.execute(

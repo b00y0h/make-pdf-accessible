@@ -135,15 +135,19 @@ export async function ensureOk(
   if (response.ok) return response;
   let code = `HTTP_${response.status}`;
   let message = `${what} failed with ${response.status}`;
+  const text = await response.text().catch(() => '');
   try {
-    const body = (await response.json()) as {
+    const body = JSON.parse(text) as {
       error_code?: string;
       message?: string;
     };
     if (body.error_code) code = body.error_code;
     if (body.message) message = body.message;
   } catch {
-    // Not JSON: keep the status.
+    // Not JSON, such as the Container library's "Container suddenly disconnected" when
+    // the service died mid-request: keep the status, and say what came back.
+    const said = text.trim().split('\n')[0]?.slice(0, 200);
+    if (said) message = `${message}: ${said}`;
   }
   if (response.status >= 400 && response.status < 500)
     throw permanent(code, message);
