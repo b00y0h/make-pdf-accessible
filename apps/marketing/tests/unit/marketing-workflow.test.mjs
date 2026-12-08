@@ -103,6 +103,7 @@ const VARIABLES = [
   'MARKETING_SITE_URL',
   'MARKETING_API_BASE_URL',
   'MARKETING_APP_URL',
+  'MARKETING_CHECKOUT_BASE_URL',
 ];
 const SUFFIXES = ['DEV', 'STAGING', 'PROD'];
 
@@ -134,6 +135,8 @@ describe('Resolve environment step (AC-1, AC-2)', () => {
       NEXT_PUBLIC_SITE_URL: 'https://makepdfaccessible.com',
       NEXT_PUBLIC_API_BASE_URL: 'https://api.makepdfaccessible.com',
       NEXT_PUBLIC_APP_URL: 'https://dashboard.makepdfaccessible.com',
+      // No checkout in prod yet: the Starter button asks for a pilot.
+      NEXT_PUBLIC_CHECKOUT_BASE_URL: '',
     });
     assert.equal(r.githubOutput.environment, 'prod');
   });
@@ -147,6 +150,7 @@ describe('Resolve environment step (AC-1, AC-2)', () => {
         NEXT_PUBLIC_SITE_URL: `https://${env}.makepdfaccessible.com`,
         NEXT_PUBLIC_API_BASE_URL: `https://pdf-accessibility-${env}-api.pdf-accessible-nonprod.workers.dev`,
         NEXT_PUBLIC_APP_URL: `https://dashboard-${env}.makepdfaccessible.com`,
+        NEXT_PUBLIC_CHECKOUT_BASE_URL: `https://pdf-accessibility-${env}-pipeline.pdf-accessible-nonprod.workers.dev`,
       });
       assert.equal(r.githubOutput.environment, env);
     });
@@ -202,6 +206,25 @@ describe('Resolve environment step (AC-1, AC-2)', () => {
         event
       );
     }
+  });
+
+  test('prod takes a checkout URL once one is set, and checks it like the others', () => {
+    const r = dispatch('prod', {
+      MARKETING_CHECKOUT_BASE_URL_PROD: 'https://checkout.example',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(
+      r.githubEnv.NEXT_PUBLIC_CHECKOUT_BASE_URL,
+      'https://checkout.example'
+    );
+    const bad = dispatch('prod', {
+      MARKETING_CHECKOUT_BASE_URL_PROD: 'http://checkout.example',
+    });
+    assert.notEqual(bad.status, 0);
+    assert.match(
+      bad.stderr,
+      /::error::MARKETING_CHECKOUT_BASE_URL for prod must start with https:\/\//
+    );
   });
 
   test('rejects an unknown environment', () => {

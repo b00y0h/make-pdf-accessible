@@ -84,6 +84,10 @@ jobs:
           MARKETING_APP_URL_DEV: ${{ vars.MARKETING_APP_URL_DEV }}
           MARKETING_APP_URL_STAGING: ${{ vars.MARKETING_APP_URL_STAGING }}
           MARKETING_APP_URL_PROD: ${{ vars.MARKETING_APP_URL_PROD }}
+          MARKETING_CHECKOUT_BASE_URL: ${{ vars.MARKETING_CHECKOUT_BASE_URL }}
+          MARKETING_CHECKOUT_BASE_URL_DEV: ${{ vars.MARKETING_CHECKOUT_BASE_URL_DEV }}
+          MARKETING_CHECKOUT_BASE_URL_STAGING: ${{ vars.MARKETING_CHECKOUT_BASE_URL_STAGING }}
+          MARKETING_CHECKOUT_BASE_URL_PROD: ${{ vars.MARKETING_CHECKOUT_BASE_URL_PROD }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -96,6 +100,9 @@ jobs:
               DEFAULT_SITE_URL=https://makepdfaccessible.com
               DEFAULT_API_BASE_URL=https://api.makepdfaccessible.com
               DEFAULT_APP_URL=https://dashboard.makepdfaccessible.com
+              # No self-serve checkout in prod yet: the Starter button asks for a pilot until
+              # MARKETING_CHECKOUT_BASE_URL_PROD names the prod pipeline Worker (docs/BILLING.md).
+              DEFAULT_CHECKOUT_BASE_URL=
               ;;
             dev | staging)
               DEFAULT_SITE_URL="https://$ENVIRONMENT.makepdfaccessible.com"
@@ -103,6 +110,8 @@ jobs:
               # (apiOrigin in infra/alchemy/src/config.ts).
               DEFAULT_API_BASE_URL="https://pdf-accessibility-$ENVIRONMENT-api.pdf-accessible-nonprod.workers.dev"
               DEFAULT_APP_URL="https://dashboard-$ENVIRONMENT.makepdfaccessible.com"
+              # Stripe test-mode checkout on the pipeline Worker (docs/BILLING.md).
+              DEFAULT_CHECKOUT_BASE_URL="https://pdf-accessibility-$ENVIRONMENT-pipeline.pdf-accessible-nonprod.workers.dev"
               ;;
             *)
               echo "::error::Unknown environment '$ENVIRONMENT'; expected dev, staging or prod."
@@ -110,12 +119,14 @@ jobs:
               ;;
           esac
           SUFFIX=$(printf '%s' "$ENVIRONMENT" | tr '[:lower:]' '[:upper:]')
-          # resolve NAME DEFAULT: $NAME_<SUFFIX>, then $NAME, then DEFAULT.
+          # resolve NAME DEFAULT [optional]: $NAME_<SUFFIX>, then $NAME, then DEFAULT. With
+          # `optional`, nothing set and an empty DEFAULT resolve to an empty value.
           resolve() {
             local per_environment="${1}_${SUFFIX}"
             local value="${!per_environment:-}"
             if [ -z "$value" ]; then value="${!1:-}"; fi
             if [ -z "$value" ]; then value="$2"; fi
+            if [ -z "$value" ] && [ "${3:-}" = optional ]; then return 0; fi
             # A space or newline could inject another line into GITHUB_ENV.
             if [[ "$value" =~ [[:space:]] ]]; then
               echo "::error::$1 for $ENVIRONMENT contains whitespace." >&2
@@ -131,11 +142,13 @@ jobs:
           SITE_URL=$(resolve MARKETING_SITE_URL "$DEFAULT_SITE_URL")
           API_BASE_URL=$(resolve MARKETING_API_BASE_URL "$DEFAULT_API_BASE_URL")
           APP_URL=$(resolve MARKETING_APP_URL "$DEFAULT_APP_URL")
+          CHECKOUT_BASE_URL=$(resolve MARKETING_CHECKOUT_BASE_URL "$DEFAULT_CHECKOUT_BASE_URL" optional)
           {
             echo "NEXT_PUBLIC_SITE_ENV=$ENVIRONMENT"
             echo "NEXT_PUBLIC_SITE_URL=$SITE_URL"
             echo "NEXT_PUBLIC_API_BASE_URL=$API_BASE_URL"
             echo "NEXT_PUBLIC_APP_URL=$APP_URL"
+            echo "NEXT_PUBLIC_CHECKOUT_BASE_URL=$CHECKOUT_BASE_URL"
           } >> "$GITHUB_ENV"
           echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
           {
@@ -144,6 +157,7 @@ jobs:
             echo "- NEXT_PUBLIC_SITE_URL: $SITE_URL"
             echo "- NEXT_PUBLIC_API_BASE_URL: $API_BASE_URL"
             echo "- NEXT_PUBLIC_APP_URL: $APP_URL"
+            echo "- NEXT_PUBLIC_CHECKOUT_BASE_URL: ${CHECKOUT_BASE_URL:-(none: Starter asks for a pilot)}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: pnpm/action-setup@v6

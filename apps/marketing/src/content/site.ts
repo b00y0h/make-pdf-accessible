@@ -16,6 +16,9 @@ export const SITE = {
     'https://dashboard.makepdfaccessible.com',
   apiBaseUrl:
     process.env.NEXT_PUBLIC_API_BASE_URL ?? 'https://api.makepdfaccessible.com',
+  // Where self-serve checkout lives (the pipeline Worker's /v1/billing routes, docs/BILLING.md).
+  // Empty until that environment takes payments; the Starter button then asks for a pilot.
+  checkoutBaseUrl: process.env.NEXT_PUBLIC_CHECKOUT_BASE_URL ?? '',
   tagline: 'Every document on your site, made accessible, with proof.',
   description:
     'Inventory every PDF, decide what the ADA Title II rule requires for each one, fix or convert it, publish it back, and keep an evidence pack for every document.',
@@ -143,6 +146,14 @@ export type Plan = {
   cta: { label: string; href: string };
 };
 
+/** The Starter button: monthly checkout where this build takes payments, else a pilot request. */
+export function starterCheckoutHref(
+  base: string = SITE.checkoutBaseUrl
+): string {
+  if (!base) return '/pilot/';
+  return `${base.replace(/\/+$/, '')}/v1/billing/start?plan=starter&interval=month`;
+}
+
 export const PLANS: Plan[] = [
   {
     id: 'free',
@@ -176,7 +187,7 @@ export const PLANS: Plan[] = [
       'Evidence pack for every document',
       'Email support',
     ],
-    cta: { label: 'Get started', href: '/pilot/' },
+    cta: { label: 'Get started', href: starterCheckoutHref() },
   },
   {
     id: 'team',
