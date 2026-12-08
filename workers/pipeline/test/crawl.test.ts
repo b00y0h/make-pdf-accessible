@@ -12,6 +12,7 @@ import {
   isCrawlPath,
   matchCrawlRoute,
   resumeInstanceId,
+  crawlQueue,
 } from '../src/crawls.ts';
 
 const SITE = '5b0e2c1a-8d4f-4a77-9c1e-2f3b4c5d6e7f';
@@ -297,5 +298,37 @@ describe('inventory permissions', () => {
         'inventory:write'
       )
     ).toThrow();
+  });
+});
+
+describe('crawl queue', () => {
+  const started = '2026-12-08T00:00:00Z';
+  const at = (seconds: number) => Date.parse(started) + seconds * 1000;
+
+  it('estimates the time left at the pace so far while running', () => {
+    // 600 fetched in 10 minutes is 1 a second, so 300 pending take 300 s
+    const crawl = {
+      status: 'running',
+      started_at: started,
+      pages_fetched: 600,
+    };
+    expect(crawlQueue(crawl, 900, 300, at(600))).toEqual({
+      found: 900,
+      pending: 300,
+      eta_seconds: 300,
+    });
+  });
+
+  it('has no estimate before the first fetch or once the crawl stopped', () => {
+    const fresh = { status: 'running', started_at: started, pages_fetched: 0 };
+    expect(crawlQueue(fresh, 1, 1, at(30)).eta_seconds).toBeNull();
+    const queued = { status: 'queued', started_at: null, pages_fetched: 0 };
+    expect(crawlQueue(queued, 0, 0, at(30)).eta_seconds).toBeNull();
+    const failed = {
+      status: 'failed',
+      started_at: started,
+      pages_fetched: 300,
+    };
+    expect(crawlQueue(failed, 500, 200, at(600)).eta_seconds).toBeNull();
   });
 });
