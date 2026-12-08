@@ -16,7 +16,9 @@
         "/trust/",
         "/accessibility/",
         "/security/",
-        "/bot/"
+        "/bot/",
+        "/terms/",
+        "/privacy/"
       ],
       "numberOfRuns": 2
     },

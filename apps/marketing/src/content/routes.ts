@@ -15,4 +15,6 @@ export const ROUTES = [
   '/accessibility/',
   '/security/',
   '/bot/',
+  '/terms/',
+  '/privacy/',
 ] as const;
