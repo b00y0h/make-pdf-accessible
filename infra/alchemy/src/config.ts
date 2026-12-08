@@ -408,6 +408,11 @@ export const ROLES_ANYWHERE_PROFILE_IDS: Partial<
     api: '55207ac6-a3fc-46bc-a592-0e702c771396',
     edge: 'c032e21c-9433-4e66-96e7-e13de4b405a1',
   },
+  prod: {
+    pipeline: '0a9608cd-a968-43ac-ba29-ed68125baea8',
+    api: '8bd2e092-6f2f-40d0-92a6-986a22b0c2d2',
+    edge: '22e8f1dd-75b3-4f86-9766-fd8f8004e5a8',
+  },
 };
 
 /**
