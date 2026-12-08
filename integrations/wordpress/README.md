@@ -57,6 +57,20 @@ Pages in untagged and scanned PDFs, multiplied by typical manual remediation rat
 | `make_pdf_accessible_inventory_max_bytes`  | Largest file that will be read. Defaults to 50 MB.                  |
 | `make_pdf_accessible_inventory_rates`      | `['low' => 2.50, 'high' => 12.00]` per-page rates for the estimate. |
 
+## Try it locally
+
+`make wordpress` (from the repository root) starts WordPress Playground at http://127.0.0.1:9400 with this plugin, seven real PDFs from `services/pipeline/eval/corpus` in the media library, and two published pages that link to them. You're signed in as `admin` (password `password`). It needs Node.js 20.18 or later; no Docker or PHP.
+
+By default the plugin is connected to the local stack: run `make local` in another terminal first. The script mints a connector key (`POST /v1/connectors`) and a `job.completed` webhook endpoint with the local demo key, keeps them in `scripts/local/wordpress/.state/`, and fills in the plugin settings, so a job finishes within seconds of the pipeline completing.
+
+To use a deployed API instead, pass its address and a connector key made in its dashboard:
+
+```bash
+MPA_API=https://<api host> MPA_CONNECTOR_KEY=mpa_conn_... make wordpress
+```
+
+A deployed API can't reach 127.0.0.1, so there is no webhook; the plugin's five-minute check of running jobs finishes them, and the service's publication check can't reach the site. Each start is a fresh site. `WP_PORT`, `WP_VERSION` and `PHP_VERSION` change the defaults.
+
 ## Publishing accessible versions back
 
 The plugin sends a PDF to Make PDF Accessible with the site's **connector key** (add the site as a WordPress connector in the dashboard: `POST /v1/connectors`), then puts the result where visitors find it.
