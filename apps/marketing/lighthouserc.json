@@ -18,7 +18,8 @@
         "/security/",
         "/bot/",
         "/terms/",
-        "/privacy/"
+        "/privacy/",
+        "/subprocessors/"
       ],
       "numberOfRuns": 2
     },

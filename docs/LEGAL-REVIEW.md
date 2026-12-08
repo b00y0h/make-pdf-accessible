@@ -1,8 +1,8 @@
 # Legal review register
 
-Last updated 2026-12-07. Live, editable copy (with a Status dropdown per item): [Legal review register](https://claude.ai/artifact/V7XXnMCnwV4BFwnTj4CDf8).
+Last updated 2026-12-08. Live, editable copy (with a Status dropdown per item): [Legal review register](https://claude.ai/artifact/V7XXnMCnwV4BFwnTj4CDf8).
 
-Twenty-one items need a lawyer before launch, and seven of them gate the first paid pilots and the first production evidence pack in December 2026. Each item says what to ask counsel, why it matters (with the document it comes from), the milestone it must clear before, and its status.
+Twenty-two items need a lawyer before launch, and seven of them gate the first paid pilots and the first production evidence pack in December 2026. Each item says what to ask counsel, why it matters (with the document it comes from), the milestone it must clear before, and its status.
 
 These are questions for counsel, not legal answers. Where an item names a law or a reading of one, that is what the docs assume and what counsel should confirm. When counsel answers, record it in the item's Status line and tick the item in the tracker.
 
@@ -15,6 +15,7 @@ Sorted by the milestone each item must clear first.
 - [ ] **L2** Subprocessor list and vendor DPAs — before the first paid pilot (Dec 2026)
 - [ ] **L3** Customer DPA and FERPA addendum — before the first paid pilot (Dec 2026)
 - [ ] **L11** Terms, master agreement, pilot SOW — before the first paid pilot (Dec 2026)
+- [ ] **L22** Website terms, privacy policy and subprocessor page drafts — before the WordPress plugin's directory review (Dec 2026)
 - [ ] **L1** 3-year compliance-mode evidence retention — before the first production evidence pack (S2, Dec 2026)
 - [ ] **L10** AI-generated alt text — before AI alt text reaches customer documents (S2, Dec 2026)
 - [ ] **L16** PDFix licence and SaaS addendum — before signing PDFix (S2, Dec 2026)
@@ -50,7 +51,7 @@ Sorted by the milestone each item must clear first.
 - **Ask counsel:** Are each vendor's standard online DPA and terms enough for what we promise customers, or do any need a negotiated addendum? Is Anthropic a subprocessor when we reach Claude only through Amazon Bedrock, or is AWS the only processor? How much notice must customers get before we add or change a subprocessor? Which vendors must appear on the public list versus the DPA schedule?
 - **Why it matters:** Higher-ed procurement and the FERPA addendum both rely on this list. [ADR-0013](adr/0013-hybrid-cloudflare-aws-hosting.md) makes Cloudflare, AWS and the database vendor three subprocessors on the HECVAT and DPA; [`ENTERPRISE-READINESS-PRD.md`](ENTERPRISE-READINESS-PRD.md) Feature 6 names Anthropic via Bedrock, Stripe and the CRM; [`research/identity-options-2026-10.md`](research/identity-options-2026-10.md) adds WorkOS if adopted. The trust page (`apps/marketing/src/app/trust/page.tsx`) lists only AWS, a payment processor and an email provider, so it already omits Cloudflare and Neon.
 - **Needed before:** the first paid pilot (Dec 2026). Fix the trust page as soon as the list is confirmed.
-- **Status:** Not started. Trust page out of date.
+- **Status:** Draft public list at `/subprocessors/` (PR 219, see L22); trust page now names every vendor and links it. Vendor DPAs not yet reviewed.
 
 | Vendor                  | What it does for us                                         | Customer content?                    | Source                                    | Confirm with counsel                                                  |
 | ----------------------- | ----------------------------------------------------------- | ------------------------------------ | ----------------------------------------- | --------------------------------------------------------------------- |
@@ -140,14 +141,39 @@ Sorted by the milestone each item must clear first.
 - **Ask counsel:** Draft the customer terms and a pilot statement of work. Key points: a warranty disclaimer that we do not guarantee legal compliance; the liability cap and its carve-outs; IP indemnity both ways; the licence customers grant us to process their documents and create derivative files (tagged PDFs, HTML conversions, Accessible Link copies, publish-back into their CMS); who owns those outputs; acceptable use; suspension and termination; data return and deletion consistent with L1. The terms must pass through what PDFix, Adobe and AWS require of our end users (L16, L17).
 - **Why it matters:** [`ADR-COMPLETION-PLAN.md`](ADR-COMPLETION-PLAN.md) section 3 says to "commission the privacy policy, terms, SLA and DPA"; [`MARKETING-SITE-PRD.md`](MARKETING-SITE-PRD.md) plans `/legal/terms`; the business plan targets five signed pilot SOWs in Dec 2026. [`INTEGRATIONS-PRD.md`](INTEGRATIONS-PRD.md) publishes converted HTML back into customer sites.
 - **Needed before:** the first paid pilot (Dec 2026).
-- **Status:** Not started (no `/legal/*` pages exist).
+- **Status:** Website terms drafted at `/terms/` (PR 219, see L22). Master agreement, order form and pilot SOW not started.
 
 ### L12. Privacy policy, email consent and the cookieless-analytics claim
 
 - **Ask counsel:** Draft the privacy policy and confirm which US state privacy laws apply at our size. Is the free-report form's consent checkbox wording enough to email the report and follow up with sales (CAN-SPAM)? Can the site truly run without a cookie banner with cookieless analytics and Turnstile? What goes in the retention schedule and deletion certificate?
 - **Why it matters:** [`MARKETING-SITE-PRD.md`](MARKETING-SITE-PRD.md) collects work email with consent and sends leads to the CRM, and principle 8 says "no cookie banner needed for the default configuration"; [`ENTERPRISE-READINESS-PRD.md`](ENTERPRISE-READINESS-PRD.md) Feature 6 calls for a retention schedule, deletion procedure and certificate, and a cookie policy.
 - **Needed before:** the free website report and free PDF check go public.
-- **Status:** Not started.
+- **Status:** Privacy policy drafted at `/privacy/` (PR 219, see L22). Consent wording and cookie questions still open.
+
+### L22. Website terms, privacy policy and subprocessor page (drafts in PR 219)
+
+- **Ask counsel:** Review and rewrite the three draft pages: `/terms/` (`apps/marketing/src/app/terms/page.tsx`), `/privacy/` and `/subprocessors/`. They follow common practice of comparable vendors (Siteimprove's master subscription agreement, Instructure's and Anthology's privacy notices) and each is marked "Draft pending legal review". Decisions the drafts make that counsel should confirm or change:
+  1. **Legal entity, state and address.** The pages say "Make PDF Accessible" and "the laws of the state where Make PDF Accessible is organized"; name the entity, its state and a notice address.
+  2. **Governing law and venue.** Private customers: our state; public entities: their own state's law and courts. No arbitration or class-action waiver. Right for our market?
+  3. **Liability cap.** 12 months of fees, mutual, with carve-outs for payment, IP defense, confidentiality and data protection breaches, gross negligence, fraud and willful misconduct. Should data breaches have a separate, higher cap (a "super cap") rather than being uncapped?
+  4. **Indemnities.** We defend IP claims; the customer defends claims about its content, except public entities that cannot indemnify. Is that enough?
+  5. **Renewal and fees.** Auto-renewal with 30 days' notice, 60 days' notice of price changes, net 30, suspension after 30 days overdue plus 10 days' notice, non-appropriation for public entities. Do these work with card payments through Stripe Checkout for the Starter plan?
+  6. **Outputs ownership.** Customers own outputs once paid. Consistent with the AWS Bedrock and Anthropic terms (L10)?
+  7. **Service data.** We may use de-identified operational data (error rates, timings) without content. Is the wording narrow enough for FERPA addenda?
+  8. **Changes to terms.** Material changes for paid plans take effect at renewal, with 30 days' email notice. Enforceable for online terms?
+  9. **FERPA school-official language** in the privacy policy, written ahead of the addendum (L3). It says the addendum is planned, not available.
+  10. **AI wording.** "Customer content is never used to train models" and "the model provider does not receive your content". Amazon Bedrock's default retention mode may keep prompts and outputs for abuse detection inside AWS. Should we set Bedrock to its no-retention mode, or disclose the abuse-detection retention?
+  11. **Retention promises.** Deletion within 24 hours of a customer delete, a 30-day export window after termination, form submissions kept up to 2 years, the 7-year audit log, write-once evidence packs (L1). Confirm each is implemented before launch; the 24-hour deletion and the deletion certificate are not built yet.
+  12. **State privacy laws.** The policy honors access, correction, deletion and appeal requests for everyone and says we do not sell or share for cross-context advertising. Which state laws apply to us, and do we need state-specific notices?
+  13. **Children.** Says we do not knowingly collect directly from children under 13; information about younger students arrives only in school documents. Is that enough for K-12 customers under COPPA's school-authorization approach?
+  14. **Data location.** Says database, evidence and AI are in the US and document storage is placed in eastern North America (R2 location hint, not a jurisdiction guarantee). See L13.
+  15. **Subprocessor changes.** 30 days' notice to customers who ask, an objection right and a refund if there is no alternative. Market standard?
+  16. **Breach notice.** "Without undue delay and within the time their agreement sets." Set a number of hours in the DPA?
+  17. **A privacy contact address.** Pages use hello@makepdfaccessible.com; add privacy@ and legal@?
+  18. **Entity names** on `/subprocessors/` (Neon is part of Databricks; Attio's hosting region not stated).
+- **Why it matters:** The WordPress plugin's readme links `/terms/` and `/privacy/` as its external-service disclosure, which WordPress.org reviewers check (guideline 6). The plugin goes to WordPress.org review in December 2026, and review takes weeks. Merging PR 219 deploys the pages to makepdfaccessible.com.
+- **Needed before:** a WordPress.org reviewer reads the plugin (weeks after 2026-12-08), and before the first paid pilot (Dec 2026).
+- **Status:** Drafts in PR 219, not merged. Bob's legal team will review and rewrite.
 
 ### L13. Data residency statement
 
