@@ -35,7 +35,8 @@ class Frontier(Protocol):
     def referrers(self, url: str) -> list[Referrer]:
         """Pages that linked to ``url`` while it waited."""
 
-    def done(self, url: str, state: State) -> None: ...
+    def done(self, url: str, state: State, reason: str | None = None) -> None:
+        """Finish ``url``; ``reason`` says why it failed or was skipped."""
 
 
 def add_all(
@@ -53,6 +54,7 @@ class MemoryFrontier:
     _queue: deque[tuple[str, int]] = field(default_factory=deque)
     _refs: dict[str, list[Referrer]] = field(default_factory=dict)
     states: dict[str, State | None] = field(default_factory=dict)
+    reasons: dict[str, str] = field(default_factory=dict)
 
     def add(self, url: str, depth: int, referrer: Referrer | None = None) -> Added:
         if url in self.states:
@@ -80,6 +82,9 @@ class MemoryFrontier:
     def referrers(self, url: str) -> list[Referrer]:
         return list(self._refs.get(url, []))
 
-    def done(self, url: str, state: State) -> None:
+    def done(self, url: str, state: State, reason: str | None = None) -> None:
         self.states[url] = state
-        self._refs.pop(url, None)
+        if reason:
+            self.reasons[url] = reason
+        if state != "failed":  # a failed URL keeps the pages that link to it
+            self._refs.pop(url, None)
