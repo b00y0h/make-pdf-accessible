@@ -7,7 +7,9 @@
    Palette "patina": paper, ink and verdigris, the color civic bronze turns over decades.
    Light theme contrast: ink on bg 16.5:1, muted on bg 7.5:1, accent on bg 7.0:1,
    accent-ink on accent 7.0:1, field borders 4.2:1 (non-text minimum is 3:1).
-   Dark theme contrast: ink on bg 15.3:1, muted on bg 9.1:1, accent on bg 9.5:1. */
+   Dark theme contrast: ink on bg 15.3:1, muted on bg 9.1:1, accent on bg 9.5:1.
+   Highlight (ochre) is a fill, never text on bg: highlight-ink on highlight 8.0:1 light, 9.6:1
+   dark. On a light bg it reaches only 2.1:1, so a highlight shape there carries an ink outline. */
 @theme {
   --color-bg: #ffffff;
   --color-surface: #f2f5f4;
@@ -21,6 +23,8 @@
   --color-tint: #e3eeea;
   --color-warn: #8a3b0e;
   --color-ok: #1d6b3a;
+  --color-highlight: #e8a93a;
+  --color-highlight-ink: #14202c;
 
   /* Type scale after Bringhurst: 14, 16, 18, 21, 24, 36, 48, 60, 72. */
   --text-lede: 1.3125rem;
@@ -123,6 +127,8 @@
     --color-tint: #173a35;
     --color-warn: #f2b37e;
     --color-ok: #8fd6a6;
+    --color-highlight: #ecb555;
+    --color-highlight-ink: #0e1922;
   }
 }
 
