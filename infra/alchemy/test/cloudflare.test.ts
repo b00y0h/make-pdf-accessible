@@ -93,8 +93,14 @@ describe('marketing Worker (Deployment Spec 11)', () => {
     );
     expect(headersFile(marketingCsp(ENVIRONMENTS.prod))).toContain(
       "connect-src 'self' https://api.makepdfaccessible.com " +
-        'https://pdf-accessibility-prod-public.d752af9db393a2e9fac43f60af3edcf8.r2.cloudflarestorage.com'
+        'https://pdf-accessibility-prod-public.d752af9db393a2e9fac43f60af3edcf8.r2.cloudflarestorage.com ' +
+        'https://cloudflareinsights.com'
     );
+    // Cloudflare Web Analytics runs in prod only.
+    expect(headersFile(marketingCsp(ENVIRONMENTS.prod))).toContain(
+      "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com"
+    );
+    expect(file).not.toContain('cloudflareinsights');
     expect(file).toContain(
       '/_next/static/*\n  Cache-Control: public, max-age=31536000, immutable'
     );
