@@ -480,7 +480,7 @@ def test_a_url_that_kills_the_crawler_is_skipped_not_the_crawl(
     with tenant_transaction(app, tenant.tenant_id) as conn:
         state = conn.execute(
             text(
-                "SELECT state, attempts FROM crawl_frontier"
+                "SELECT state, attempts, reason FROM crawl_frontier"
                 " WHERE crawl_id = :c AND url LIKE '%/files/doc5.pdf'"
             ),
             {"c": crawl},
@@ -495,6 +495,53 @@ def test_a_url_that_kills_the_crawler_is_skipped_not_the_crawl(
         errors = conn.execute(
             text("SELECT errors FROM crawls WHERE id = :c"), {"c": crawl}
         ).scalar_one()
-    assert (state.state, state.attempts) == ("failed", 3)
+    assert (state.state, state.attempts, state.reason) == (
+        "failed",
+        3,
+        "crashed_the_crawler",
+    )
     assert items == 49
     assert errors >= 1
+
+
+def test_a_broken_link_is_failed_with_its_reason_and_linking_page(
+    app: Engine, tenant: Any
+) -> None:
+    """Failures say why, keep the pages that link to them, and date the pace."""
+    from mpa_db import tenant_transaction
+
+    site = build_site()
+    content_type, home = site.files["/"]
+    site.files["/"] = (
+        content_type,
+        home.replace(b"</body>", b'<a href="/gone.pdf">Old form</a></body>'),
+    )
+    with serve(site) as served:
+        _, crawl = _new_crawl(app, tenant.tenant_id, served.base)
+        assert _run(app, tenant.tenant_id, crawl).status == "completed"
+    with tenant_transaction(app, tenant.tenant_id) as conn:
+        gone = conn.execute(
+            text(
+                "SELECT state, reason, referrers FROM crawl_frontier"
+                " WHERE crawl_id = :c AND url LIKE '%/gone.pdf'"
+            ),
+            {"c": crawl},
+        ).one()
+        undated = conn.execute(
+            text(
+                "SELECT count(*) FROM crawl_frontier"
+                " WHERE crawl_id = :c AND state <> 'pending' AND done_at IS NULL"
+            ),
+            {"c": crawl},
+        ).scalar_one()
+        robots = conn.execute(
+            text(
+                "SELECT reason FROM crawl_frontier"
+                " WHERE crawl_id = :c AND url LIKE '%/private/secret.pdf'"
+            ),
+            {"c": crawl},
+        ).scalar_one()
+    assert (gone.state, gone.reason) == ("failed", "http_404")
+    assert gone.referrers == [[f"{served.base}/", "Old form"]]
+    assert undated == 0
+    assert robots == "robots"

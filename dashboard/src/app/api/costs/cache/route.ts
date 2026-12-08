@@ -1,18 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { headers } from 'next/headers';
-import { auth } from '@/lib/auth-server';
+import { sessionFromHeaders } from '@/lib/session';
 import { getCacheInstance } from '@/lib/cache/redis-cache';
 
 async function checkAdminAuth() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+  const session = await sessionFromHeaders(await headers());
 
   if (!session?.user) {
     return { error: 'Authentication required', status: 401 };
   }
 
-  if ((session.user as any).role !== 'admin') {
+  if (session.user.role !== 'admin') {
     return { error: 'Admin access required', status: 403 };
   }
 

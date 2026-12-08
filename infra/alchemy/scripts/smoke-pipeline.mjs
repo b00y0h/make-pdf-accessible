@@ -86,6 +86,15 @@ const waitFor = async (path, pick, done, minutes) => {
   check(ok, "GET /healthz");
 }
 
+// 1b. sign-in on this origin (the auth Worker behind workers/pipeline/src/authproxy.ts)
+{
+  const page = await fetch(`${base}/sign-in`).catch(() => undefined);
+  const html = page ? await page.text() : "";
+  check(page?.status === 200 && /<form/i.test(html), "GET /sign-in", `HTTP ${page?.status}`);
+  const session = await fetch(`${base}/v1/session`).catch(() => undefined);
+  check(session?.status === 401, "GET /v1/session without a cookie", `HTTP ${session?.status}`);
+}
+
 // 2. crawl
 {
   let { status, json } = await call("POST", `/v1/sites/${siteId}/crawls`);

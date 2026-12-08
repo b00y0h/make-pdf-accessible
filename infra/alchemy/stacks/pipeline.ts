@@ -72,7 +72,7 @@ export default Alchemy.Stack(
         : '(prod: no workers.dev URL yet)',
       jobEventsQueue: pipeline.jobEvents.queueName,
       authWorker: auth.worker.workerName,
-      authUrl: authPublicUrl(env) || '(prod: no workers.dev URL yet)',
+      signInUrl: authPublicUrl(env) || '(prod: no workers.dev URL yet)',
     };
   })
 );

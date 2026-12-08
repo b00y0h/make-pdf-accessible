@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth-server';
+import { sessionFromHeaders } from '@/lib/session';
 
 const API_URL =
   process.env.API_URL ||
@@ -18,7 +18,7 @@ export async function forwardToApi(
   path: string,
   init: { method: string; body?: string }
 ): Promise<NextResponse> {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await sessionFromHeaders(request.headers);
   if (!session?.user) {
     return NextResponse.json(
       { error: 'Authentication required' },

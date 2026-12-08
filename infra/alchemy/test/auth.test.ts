@@ -26,11 +26,10 @@ describe('auth Worker', () => {
     expect(() => authDatabaseUrlFromEnv({})).toThrow(/mpa-db app-env/);
   });
 
-  it('lives beside the pipeline Worker on workers.dev in nonprod', () => {
+  it("signs people in on the pipeline Worker's origin in nonprod", () => {
+    // one origin, so the session cookie reaches the connect page and billing claim
     const dev = ENVIRONMENTS.dev;
-    expect(authPublicUrl(dev)).toBe(
-      pipelinePublicUrl(dev).replace('-pipeline.', '-auth.')
-    );
+    expect(authPublicUrl(dev)).toBe(pipelinePublicUrl(dev));
     expect(authPublicUrl(ENVIRONMENTS.prod)).toBe('');
   });
 

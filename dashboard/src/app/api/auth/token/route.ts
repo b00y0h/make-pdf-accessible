@@ -1,16 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import jwt from 'jsonwebtoken';
-import { auth } from '@/lib/auth-server';
+import { sessionFromHeaders } from '@/lib/session';
 
 const API_JWT_SECRET =
   process.env.API_JWT_SECRET || 'your-api-jwt-secret-change-in-production';
 
 export async function POST(request: NextRequest) {
   try {
-    // Get session from the request
-    const session = await auth.api.getSession({
-      headers: request.headers,
-    });
+    // Who is signed in, from the auth Worker
+    const session = await sessionFromHeaders(request.headers);
 
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -22,8 +20,8 @@ export async function POST(request: NextRequest) {
         sub: session.user.id,
         email: session.user.email,
         name: session.user.name,
-        role: session.user.role || 'user',
-        orgId: session.user.orgId,
+        role: session.user.role,
+        orgId: session.active?.tenantId,
         aud: 'accesspdf-api',
         iss: 'accesspdf-dashboard',
       },
