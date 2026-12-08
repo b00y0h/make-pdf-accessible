@@ -106,6 +106,21 @@ const VARIABLES = [
   'MARKETING_CHECKOUT_BASE_URL',
 ];
 const SUFFIXES = ['DEV', 'STAGING', 'PROD'];
+const TOKENS = [
+  'MARKETING_CF_ANALYTICS_TOKEN',
+  'MARKETING_GOOGLE_SITE_VERIFICATION',
+  'MARKETING_BING_SITE_VERIFICATION',
+];
+const NO_TOKENS = {
+  NEXT_PUBLIC_CF_ANALYTICS_TOKEN: '',
+  NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION: '',
+  NEXT_PUBLIC_BING_SITE_VERIFICATION: '',
+};
+const TOKEN_VALUES = {
+  MARKETING_CF_ANALYTICS_TOKEN: '0123456789abcdef0123456789abcdef',
+  MARKETING_GOOGLE_SITE_VERIFICATION: 'abcDEF123_-xyzXYZ7890abcdEFGH',
+  MARKETING_BING_SITE_VERIFICATION: '0123456789ABCDEF0123456789ABCDEF',
+};
 
 describe('Resolve environment step (AC-1, AC-2)', () => {
   const resolve = step('Resolve environment');
@@ -137,6 +152,7 @@ describe('Resolve environment step (AC-1, AC-2)', () => {
       NEXT_PUBLIC_APP_URL: 'https://dashboard.makepdfaccessible.com',
       // No checkout in prod yet: the Starter button asks for a pilot.
       NEXT_PUBLIC_CHECKOUT_BASE_URL: '',
+      ...NO_TOKENS,
     });
     assert.equal(r.githubOutput.environment, 'prod');
   });
@@ -151,10 +167,50 @@ describe('Resolve environment step (AC-1, AC-2)', () => {
         NEXT_PUBLIC_API_BASE_URL: `https://pdf-accessibility-${env}-api.pdf-accessible-nonprod.workers.dev`,
         NEXT_PUBLIC_APP_URL: `https://dashboard-${env}.makepdfaccessible.com`,
         NEXT_PUBLIC_CHECKOUT_BASE_URL: `https://pdf-accessibility-${env}-pipeline.pdf-accessible-nonprod.workers.dev`,
+        ...NO_TOKENS,
       });
       assert.equal(r.githubOutput.environment, env);
     });
   }
+
+  test('maps the analytics and verification tokens into the step env', () => {
+    for (const name of TOKENS)
+      assert.equal(resolve.env[name], `\${{ vars.${name} }}`, name);
+  });
+
+  test('prod passes the analytics and verification tokens through', () => {
+    const r = dispatch('prod', TOKEN_VALUES);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(
+      r.githubEnv.NEXT_PUBLIC_CF_ANALYTICS_TOKEN,
+      TOKEN_VALUES.MARKETING_CF_ANALYTICS_TOKEN
+    );
+    assert.equal(
+      r.githubEnv.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION,
+      TOKEN_VALUES.MARKETING_GOOGLE_SITE_VERIFICATION
+    );
+    assert.equal(
+      r.githubEnv.NEXT_PUBLIC_BING_SITE_VERIFICATION,
+      TOKEN_VALUES.MARKETING_BING_SITE_VERIFICATION
+    );
+  });
+
+  for (const env of ['dev', 'staging']) {
+    test(`${env} never gets analytics or verification tokens`, () => {
+      const r = dispatch(env, TOKEN_VALUES);
+      assert.equal(r.status, 0, r.stderr);
+      for (const [key, value] of Object.entries(NO_TOKENS))
+        assert.equal(r.githubEnv[key], value, key);
+    });
+  }
+
+  test('refuses a token that could inject into GITHUB_ENV', () => {
+    const r = dispatch('prod', {
+      MARKETING_CF_ANALYTICS_TOKEN: 'abc\nNODE_OPTIONS=--require=/tmp/x',
+    });
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /MARKETING_CF_ANALYTICS_TOKEN may contain only/);
+  });
 
   test('the per-environment variable wins over the unsuffixed one', () => {
     const r = dispatch('staging', {
