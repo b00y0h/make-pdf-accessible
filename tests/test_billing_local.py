@@ -371,3 +371,79 @@ def test_a_purchase_creates_the_tenant_counts_pages_and_meters_overage(
     assert status == 200 and body["tenant_id"] == tenant_id
     [tenant] = query(tenant_id, "SELECT plan FROM tenants")
     assert tenant.plan == "free"
+
+
+def _job(auth: dict[str, str], pdf: bytes, name: str) -> tuple[int, dict[str, Any]]:
+    """Upload a PDF and wait for its job to end: (upload status, final job or error)."""
+    status, _, raw = _request(
+        "POST",
+        "/v1/jobs",
+        pdf,
+        {**auth, "content-type": "application/pdf", "x-filename": name},
+    )
+    body = json.loads(raw)
+    if status != 202:
+        return status, body
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
+        _, _, raw = _request("GET", f"/v1/jobs/{body['id']}", headers=auth)
+        body = json.loads(raw)
+        if body["status"] in TERMINAL:
+            break
+        time.sleep(1)
+    return status, body
+
+
+def test_the_free_plan_stops_at_50_pages() -> None:
+    """Free tenants get 50 pages: a job past them fails before any page is worked on,
+    and once they are used an upload is refused with 402 at once."""
+    tenant_id = str(uuid.uuid4())
+    query(
+        tenant_id,
+        "INSERT INTO tenants (id, slug, name, kind, plan, status)"
+        " VALUES (:t, :s, 'Free College', 'university', 'free', 'active')",
+        t=tenant_id,
+        s=f"free-{tenant_id[:8]}",
+    )
+    key = f"mpa_e2e_{uuid.uuid4().hex}"
+    query(
+        tenant_id,
+        "INSERT INTO api_keys (tenant_id, name, key_hash, prefix, scopes)"
+        " VALUES (:t, 'e2e', encode(sha256(convert_to(:k, 'UTF8')), 'hex'), 'mpa_e2e',"
+        " ARRAY['jobs:read','jobs:write'])",
+        t=tenant_id,
+        k=key,
+    )
+    auth = {"authorization": f"Bearer {key}"}
+    forty = (FIXTURES / "born-digital-40p.pdf").read_bytes()
+
+    def unique(pdf: bytes) -> bytes:
+        return pdf + f"\n% allowance e2e {uuid.uuid4()}\n".encode()
+
+    # 40 of 50 pages: fits.
+    status, first = _job(auth, unique(forty), "first.pdf")
+    assert (status, first["status"]) == (202, "completed"), first
+    # Another 40 would make 80: refused after split, with nothing processed.
+    status, second = _job(auth, unique(forty), "second.pdf")
+    assert (status, second["status"]) == (202, "failed"), second
+    assert second["error"]["code"] == "FREE_PAGES_USED", second
+    [tasks] = query(
+        tenant_id,
+        "SELECT count(*) AS n FROM page_tasks WHERE job_id = :j",
+        j=second["id"],
+    )
+    assert tasks.n == 0
+    # A 3-page scan still fits (43 of 50), and a failed job used nothing.
+    status, third = _job(
+        auth, unique((FIXTURES / "scanned-3p.pdf").read_bytes()), "third.pdf"
+    )
+    assert (status, third["status"]) == (202, "completed"), third
+    # With all 50 used, the next upload is refused at once.
+    query(
+        tenant_id,
+        "UPDATE jobs SET page_count = 47 WHERE id = :j",
+        j=first["id"],
+    )
+    status, refused = _job(auth, unique(forty), "fourth.pdf")
+    assert status == 402, refused
+    assert refused["error_code"] == "FREE_PAGES_USED"

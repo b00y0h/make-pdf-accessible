@@ -22,6 +22,7 @@
 //
 // Every route needs an API key or a signed-in session (auth.ts): reads need jobs:read and an
 // upload needs jobs:write. The tenant always comes from the key or the person's membership.
+import { FREE_PAGES_USED, overAllowance, pagesUsed } from './allowance.ts';
 import { Buffer } from 'node:buffer';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { withTenant } from './db.ts';
@@ -259,7 +260,8 @@ export async function submitJob(
     env,
     tenantId,
     async (tx) => {
-      const tier = tierOf(fields, env, await tenantPlan(tx, tenantId));
+      const plan = await tenantPlan(tx, tenantId);
+      const tier = tierOf(fields, env, plan);
       const documentId = await upsertDocument(tx, {
         tenantId,
         sha256,
@@ -279,7 +281,10 @@ export async function submitJob(
         );
         return { job, cacheHit: true, documentId, tier };
       }
-      // Quota and concurrent-job limits go here, after the lookup, once plan_limits exists.
+      // The free plan's pages (allowance.ts): a cache hit above is always free. The page
+      // count is not known until split, which checks again with it.
+      const refused = overAllowance(plan, await pagesUsed(tx), null);
+      if (refused) throw new HttpError(402, FREE_PAGES_USED, refused);
       const job = await insertJob(tx, { ...newJob, documentId });
       return { job, cacheHit: false, documentId, tier };
     }

@@ -59,6 +59,26 @@ Owners, admins and billing staff of a team, campus or system tenant who sign in 
 - From then on, the sign-in page asks for the code after the password. A code that isn't 6 digits is tried as a backup code.
 - These are BetterAuth's `twoFactor` plugin tables (migration `0015_two_factor`). Locally, `mpa-db setup` turns the demo owner's two-step sign-in off again, so `make local-sso-e2e` can enrol each run.
 
+## The dashboard
+
+The dashboard (`dashboard/`, Next.js on :3001) has no accounts or sessions of its own. Its
+middleware passes the browser's cookie to the auth Worker's `GET /v1/session`
+(`dashboard/src/lib/session.ts`); anyone not signed in goes to the auth Worker's `/sign-in` with
+`?redirect=` back to the page they wanted, so campus SSO, passwords and two-step codes all work
+there. Client components read the same answer from the dashboard's `/api/session`, and
+`/api/sign-out` signs out on the auth Worker.
+
+- **Cookies.** Locally everything is on `localhost`, and cookies ignore the port, so the cookie set
+  on :8788 reaches :3001. Deployed, the dashboard and the sign-in address must share a parent
+  domain and the auth Worker must set `COOKIE_DOMAIN` to it; `workers.dev` is a public suffix, so a
+  dashboard there can't see the cookie.
+- **The way back.** The auth Worker returns only to origins in its `TRUSTED_ORIGINS`, so the
+  dashboard's address (`NEXT_PUBLIC_APP_URL`) must be listed.
+- **Platform admins.** The costs and all-users screens are for the operators named in
+  `DASHBOARD_ADMIN_EMAILS`. Owning or administering a tenant does not open them.
+- **Settings.** `AUTH_URL` (where the dashboard's server asks), `NEXT_PUBLIC_SIGN_IN_URL` (where
+  browsers sign in, if different), `NEXT_PUBLIC_APP_URL`, `DASHBOARD_ADMIN_EMAILS`.
+
 ## Set up SSO for a campus (the admin API)
 
 All routes need a signed-in owner or admin of the tenant. `:t` is the tenant id.
@@ -103,6 +123,6 @@ Microsoft's sign-in page needs its CDN hosts, so this runs on a developer machin
 
 - The auth Worker needs Hyperdrive as `auth_rw`. Enable the role once per Neon branch with `AUTH_RW_PASSWORD=… mpa-db set-app-password --role auth_rw`.
 - Its secrets are `BETTER_AUTH_SECRET`, `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERTIFICATE`.
-- `AUTH_BASE_URL` is the `auth.` hostname, `COOKIE_DOMAIN` is the parent domain, and `TRUSTED_ORIGINS` lists the dashboard and console.
-- The jobs API gets the `AUTH` service binding and `AUTH_URL`.
-- The Alchemy resources for this are a follow-up (ADR-0007).
+- Sign-in is served on the app's own origin. The pipeline Worker forwards `/sign-in`, `/account`, `/billing/claim`, `/api/auth/*`, `/v1/session`, `/v1/sign-in/discover`, `/v1/billing/claim` and `/v1/tenants*` to the auth Worker over the `AUTH` service binding (`workers/pipeline/src/authproxy.ts`). As a result, the session cookie is set on the same host as the WordPress connect page and the billing claim. Two `workers.dev` hosts can't share a cookie, because `workers.dev` is a public suffix.
+- So in nonprod, `AUTH_BASE_URL` and the pipeline's `AUTH_URL` are both the pipeline Worker's `workers.dev` URL. SAML and OIDC callbacks live under that origin too. On a custom domain, `COOKIE_DOMAIN` can still share the session with sibling hosts such as the dashboard.
+- The Alchemy resources are `infra/alchemy/src/platform/auth.ts` (Worker, Hyperdrive, `BETTER_AUTH_SECRET`). `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERTIFICATE` are still to come.

@@ -9,18 +9,21 @@ import { GET as summaryHandler } from '../costs/summary/route';
 import { GET as servicesHandler } from '../costs/services/route';
 import { GET as forecastHandler } from '../costs/forecast/route';
 
-// Mock better-auth for testing
-jest.mock('better-auth', () => ({
-  betterAuth: () => ({
-    api: {
-      getSession: jest.fn(() =>
-        Promise.resolve({
-          user: { role: 'admin', id: 'test-user' },
-          session: { id: 'test-session', userId: 'test-user' },
-        })
-      ),
-    },
-  }),
+// A signed-in platform admin, as the auth Worker would answer
+jest.mock('@/lib/session', () => ({
+  sessionFromHeaders: jest.fn(() =>
+    Promise.resolve({
+      user: {
+        id: 'test-user',
+        email: 'ops@example.com',
+        name: null,
+        role: 'admin',
+      },
+      memberships: [],
+      active: null,
+      expiresAt: null,
+    })
+  ),
 }));
 
 describe('Cost API Contract Tests', () => {

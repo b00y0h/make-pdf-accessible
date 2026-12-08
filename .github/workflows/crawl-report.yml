@@ -1,0 +1,36 @@
+name: Crawl report
+
+# A crawl's progress, failures, inventory and triage from a deployed database, as the job
+# summary (scripts/ops/crawl_report.py). Manual only; reads, never writes.
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment
+        type: choice
+        options: [dev, staging]
+        default: dev
+      crawl_id:
+        description: The crawl's id
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}-infrastructure
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Report
+        env:
+          DATABASE_MIGRATOR_URL: ${{ secrets.DATABASE_MIGRATOR_URL }}
+          CRAWL_ID: ${{ inputs.crawl_id }}
+        run: |
+          python -m pip install --quiet ./services/db
+          python scripts/ops/crawl_report.py "$CRAWL_ID" | tee -a "$GITHUB_STEP_SUMMARY"

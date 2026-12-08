@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { headers } from 'next/headers';
-import { auth } from '@/lib/auth-server';
+import { sessionFromHeaders } from '@/lib/session';
 import { createAthenaQueryService } from '@/lib/costs/athena-client';
 import { type CostFilters } from '@/lib/costs/types';
 
 export async function GET(request: NextRequest) {
   try {
-    // Check authentication and admin role using better-auth
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
+    // Signed in (auth Worker) and a platform admin (DASHBOARD_ADMIN_EMAILS)
+    const session = await sessionFromHeaders(await headers());
 
     if (!session?.user) {
       return NextResponse.json(
@@ -18,7 +16,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    if ((session.user as any).role !== 'admin') {
+    if (session.user.role !== 'admin') {
       return NextResponse.json(
         { error: 'Admin access required' },
         { status: 403 }
