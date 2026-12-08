@@ -147,7 +147,7 @@ export function SiteHeader() {
           <a href={SITE.appUrl} className={navLink}>
             Sign in
           </a>
-          <ButtonLink href="/pilot/">Request a pilot</ButtonLink>
+          <ButtonLink href="/pilot/">Join the pilot</ButtonLink>
         </div>
 
         <div ref={mobile.ref} className="lg:hidden">
@@ -218,7 +218,7 @@ export function SiteHeader() {
                     ))}
                   </ul>
                   <ButtonLink href="/pilot/" className="mt-8 w-full sm:w-auto">
-                    Request a pilot
+                    Join the pilot
                   </ButtonLink>
                 </div>
               </Container>
