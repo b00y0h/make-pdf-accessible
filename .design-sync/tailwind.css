@@ -1,0 +1,23 @@
+/* Design-sync stylesheet: the marketing site's own globals.css, compiled by Tailwind for the
+   design system bundle. Built by .design-sync/build.mjs; never shipped to the site. */
+@import url('https://fonts.googleapis.com/css2?family=Besley:ital,wght@0,400..900;1,400..900&family=Public+Sans:ital,wght@0,100..900;1,100..900&display=swap');
+@import '../apps/marketing/src/app/globals.css';
+
+/* Classes come from the site's components and pages and from the authored previews. */
+@source '../apps/marketing/src';
+@source './previews';
+
+/* Layout glue a design agent reaches for, kept in the bundle even if the site does not use it. */
+@source inline('{sm:,md:,lg:,}{p,px,py,pt,pb,pl,pr,m,mx,my,mt,mb,gap,gap-x,gap-y,space-y,space-x}-{0,1,2,3,4,5,6,8,10,12,16,20,24}');
+@source inline('{sm:,md:,lg:,}{grid-cols,col-span}-{1,2,3,4,5,6,12}');
+@source inline('{sm:,md:,lg:,}{flex,grid,block,hidden,inline-flex,flex-col,flex-row,flex-wrap,items-center,items-start,justify-between,justify-center}');
+@source inline('{hover:,}{bg,text,border}-{bg,surface,ink,muted,line,field,accent,accent-strong,accent-ink,tint,warn,ok,highlight,highlight-ink}');
+@source inline('{sm:,lg:,}text-{sm,base,lg,xl,2xl,lede,title,headline,hero}');
+@source inline('font-{display,sans,mono,normal,medium,semibold,bold}');
+@source inline('max-w-{content,copy} rounded{,-sm,-md,-lg} border{,-t,-b,-l,-r} shadow-sm w-full');
+
+/* next/font sets these on <html> in the site; outside Next the families load from Google Fonts. */
+:root {
+  --font-besley: 'Besley';
+  --font-public-sans: 'Public Sans';
+}
