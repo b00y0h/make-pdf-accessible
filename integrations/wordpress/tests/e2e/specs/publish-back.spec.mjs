@@ -44,8 +44,21 @@ async function apiLog() {
 async function makeAccessible(page, id) {
   await page.goto('/wp-admin/upload.php?mode=list');
   const row = page.locator(`#post-${id}`);
-  await row.hover();
-  await row.getByRole('link', { name: 'Make accessible' }).click();
+  const button = row.locator('.column-make_pdf_accessible a.button');
+  // On failure, say what the row holds and whether the column is shown.
+  const seen = await row.evaluate((tr) => {
+    const td = tr.querySelector('.column-make_pdf_accessible');
+    return {
+      column: td ? getComputedStyle(td).display : 'missing',
+      viewport: window.innerWidth,
+      cells: [...tr.children].map(
+        (c) => `${c.className}: ${getComputedStyle(c).display}`
+      ),
+      html: td ? td.innerHTML.slice(0, 300) : '',
+    };
+  });
+  await expect(button, JSON.stringify(seen)).toBeVisible({ timeout: 10_000 });
+  await button.click();
   await expect(page.locator('.notice-success')).toContainText('Sent 1 PDF');
 }
 
