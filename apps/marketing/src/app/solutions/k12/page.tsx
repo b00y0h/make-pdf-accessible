@@ -96,7 +96,7 @@ export default function K12Page() {
               href={articleHref('title-ii-pdf-requirements')}
               className="text-link font-semibold"
             >
-              ADA Title II and PDFs: what the rule requires
+              ADA Title II accessibility requirements for PDFs
             </Link>
             <p className="mt-1 text-muted">
               The standard, the deadlines, and what a compliant PDF needs.

@@ -110,7 +110,7 @@ export default function TitleIIPdfRequirementsPage() {
         small entity guide walks through each case.
       </p>
 
-      <h2>What the standard asks of a PDF</h2>
+      <h2>Title II accessibility requirements for a PDF</h2>
       <p>
         The rule adopts the Web Content Accessibility Guidelines (WCAG) 2.1,
         Levels A and AA. WCAG was written for web pages, but its success

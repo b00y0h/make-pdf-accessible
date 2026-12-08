@@ -13,9 +13,9 @@ export type Article = {
 export const ARTICLES: readonly Article[] = [
   {
     slug: 'title-ii-pdf-requirements',
-    title: 'ADA Title II and PDFs: what the rule requires',
+    title: 'ADA Title II accessibility requirements for PDFs',
     description:
-      'Which PDFs a public entity must make meet WCAG 2.1 AA under the DOJ Title II rule: the 2027 and 2028 deadlines, the five exceptions, and where to start.',
+      'The ADA Title II accessibility requirements for PDFs: WCAG 2.1 AA, the 2027 and 2028 deadlines, the five exceptions, and where to start.',
     published: '2026-12-08',
     updated: '2026-12-08',
   },
