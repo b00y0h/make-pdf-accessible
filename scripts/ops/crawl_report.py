@@ -167,10 +167,14 @@ def report(conn: Any, crawl_id: UUID) -> str:
     out.append(_table([list(r) for r in decisions], ["decision", "PDFs", "pages"]))
     top = conn.execute(
         text(
-            "SELECT url, page_count, decision, priority, inbound_page_count"
-            " FROM inventory_items WHERE site_id = :s AND removed_at IS NULL"
+            # Counted from inventory_links: inbound_page_count was left at 0 by
+            # crawls before the crawler kept it up to date.
+            "SELECT url, page_count, decision, priority,"
+            " (SELECT count(*) FROM inventory_links l"
+            "  WHERE l.inventory_item_id = i.id) AS inbound"
+            " FROM inventory_items i WHERE site_id = :s AND removed_at IS NULL"
             " AND NOT ('external' = ANY(source_flags))"
-            " ORDER BY priority NULLS LAST, inbound_page_count DESC, url LIMIT 25"
+            " ORDER BY priority NULLS LAST, inbound DESC, url LIMIT 25"
         ),
         {"s": site},
     ).all()
