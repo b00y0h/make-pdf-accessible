@@ -15,4 +15,6 @@ export const ROUTES = [
   '/accessibility/',
   '/security/',
   '/bot/',
+  '/resources/',
+  '/resources/title-ii-pdf-requirements/',
 ] as const;

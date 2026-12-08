@@ -16,7 +16,9 @@
         "/trust/",
         "/accessibility/",
         "/security/",
-        "/bot/"
+        "/bot/",
+        "/resources/",
+        "/resources/title-ii-pdf-requirements/"
       ],
       "numberOfRuns": 2
     },
