@@ -199,7 +199,6 @@ writeFileSync(
 const blueprint = {
   $schema: 'https://playground.wordpress.net/blueprint-schema.json',
   landingPage: '/wp-admin/upload.php?mode=list',
-  login: true,
   steps: [
     {
       step: 'defineWpConfigConsts',
@@ -269,7 +268,7 @@ child.stdout.on('data', (chunk) => {
   if (announced || !/Ready!/.test(String(chunk))) return;
   announced = true;
   console.log(`
-  Local WordPress is running. Sign in as admin / password if asked.
+  Local WordPress is running. Sign in as admin / password.
 
     Media Library   ${site}/wp-admin/upload.php?mode=list   (hover a PDF: "Make accessible")
     PDF Inventory   ${site}/wp-admin/upload.php?page=make-pdf-accessible-inventory

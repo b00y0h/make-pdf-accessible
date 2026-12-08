@@ -99,7 +99,8 @@ The PDF inventory and Markdown features don't use any external service.
 == Changelog ==
 
 = 1.3.0 =
-* New: "Make accessible" on any PDF in the Media Library, one at a time or in bulk, with a connector key from your dashboard.
+* New: "Make accessible" on any PDF in the Media Library, with a connector key from your dashboard: a button on the file's screen, and one that appears when you select files in the list or grid.
+* New: an Accessibility column in the Media Library list, and a "PDFs" type filter.
 * New: when a PDF is ready, replace it with its accessible version at the same address, or make a page from it (draft or published) that links the original as a download.
 * New: publishing that page sends visitors from the PDF's old address to it with a 301.
 * New: signed webhook receiver (`X-MPA-Signature`), with a five-minute check of running jobs as a fallback.

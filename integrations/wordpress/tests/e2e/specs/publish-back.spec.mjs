@@ -178,3 +178,79 @@ test('the webhook accepts only signed, fresh requests', async () => {
   expect((await send(sign(now - 600))).status()).toBe(401);
   expect((await send('t=1, v1=00')).status()).toBe(401);
 });
+
+test('the Media Library filters to PDFs and shows each one’s status', async ({
+  page,
+}) => {
+  await logIn(page);
+  await page.goto('/wp-admin/upload.php?mode=list');
+  await page
+    .locator('#attachment-filter')
+    .selectOption('post_mime_type:application/pdf');
+  await page.locator('#post-query-submit').click();
+  await expect(page).toHaveURL(
+    /attachment-filter=post_mime_type%3Aapplication%2Fpdf/
+  );
+  const rows = page.locator('#the-list tr');
+  expect(await rows.count()).toBeGreaterThan(0);
+  for (const name of await rows.locator('.filename').allInnerTexts()) {
+    expect(name).toMatch(/\.pdf\s*$/);
+  }
+  await expect(page.locator('thead th.column-make_pdf_accessible')).toHaveText(
+    'Accessibility'
+  );
+});
+
+test('selected PDFs are sent from the button that appears in the list view', async ({
+  page,
+}) => {
+  await visitor.get('/?e2e_api_log=clear');
+  await setOption(visitor, 'make_pdf_accessible_publish_policy', 'replace_pdf');
+  const first = await upload('e2e-selected-one');
+  const second = await upload('e2e-selected-two');
+  await logIn(page);
+  await page.goto('/wp-admin/upload.php?mode=list');
+  const button = page.locator('#posts-filter .make-pdf-accessible-selected');
+  await expect(button).toBeHidden();
+  await page.locator(`#cb-select-${first.id}`).check();
+  await page.locator(`#cb-select-${second.id}`).check();
+  await expect(button).toHaveText('Make 2 selected PDFs accessible');
+  await button.click();
+  await expect(page.locator('.notice-success')).toContainText('Sent 2 PDF');
+  // Sent during the request, not left to WP-Cron.
+  expect((await apiLog()).filter((c) => c.path === '/v1/jobs')).toHaveLength(2);
+  expect((await state(first.id)).status).toBe('queued');
+});
+
+test('the file’s edit screen has a button that sends it and comes back', async ({
+  page,
+}) => {
+  await visitor.get('/?e2e_api_log=clear');
+  const pdf = await upload('e2e-edit-screen');
+  await logIn(page);
+  await page.goto(`/wp-admin/post.php?post=${pdf.id}&action=edit`);
+  await expect(page.getByText('Not sent yet.')).toBeVisible();
+  await page.getByRole('link', { name: 'Make accessible' }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`post\\.php\\?post=${pdf.id}&action=edit`)
+  );
+  await expect(page.locator('.notice-success')).toContainText('Sent 1 PDF');
+  await expect(page.getByText('Waiting to be sent')).toBeVisible();
+});
+
+test('the grid view’s Bulk select offers a Make accessible button', async ({
+  page,
+}) => {
+  await visitor.get('/?e2e_api_log=clear');
+  const pdf = await upload('e2e-grid');
+  await logIn(page);
+  await page.goto('/wp-admin/upload.php?mode=grid');
+  await page.locator('.select-mode-toggle-button').click();
+  const button = page.locator('.media-toolbar .make-pdf-accessible-selected');
+  await expect(button).toBeHidden();
+  await page.locator(`.attachments li[data-id="${pdf.id}"]`).click();
+  await expect(button).toHaveText('Make 1 selected PDF accessible');
+  await button.click();
+  await expect(page.locator('.notice-success')).toContainText('Sent 1 PDF');
+  expect((await apiLog()).filter((c) => c.path === '/v1/jobs')).toHaveLength(1);
+});
