@@ -7,6 +7,8 @@
 //
 // The demo owner (demo@example.com) creates both and stays their owner. Idempotent: run it
 // again and it changes nothing. Usage: node scripts/seed-local-sso.mjs [auth base URL]
+import { createHmac } from 'node:crypto';
+
 const BASE =
   process.argv[2] ?? process.env.MPA_AUTH_URL ?? 'http://localhost:8788';
 const KEYCLOAK = process.env.MPA_KEYCLOAK_URL ?? 'http://localhost:8180';
@@ -40,6 +42,53 @@ function must(result, what, ok = [200, 201, 204]) {
     );
   }
   return result.data;
+}
+
+// A TOTP code (RFC 6238: SHA-1, 6 digits, 30 s) for a base32 key (as in e2e-sso.mjs).
+function totp(base32, at = Date.now()) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of base32.replace(/=+$/, '').toUpperCase())
+    bits += alphabet.indexOf(ch).toString(2).padStart(5, '0');
+  const key = Buffer.from(
+    (bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2))
+  );
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0xf;
+  const code = (mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+  return String(code).padStart(6, '0');
+}
+
+const DEMO_PASSWORD = 'demo-password-1';
+
+// Owners of paid tenants must turn on two-step sign-in before they may change anything
+// (identity.ts mfaRequired). The seed turns it on for the demo owner while it works and
+// off again afterwards, so the demo account (and the e2e enrolment check) starts as
+// `make db-setup` left it. Returns whether it turned it on.
+async function enrolWhileSeeding() {
+  const session = must(await call('GET', '/v1/session'), 'read the session');
+  if (!session.mfa?.required) return false;
+  if (session.mfa.enabled) {
+    throw new Error(
+      'the demo owner already has two-step sign-in on; run `make db-setup` to reset it'
+    );
+  }
+  const { totpURI } = must(
+    await call('POST', '/api/auth/two-factor/enable', {
+      password: DEMO_PASSWORD,
+    }),
+    'turn on two-step sign-in'
+  );
+  const secret = new URL(totpURI).searchParams.get('secret');
+  must(
+    await call('POST', '/api/auth/two-factor/verify-totp', {
+      code: totp(secret),
+    }),
+    'confirm the two-step code'
+  );
+  return true;
 }
 
 const CAMPUSES = [
@@ -137,10 +186,26 @@ async function main() {
   must(
     await call('POST', '/api/auth/sign-in/email', {
       email: 'demo@example.com',
-      password: 'demo-password-1',
+      password: DEMO_PASSWORD,
     }),
     'sign in as the demo owner (run `make db-setup` first)'
   );
+  const enrolled = await enrolWhileSeeding();
+  try {
+    await seedCampuses();
+  } finally {
+    if (enrolled) {
+      must(
+        await call('POST', '/api/auth/two-factor/disable', {
+          password: DEMO_PASSWORD,
+        }),
+        'turn two-step sign-in off again'
+      );
+    }
+  }
+}
+
+async function seedCampuses() {
   const { tenants } = must(await call('GET', '/v1/tenants'), 'list tenants');
 
   for (const campus of CAMPUSES) {
