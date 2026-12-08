@@ -1,0 +1,50 @@
+{
+  "remediate": {
+    "file": "src/remediate.ts",
+    "params": "RemediateParams",
+    "steps": [
+      "do: compare *",
+      "do: evidence",
+      "do: export html",
+      "do: fail",
+      "do: finish",
+      "do: merge",
+      "do: page *",
+      "do: page * compare *",
+      "do: page * compare * failed",
+      "do: page * describe",
+      "do: page * describe failed",
+      "do: page * failed",
+      "do: page * ocr",
+      "do: page * ocr failed",
+      "do: split",
+      "do: start",
+      "do: validate"
+    ],
+    "fields": [
+      "debugFailPages?",
+      "documentId",
+      "jobId",
+      "lang",
+      "profile",
+      "recipe",
+      "sha256",
+      "tenantId",
+      "tier",
+      "title"
+    ],
+    "retired": []
+  },
+  "crawl": {
+    "file": "src/crawl.ts",
+    "params": "CrawlParams",
+    "steps": [
+      "do: announce drift",
+      "do: batch *",
+      "do: mark failed",
+      "do: triage *"
+    ],
+    "fields": ["crawlId", "maxPages", "tenantId"],
+    "retired": []
+  }
+}

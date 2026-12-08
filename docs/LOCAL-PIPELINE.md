@@ -155,6 +155,14 @@ make local-e2e
 
 It checks Pipeline Spec 5's acceptance criteria against the running stack: a 40-page PDF completes with 40 succeeded pages, page concurrency stays within the tier's limit, a page that fails every attempt makes the job `partial`, a second upload of the same bytes is a cache hit with no Workflow, encrypted and non-PDF uploads are refused, the job carries the veraPDF report and a signed evidence pack, and a scanned document gets OCR on its text page and review-flagged alt text on its picture page. It also crawls the crawler's fixture site through the `crawl` Workflow (50 documents), cancels a second crawl, and checks that a site runs one crawl at a time.
 
+## Deploys never fail running work
+
+A long job or crawl must survive a deploy and carry on where it was. Three things keep it so:
+
+- **The Python services drain.** On SIGTERM (Cloudflare's signal when it replaces a Container) the pipeline and crawler servers finish the requests they are running, answer new ones `503 DRAINING`, and then exit (`drain.py` in each service; `DRAIN_TIMEOUT_SECONDS`, default 840, under Cloudflare's 15 minutes).
+- **The Worker waits out restarts.** `callPipeline` and `callCrawler` resend a request that met a draining, starting or disconnected Container, or a Durable Object reset by a deploy, inside the same step attempt (`workers/pipeline/src/restarts.ts`), so a deploy costs no step retry. `make local-e2e` restarts both services in the middle of a job and of a crawl (`tests/test_restarts_local.py`, Linux only).
+- **Running Workflows keep their contract.** An instance started before a deploy goes on with the new code and finds its finished steps by name. `workers/pipeline/workflow-contract.json` records every step name and parameter of the `remediate` and `crawl` Workflows, and `pnpm check` fails when a change renames or drops a step, or adds a required parameter. Keep old step names (or list them under `retired` once no instance can still use them), make new parameters optional, and record additions with `UPDATE_WORKFLOW_CONTRACT=1 pnpm test`. A step's saved result is also handed to the new code as it was, so read older result shapes too when you change one.
+
 ## OCR and alt text
 
 Pages with no text layer go through OCRmyPDF and Tesseract first (no Ghostscript: plain PDF output, pdfium rasteriser). The recognised paragraphs go to the engine with the page, so a scanned page is tagged as text rather than as one image. Pages whose mean word confidence is under `OCR_REVIEW_CONFIDENCE` (0.85), or where OCR found no words, get an `ocr_page` review item.
