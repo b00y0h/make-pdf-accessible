@@ -75,8 +75,9 @@ export interface EnvironmentConfig {
     readonly scriptSrc: readonly string[];
   };
   /**
-   * Default page steps in flight per job, by tenant tier, until `plan_limits.page_concurrency`
-   * exists (Pipeline specs, ADR-0002). Free jobs run small documents only.
+   * Page steps in flight per job, by tenant tier, for a job split before the Worker read
+   * `plan_limits.page_concurrency` (services/db 0016, the source now; keep the two equal).
+   * Pipeline specs, ADR-0002.
    */
   readonly pageConcurrencyByTier: Readonly<Record<Tier, number>>;
   /** Instance size and ceiling for each Container class. */

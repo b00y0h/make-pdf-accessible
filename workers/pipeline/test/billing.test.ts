@@ -82,9 +82,8 @@ describe('webhook signatures', () => {
 describe('the Starter plan', () => {
   const starter = SELF_SERVE.starter!;
 
-  it('matches the pricing review: 1,500 pages a year, monthly or yearly', () => {
+  it('matches the pricing review: monthly or yearly prices', () => {
     expect(starter.tier).toBe('starter');
-    expect(starter.allowancePages).toBe(1500);
     expect(starter.base).toEqual({
       month: 'starter_monthly',
       year: 'starter_yearly',

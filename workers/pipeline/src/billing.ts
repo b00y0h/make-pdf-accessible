@@ -19,6 +19,7 @@ import { HttpError, json } from './api.ts';
 import { authenticate, requirePermission } from './auth.ts';
 import { type Tx, withLookup, withTenant } from './db.ts';
 import type { Env, Tier } from './env.ts';
+import { planLimits } from './limits.ts';
 import { linkAllowed } from './links.ts';
 import {
   type Params,
@@ -37,8 +38,6 @@ export interface PlanPrices {
   base: Record<Interval, string>;
   /** Lookup keys of its metered overage price: Stripe wants one interval per subscription. */
   overage: Record<Interval, string>;
-  /** Pages included per year, whichever interval is billed. */
-  allowancePages: number;
 }
 
 /** Plans sold through Checkout. Team, Campus and Enterprise are sold by invoice for now. */
@@ -47,7 +46,6 @@ export const SELF_SERVE: Record<string, PlanPrices> = {
     tier: 'starter',
     base: { month: 'starter_monthly', year: 'starter_yearly' },
     overage: { month: 'starter_overage', year: 'starter_overage_yearly' },
-    allowancePages: 1500,
   },
 };
 
@@ -360,7 +358,8 @@ async function applySubscription(
       sub.status,
       periodEnd,
       Boolean(sub.cancel_at_period_end),
-      plan?.allowancePages ?? 0,
+      // Pages included per year, whichever interval is billed (plan_limits).
+      plan ? (await planLimits(tx, plan.tier)).includedPages : 0,
     ]
   );
   await tx.query(
