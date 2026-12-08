@@ -18,7 +18,6 @@ from moto.moto_server import threaded_moto_server
 from moto.moto_server.werkzeug_app import DomainDispatcherApplication
 from moto.server import ThreadedMotoServer
 
-
 # IAM Roles Anywhere (account stack trust anchor, platform stack profiles): moto has no backend
 # for it. Answer its list calls with nothing and every read with "not found".
 _ROLES_ANYWHERE_LISTS = {
