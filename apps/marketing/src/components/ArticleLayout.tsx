@@ -108,14 +108,18 @@ export function ArticleLayout({
       <Container className="py-14 lg:py-20">
         <article className="record-copy max-w-copy">
           {children}
-          <h2>Sources</h2>
-          <ul>
-            {sources.map((source) => (
-              <li key={source.href}>
-                <a href={source.href}>{source.label}</a>
-              </li>
-            ))}
-          </ul>
+          {sources.length > 0 ? (
+            <>
+              <h2>Sources</h2>
+              <ul>
+                {sources.map((source) => (
+                  <li key={source.href}>
+                    <a href={source.href}>{source.label}</a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : null}
           <p className="text-sm text-muted">
             This guide explains the rule; it is not legal advice. Confirm how it
             applies to your organization with your counsel.
