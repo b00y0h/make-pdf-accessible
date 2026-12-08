@@ -12,6 +12,12 @@ import {
   type WorkflowStep,
   type WorkflowStepConfig,
 } from 'cloudflare:workers';
+import {
+  FREE_PAGES_USED,
+  lockPlan,
+  overAllowance,
+  pagesUsed,
+} from './allowance.ts';
 import { type Tx, withTenant } from './db.ts';
 import {
   type Env,
@@ -273,6 +279,14 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             )
           );
           await db(async (tx) => {
+            // The free plan's pages (allowance.ts), with the tenant locked so concurrent
+            // jobs are checked one after the other. Nothing is processed past it.
+            const refused = overAllowance(
+              await lockPlan(tx, p.tenantId),
+              await pagesUsed(tx, p.jobId),
+              body.pages
+            );
+            if (refused) throw permanent(FREE_PAGES_USED, refused);
             await insertPageTasks(tx, p.tenantId, p.jobId, body.pages);
             await updateJob(tx, p.jobId, {
               status: 'processing_pages',
