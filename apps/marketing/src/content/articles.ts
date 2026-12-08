@@ -27,6 +27,14 @@ export const ARTICLES: readonly Article[] = [
     published: '2026-12-08',
     updated: '2026-12-08',
   },
+  {
+    slug: 'how-to-test-pdf-accessibility',
+    title: 'How to test a PDF for accessibility',
+    description:
+      'Test a PDF for accessibility in four steps: quick triage, a checker such as PAC or Acrobat, manual checks, and a screen reader pass.',
+    published: '2026-12-08',
+    updated: '2026-12-08',
+  },
 ] as const;
 
 export const articleHref = (slug: string) => `/resources/${slug}/`;
