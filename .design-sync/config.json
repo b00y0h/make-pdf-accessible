@@ -1,0 +1,111 @@
+{
+  "pkg": "mpa-marketing",
+  "globalName": "MakePdfAccessible",
+  "shape": "package",
+  "buildCmd": "node .design-sync/build.mjs",
+  "srcDir": "src/components",
+  "tsconfig": "tsconfig.json",
+  "cssEntry": ".next/design-sync/styles.css",
+  "componentSrcMap": {
+    "CloudflareAnalytics": null
+  },
+  "extraEntries": [
+    "../../../../.design-sync/shims/process-env.js"
+  ],
+  "overrides": {
+    "Section": {
+      "cardMode": "column",
+      "viewport": "1280x700"
+    },
+    "SiteHeader": {
+      "cardMode": "column",
+      "viewport": "1280x400"
+    },
+    "PageHeader": {
+      "cardMode": "column",
+      "viewport": "1280x800"
+    },
+    "SiteFooter": {
+      "cardMode": "column",
+      "viewport": "1280x800"
+    },
+    "ArticleLayout": {
+      "cardMode": "column",
+      "viewport": "1280x2000"
+    },
+    "SolutionPage": {
+      "cardMode": "column",
+      "viewport": "1280x2600"
+    },
+    "EvidenceRecord": {
+      "cardMode": "column",
+      "viewport": "1280x800"
+    },
+    "DeadlineTimeline": {
+      "cardMode": "column",
+      "viewport": "1280x800"
+    },
+    "ExceptionsDiagram": {
+      "cardMode": "column",
+      "viewport": "1280x1400"
+    },
+    "ProcurementTable": {
+      "cardMode": "column",
+      "viewport": "1280x800"
+    },
+    "Container": {
+      "cardMode": "column",
+      "viewport": "1280x800"
+    },
+    "LeadForm": {
+      "cardMode": "column",
+      "viewport": "900x900"
+    },
+    "PdfCheckForm": {
+      "cardMode": "column",
+      "viewport": "900x900"
+    },
+    "SiteReportForm": {
+      "cardMode": "column",
+      "viewport": "900x900"
+    },
+    "PricingCalculator": {
+      "cardMode": "column",
+      "viewport": "900x900"
+    },
+    "FormField": {
+      "cardMode": "column"
+    },
+    "Wordmark": {
+      "cardMode": "column"
+    },
+    "SkipLink": {
+      "cardMode": "single",
+      "primaryStory": "Focused"
+    }
+  },
+  "readmeHeader": ".design-sync/conventions.md",
+  "dtsPropsFor": {
+    "Button": "children: React.ReactNode; variant?: 'primary' | 'secondary'; type?: 'submit' | 'button'; disabled?: boolean; className?: string;",
+    "ButtonLink": "href: string; children: React.ReactNode; variant?: 'primary' | 'secondary'; className?: string;",
+    "Container": "children: React.ReactNode; className?: string;",
+    "Section": "id: string; title: string; lede?: React.ReactNode; children: React.ReactNode; tone?: 'default' | 'surface'; layout?: 'stacked' | 'split';",
+    "PageHeader": "title: string; lede?: React.ReactNode; children?: React.ReactNode;",
+    "FormField": "id: string; label: string; hint?: string; error?: string; children: React.ReactNode;",
+    "LeadForm": "source: 'pilot' | 'contact';",
+    "Mark": "className?: string;",
+    "ArticleLayout": "article: { slug: string; title: string; description: string; published: string; updated: string }; lede: React.ReactNode; sources: ReadonlyArray<{ label: string; href: string }>; children: React.ReactNode;",
+    "SolutionPage": "title: string; lede: string; challenges: Array<{ title: string; text: string }>; outcomes: Array<{ title: string; text: string }>; start: { title: string; text: React.ReactNode }; children: React.ReactNode;",
+    "DeadlineTimeline": "/* no props: renders the site's own content */",
+    "EvidenceRecord": "/* no props: renders the site's own content */",
+    "ExceptionsDiagram": "/* no props: renders the site's own content */",
+    "ProcurementTable": "/* no props: renders the site's own content */",
+    "PricingCalculator": "/* no props: renders the site's own content */",
+    "SiteFooter": "/* no props: renders the site's own content */",
+    "SiteHeader": "/* no props: renders the site's own content */",
+    "SiteReportForm": "/* no props: renders the site's own content */",
+    "SkipLink": "/* no props: renders the site's own content */",
+    "Wordmark": "/* no props: renders the site's own content */",
+    "PdfCheckForm": "/* no props: renders the site's own content */"
+  }
+}
