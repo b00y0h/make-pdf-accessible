@@ -118,7 +118,7 @@ export function DeadlineTimeline() {
         {todayAt !== null ? (
           <div className="absolute top-1/2" style={{ left: `${todayAt}%` }}>
             <div className="absolute left-0 top-0 h-6 w-px -translate-x-1/2 bg-ink sm:h-9" />
-            <div className="absolute left-0 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-ink" />
+            <div className="absolute left-0 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border-2 border-ink bg-highlight" />
             <p className="absolute left-0 top-7 -translate-x-1/2 whitespace-nowrap text-[0.875rem] font-semibold sm:top-10">
               Today
             </p>

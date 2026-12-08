@@ -103,7 +103,7 @@ function Seal() {
         cx="60"
         cy="60"
         r="31"
-        className="fill-tint"
+        className="fill-highlight"
         stroke="currentColor"
         strokeWidth="1.5"
       />
@@ -120,7 +120,7 @@ function Seal() {
       <path
         d="m47 60.5 9 9 17-18"
         fill="none"
-        stroke="currentColor"
+        className="stroke-highlight-ink"
         strokeWidth="4"
         strokeLinecap="round"
         strokeLinejoin="round"

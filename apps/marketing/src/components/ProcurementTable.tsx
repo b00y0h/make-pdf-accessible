@@ -5,7 +5,7 @@ type State = 'available' | 'progress' | 'scheduled' | 'planned';
 // The status text carries the meaning; the mark beside it is a visual aid only.
 const MARK: Record<State, string> = {
   available: 'bg-accent',
-  progress: 'bg-accent/50',
+  progress: 'border border-ink bg-highlight',
   scheduled: 'border-2 border-accent',
   planned: 'border-2 border-field',
 };
