@@ -1,10 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import {
-  getSessionFromRequest,
-  validateSession,
-  isAdmin,
-} from '@/lib/auth-middleware';
+import { sessionFromHeaders, signInPageUrl } from '@/lib/session';
 
 // Routes that require authentication
 const protectedRoutes = [
@@ -72,30 +68,29 @@ export async function middleware(request: NextRequest) {
     return NextResponse.next();
   }
 
+  const back = pathname + request.nextUrl.search;
+  let session;
   try {
-    // Get session from the request using Edge Runtime compatible method
-    const session = await getSessionFromRequest(request);
-
-    // If no session and trying to access protected route, redirect to sign-in
-    if (!session || !validateSession(session)) {
-      const signInUrl = new URL('/sign-in', request.url);
-      signInUrl.searchParams.set('callbackUrl', pathname);
-      return NextResponse.redirect(signInUrl);
-    }
-
-    // Check admin access
-    if (isAdminRoute && !isAdmin(session)) {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
-    }
-
-    return NextResponse.next();
+    // The auth Worker says who this is (lib/session.ts).
+    session = await sessionFromHeaders(request.headers);
   } catch (error) {
-    console.error('Middleware error:', error);
-    // On error, redirect to sign-in
-    const signInUrl = new URL('/sign-in', request.url);
-    signInUrl.searchParams.set('callbackUrl', pathname);
-    return NextResponse.redirect(signInUrl);
+    console.error('Middleware session check failed:', error);
+    return new NextResponse('Sign-in is unavailable. Try again shortly.', {
+      status: 503,
+      headers: { 'retry-after': '30' },
+    });
   }
+
+  if (!session) {
+    return NextResponse.redirect(signInPageUrl(back));
+  }
+
+  // Platform admin screens are for the operators in DASHBOARD_ADMIN_EMAILS.
+  if (isAdminRoute && session.user.role !== 'admin') {
+    return NextResponse.redirect(new URL('/dashboard', request.url));
+  }
+
+  return NextResponse.next();
 }
 
 export const config = {
