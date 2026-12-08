@@ -14,21 +14,9 @@ import sys
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from moto.cloudfront.responses import CloudFrontResponse
-from moto.core.responses import ActionResult
 from moto.moto_server import threaded_moto_server
 from moto.moto_server.werkzeug_app import DomainDispatcherApplication
 from moto.server import ThreadedMotoServer
-
-
-def _empty_response_headers_policies(self: CloudFrontResponse) -> ActionResult:
-    return ActionResult(
-        {"ResponseHeadersPolicyList": {"MaxItems": 100, "Quantity": 0, "Items": []}}
-    )
-
-
-# CloudFront ListResponseHeadersPolicies (static-site security headers).
-CloudFrontResponse.list_response_headers_policies = _empty_response_headers_policies
 
 
 # IAM Roles Anywhere (account stack trust anchor, platform stack profiles): moto has no backend

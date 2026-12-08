@@ -1,6 +1,6 @@
-// Security headers for the marketing site. The CloudFront response headers policy
-// (static-site.ts) and the Worker's `_headers` rules (src/platform/marketing.ts) both come from
-// here, so the Worker serves exactly what the CloudFront preview served (Deployment Spec 11).
+// Security headers for the marketing site. The Worker's `_headers` rules
+// (src/platform/marketing.ts) come from here; they are the headers the retired CloudFront
+// preview sent (Deployment Spec 11).
 
 export interface CspOptions {
   /** Origin of the platform API that browser code may call (CSP connect-src, form-action). */

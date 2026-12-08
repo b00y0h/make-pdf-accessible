@@ -1,14 +1,14 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Static export: the site is served from S3 through CloudFront with no server runtime (ADR-0009).
+  // Static export: a Cloudflare Worker serves the files as static assets, with no server runtime (ADR-0013).
   output: 'export',
-  // Every route becomes <route>/index.html so S3 keys map to paths; CloudFront rewrites the slash form.
+  // Every route becomes <route>/index.html; the Worker redirects /route to /route/ and serves that file.
   trailingSlash: true,
   reactStrictMode: true,
   images: {
     unoptimized: true,
   },
-  // Security headers are set by the CloudFront response headers policy (infra/alchemy/src/constructs/static-site.ts).
+  // Security headers: the `_headers` file infra/alchemy/src/platform/marketing.ts writes at deploy.
 };
 
 export default nextConfig;

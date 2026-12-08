@@ -68,7 +68,6 @@ for stage in dev staging prod; do
   MPA_OFFLINE_R2_BUCKETS="$(printf 'pdf-accessibility-%s-%s,' "$stage" incoming "$stage" originals "$stage" artifacts "$stage" pages)" \
     plan stacks/pipeline.ts "$stage"
 done
-plan stacks/marketing-preview.ts dev
 
 if [ "$status" -ne 0 ]; then
   echo "Emulator calls that moto does not implement (add a shim to scripts/offline_aws.py):"

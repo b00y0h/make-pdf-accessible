@@ -261,7 +261,7 @@ ADR-0010 deferred staging until it had its own account. The owner wants staging 
 
 ## Spec 9 — Marketing preview root for non-production environments
 
-**Status:** Done (PR 67). The dev preview is live on its CloudFront address.
+**Status:** Done (PR 67); retired 7 December 2026. The marketing Worker (Spec 11) serves dev, and the preview's AWS resources and its Alchemy stack are deleted.
 
 ### Problem
 
@@ -333,7 +333,7 @@ ADR-0013 moves compute, orchestration, storage, events, secrets and the web tier
 | `infra/alchemy/src/platform/roles-anywhere.ts`                                                    | Create: Roles Anywhere profiles and roles per workload (`pipeline`, `api`, `edge`), each limited to its KMS keys, evidence and audit buckets, Bedrock models and SES identity                                                   |
 | `infra/alchemy/src/platform/r2.ts`                                                                | Create: buckets `incoming` (lifecycle: delete after 7 days), `originals`, `artifacts`, `pages` (delete after 7 days), per environment; CORS for browser uploads to `incoming`                                                   |
 | `infra/alchemy/src/platform/marketing.ts`                                                         | Create: the marketing Worker with static assets, custom domains (`www` and apex in prod, `dev.` and `staging.` otherwise) and the `www` redirect rule; replaces the `StaticSite` construct                                      |
-| `infra/alchemy/stacks/marketing-preview.ts`, `src/constructs/static-site.ts`, `viewer-request.ts` | Delete once the Worker serves dev, then delete the CloudFront preview distribution, its bucket and the web-deploy role by hand                                                                                                  |
+| `infra/alchemy/stacks/marketing-preview.ts`, `src/constructs/static-site.ts`, `viewer-request.ts` | Deleted (7 December 2026), with the CloudFront preview distribution, its bucket, the web-deploy role and the Terraform state                                                                                                    |
 | `apps/marketing/public/_headers`                                                                  | Create: the security headers the CloudFront response headers policy set                                                                                                                                                         |
 | `.github/workflows/marketing-site.yml`                                                            | Deploy with the Cloudflare token from `<env>-web`; a state-only AWS role replaces the web-deploy role (done); pull requests upload a preview version (open)                                                                     |
 | `.github/workflows/infra-ci.yml`                                                                  | Pass the Cloudflare token and account id from `<env>-infrastructure` to manual deploys                                                                                                                                          |
