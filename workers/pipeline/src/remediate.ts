@@ -30,6 +30,7 @@ import {
   pageConcurrency,
 } from './env.ts';
 import { jobEvent } from './events.ts';
+import { planLimits } from './limits.ts';
 import {
   artifactPrefix,
   comparePrefix,
@@ -93,6 +94,8 @@ interface SplitResult {
   title: string | null;
   lang: string | null;
   at: string;
+  /** plan_limits.page_concurrency; absent from a split recorded before it was. */
+  pageConcurrency?: number;
 }
 
 interface PageOutcome {
@@ -278,11 +281,11 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               )
             )
           );
-          await db(async (tx) => {
+          const concurrency = await db(async (tx) => {
             // The free plan's pages (allowance.ts), with the tenant locked so concurrent
             // jobs are checked one after the other. Nothing is processed past it.
             const refused = overAllowance(
-              await lockPlan(tx, p.tenantId),
+              await planLimits(tx, await lockPlan(tx, p.tenantId)),
               await pagesUsed(tx, p.jobId),
               body.pages
             );
@@ -292,9 +295,12 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               status: 'processing_pages',
               page_count: body.pages,
             });
+            // p.tier is the tenant's plan, or locally a tier picked to test with.
+            return (await planLimits(tx, p.tier)).pageConcurrency;
           });
           return {
             pages: body.pages,
+            pageConcurrency: concurrency,
             hasTextLayer: body.has_text_layer,
             title: body.title,
             lang: body.lang,
@@ -304,7 +310,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       );
 
       // 5B. Page fan-out: at most page_concurrency page steps in flight.
-      const limit = pageConcurrency(env, p.tier);
+      // From plan_limits, read in the split step; a job split before that was recorded
+      // (one running through a deploy) falls back to the configured table.
+      const limit = split.pageConcurrency ?? pageConcurrency(env, p.tier);
       const lang = p.lang ?? split.lang ?? 'en';
       const numbers = Array.from({ length: split.pages }, (_, i) => i + 1);
       const outcomes = await mapPool(numbers, limit, (page) =>

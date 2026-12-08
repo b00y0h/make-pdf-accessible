@@ -99,7 +99,7 @@ export interface Env {
   GUARDRAIL_VERSION?: string;
   /** JSON object of page steps in flight per job by tier (config.pageConcurrencyByTier). */
   PAGE_CONCURRENCY_BY_TIER: string;
-  /** Tier used for page concurrency until plan_limits exists. */
+  /** Tier used when the tenant's plan is unknown (locally). */
   DEFAULT_TIER?: string;
   /** Largest upload accepted, in bytes. */
   MAX_UPLOAD_BYTES?: string;

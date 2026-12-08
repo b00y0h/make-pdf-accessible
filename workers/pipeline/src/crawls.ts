@@ -22,10 +22,11 @@
 // 409 with the running crawl.
 import { HttpError, json } from './api.ts';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
-import { PLAN_CRAWL_PAGES, type CrawlParams } from './crawl.ts';
+import type { CrawlParams } from './crawl.ts';
 import { type Tx, withTenant } from './db.ts';
-import type { Env, Tier } from './env.ts';
+import type { Env } from './env.ts';
 import { isUuid } from './keys.ts';
+import { asTier, FALLBACK_LIMITS, planLimits } from './limits.ts';
 
 const CRAWL_COLUMNS = `id, site_id, status, workflow_instance_id, started_at, finished_at,
   pages_fetched, pdfs_found, pdfs_new, pdfs_changed, pdfs_removed, errors,
@@ -83,8 +84,9 @@ export const isCrawlPath = (pathname: string): boolean =>
     pathname
   );
 
+/** The fallback crawl cap of `plan`; a crawl uses plan_limits (limits.ts). */
 export function crawlCap(plan: string | null | undefined): number {
-  return PLAN_CRAWL_PAGES[(plan ?? 'free') as Tier] ?? PLAN_CRAWL_PAGES.free;
+  return FALLBACK_LIMITS[asTier(plan)].crawlMaxPages;
 }
 
 const notFound = (what: string) =>
@@ -270,26 +272,26 @@ export async function beginCrawl(
         ORDER BY created_at DESC LIMIT 1`,
       [siteId]
     );
-    if (running[0])
-      return { crawl: running[0], existing: true, plan: site.plan };
+    const maxPages = (await planLimits(tx, site.plan)).crawlMaxPages;
+    if (running[0]) return { crawl: running[0], existing: true, maxPages };
     const rows = await tx.query<CrawlRow>(
       `INSERT INTO crawls (tenant_id, site_id, requested_by)
        VALUES (app_current_tenant_id(), $1, $2) RETURNING ${CRAWL_COLUMNS}`,
       [siteId, requestedBy]
     );
-    return { crawl: rows[0]!, existing: false, plan: site.plan };
+    return { crawl: rows[0]!, existing: false, maxPages };
   });
   if (created.existing)
     return {
       crawl: created.crawl,
       existing: true,
-      maxPages: crawlCap(created.plan),
+      maxPages: created.maxPages,
     };
   const crawl = created.crawl;
   const params: CrawlParams = {
     tenantId,
     crawlId: crawl.id,
-    maxPages: crawlCap(created.plan),
+    maxPages: created.maxPages,
   };
   try {
     const instance = await env.CRAWL.create({ id: crawl.id, params });
@@ -435,12 +437,15 @@ async function resumeCrawl(
         WHERE id = $1 RETURNING resumes`,
       [crawlId]
     );
-    return { resumes: Number(updated[0]!.resumes), plan: crawl.plan };
+    return {
+      resumes: Number(updated[0]!.resumes),
+      maxPages: (await planLimits(tx, crawl.plan)).crawlMaxPages,
+    };
   });
   const params: CrawlParams = {
     tenantId,
     crawlId,
-    maxPages: crawlCap(resumed.plan),
+    maxPages: resumed.maxPages,
   };
   try {
     const instance = await env.CRAWL.create({

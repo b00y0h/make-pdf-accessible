@@ -23,6 +23,7 @@
 // Every route needs an API key or a signed-in session (auth.ts): reads need jobs:read and an
 // upload needs jobs:write. The tenant always comes from the key or the person's membership.
 import { FREE_PAGES_USED, overAllowance, pagesUsed } from './allowance.ts';
+import { planLimits, TIERS } from './limits.ts';
 import { Buffer } from 'node:buffer';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { withTenant } from './db.ts';
@@ -62,7 +63,6 @@ import {
   upsertDocument,
 } from './store.ts';
 
-const TIERS: readonly Tier[] = ['free', 'starter', 'team', 'campus', 'system'];
 const DEFAULT_MAX_UPLOAD = 100 * 1024 * 1024;
 
 export class HttpError extends Error {
@@ -283,7 +283,11 @@ export async function submitJob(
       }
       // The free plan's pages (allowance.ts): a cache hit above is always free. The page
       // count is not known until split, which checks again with it.
-      const refused = overAllowance(plan, await pagesUsed(tx), null);
+      const refused = overAllowance(
+        await planLimits(tx, plan),
+        await pagesUsed(tx),
+        null
+      );
       if (refused) throw new HttpError(402, FREE_PAGES_USED, refused);
       const job = await insertJob(tx, { ...newJob, documentId });
       return { job, cacheHit: false, documentId, tier };

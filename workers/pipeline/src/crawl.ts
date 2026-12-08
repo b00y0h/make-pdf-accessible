@@ -19,14 +19,14 @@ import {
 } from 'cloudflare:workers';
 import { type Tx, withTenant } from './db.ts';
 import { resendable, throughRestarts } from './restarts.ts';
-import type { Env, Tier } from './env.ts';
+import type { Env } from './env.ts';
 import { ensureOk, errorCodeOf, errorMessageOf } from './pipeline.ts';
 import { deliveriesFor, publicBase, sendAttempts } from './webhooks.ts';
 
 export interface CrawlParams {
   tenantId: string;
   crawlId: string;
-  /** The plan's cap on fetches for the whole crawl (PLAN_CRAWL_PAGES). */
+  /** The plan's cap on fetches for the whole crawl (plan_limits.crawl_max_pages). */
   maxPages: number;
 }
 
@@ -51,14 +51,6 @@ export interface BatchAnswer {
  * site). 1,000 lets a free tenant see its inventory
  * start without crawling a whole site. System's "unlimited" is bounded by MAX_BATCHES.
  */
-export const PLAN_CRAWL_PAGES: Record<Tier, number> = {
-  free: 1_000,
-  starter: 5_000,
-  team: 20_000,
-  campus: 250_000,
-  system: 450_000,
-};
-
 /** URLs fetched per batch (the service allows up to 1,000). */
 export const BATCH_BUDGET = 500;
 
