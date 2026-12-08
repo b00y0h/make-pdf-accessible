@@ -19,6 +19,7 @@ on:
       - 'infra/alchemy/stacks/marketing.ts'
       - 'infra/alchemy/src/platform/marketing.ts'
       - 'infra/alchemy/src/constructs/security-headers.ts'
+      - 'infra/alchemy/src/config.ts'
       - '.github/workflows/marketing-site.yml'
   pull_request:
     paths:
@@ -27,6 +28,7 @@ on:
       - 'infra/alchemy/stacks/marketing.ts'
       - 'infra/alchemy/src/platform/marketing.ts'
       - 'infra/alchemy/src/constructs/security-headers.ts'
+      - 'infra/alchemy/src/config.ts'
       - '.github/workflows/marketing-site.yml'
   workflow_dispatch:
     inputs:
@@ -88,6 +90,9 @@ jobs:
           MARKETING_CHECKOUT_BASE_URL_DEV: ${{ vars.MARKETING_CHECKOUT_BASE_URL_DEV }}
           MARKETING_CHECKOUT_BASE_URL_STAGING: ${{ vars.MARKETING_CHECKOUT_BASE_URL_STAGING }}
           MARKETING_CHECKOUT_BASE_URL_PROD: ${{ vars.MARKETING_CHECKOUT_BASE_URL_PROD }}
+          MARKETING_CF_ANALYTICS_TOKEN: ${{ vars.MARKETING_CF_ANALYTICS_TOKEN }}
+          MARKETING_GOOGLE_SITE_VERIFICATION: ${{ vars.MARKETING_GOOGLE_SITE_VERIFICATION }}
+          MARKETING_BING_SITE_VERIFICATION: ${{ vars.MARKETING_BING_SITE_VERIFICATION }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
@@ -143,12 +148,31 @@ jobs:
           API_BASE_URL=$(resolve MARKETING_API_BASE_URL "$DEFAULT_API_BASE_URL")
           APP_URL=$(resolve MARKETING_APP_URL "$DEFAULT_APP_URL")
           CHECKOUT_BASE_URL=$(resolve MARKETING_CHECKOUT_BASE_URL "$DEFAULT_CHECKOUT_BASE_URL" optional)
+          # Cloudflare Web Analytics site token and search-engine verification tokens
+          # (docs/SEARCH-AND-ANALYTICS.md): public values; unset means none is rendered.
+          # token NAME: $NAME in prod, empty elsewhere, so dev and staging send no analytics and
+          # claim no verification. Tokens are plain identifiers; anything else fails the build.
+          token() {
+            local value="${!1:-}"
+            if [ "$ENVIRONMENT" != prod ] || [ -z "$value" ]; then return 0; fi
+            if [[ ! "$value" =~ ^[A-Za-z0-9_-]+$ ]]; then
+              echo "::error::$1 may contain only letters, digits, '-' and '_'." >&2
+              return 1
+            fi
+            printf '%s' "$value"
+          }
+          CF_ANALYTICS_TOKEN=$(token MARKETING_CF_ANALYTICS_TOKEN)
+          GOOGLE_SITE_VERIFICATION=$(token MARKETING_GOOGLE_SITE_VERIFICATION)
+          BING_SITE_VERIFICATION=$(token MARKETING_BING_SITE_VERIFICATION)
           {
             echo "NEXT_PUBLIC_SITE_ENV=$ENVIRONMENT"
             echo "NEXT_PUBLIC_SITE_URL=$SITE_URL"
             echo "NEXT_PUBLIC_API_BASE_URL=$API_BASE_URL"
             echo "NEXT_PUBLIC_APP_URL=$APP_URL"
             echo "NEXT_PUBLIC_CHECKOUT_BASE_URL=$CHECKOUT_BASE_URL"
+            echo "NEXT_PUBLIC_CF_ANALYTICS_TOKEN=$CF_ANALYTICS_TOKEN"
+            echo "NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=$GOOGLE_SITE_VERIFICATION"
+            echo "NEXT_PUBLIC_BING_SITE_VERIFICATION=$BING_SITE_VERIFICATION"
           } >> "$GITHUB_ENV"
           echo "environment=$ENVIRONMENT" >> "$GITHUB_OUTPUT"
           {
@@ -158,6 +182,9 @@ jobs:
             echo "- NEXT_PUBLIC_API_BASE_URL: $API_BASE_URL"
             echo "- NEXT_PUBLIC_APP_URL: $APP_URL"
             echo "- NEXT_PUBLIC_CHECKOUT_BASE_URL: ${CHECKOUT_BASE_URL:-(none: Starter asks for a pilot)}"
+            echo "- Cloudflare Web Analytics: ${CF_ANALYTICS_TOKEN:+on}${CF_ANALYTICS_TOKEN:-off}"
+            echo "- Search Console meta tag: ${GOOGLE_SITE_VERIFICATION:+on}${GOOGLE_SITE_VERIFICATION:-off}"
+            echo "- Bing meta tag: ${BING_SITE_VERIFICATION:+on}${BING_SITE_VERIFICATION:-off}"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: pnpm/action-setup@v6

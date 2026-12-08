@@ -143,6 +143,14 @@ export const ACCOUNTS: Record<AccountName, AccountConfig> = {
 
 const noExtraCsp = { connectSrc: [], frameSrc: [], scriptSrc: [] } as const;
 
+// Cloudflare Web Analytics, loaded by the marketing site's JS snippet (apps/marketing
+// src/components/CloudflareAnalytics.tsx): the beacon script and the endpoint it reports to.
+export const CLOUDFLARE_WEB_ANALYTICS_CSP = {
+  connectSrc: ['https://cloudflareinsights.com'],
+  frameSrc: [],
+  scriptSrc: ['https://static.cloudflareinsights.com'],
+} as const;
+
 // The defaults the remediation PRD gives (50 Team, 200 Campus, 500 System); Starter sits
 // between Free and Team.
 const pageConcurrency = {
@@ -201,7 +209,7 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     account: 'prod',
     costCenter: 'CC-PRD-001',
     dataSensitivity: 'confidential',
-    marketingCsp: noExtraCsp,
+    marketingCsp: CLOUDFLARE_WEB_ANALYTICS_CSP,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(10),
     // Smaller steps in prod: a tenth of the instances drain at a time.
