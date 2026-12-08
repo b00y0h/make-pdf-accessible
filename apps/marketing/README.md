@@ -27,6 +27,8 @@ Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to reuse a preinstalled Chromium instead of
 | `NEXT_PUBLIC_SITE_URL`     | Canonical base URL for metadata and the sitemap                  |
 | `NEXT_PUBLIC_SITE_ENV`     | Environment the export was built for: `dev`, `staging` or `prod` |
 
+Prod builds also take the Cloudflare Web Analytics token and the Search Console and Bing verification tokens (`NEXT_PUBLIC_CF_ANALYTICS_TOKEN`, `NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION`, `NEXT_PUBLIC_BING_SITE_VERIFICATION`); each renders nothing when unset. Setup: [`docs/SEARCH-AND-ANALYTICS.md`](../../docs/SEARCH-AND-ANALYTICS.md).
+
 In CI the `Resolve environment` step of `.github/workflows/marketing-site.yml` sets all four. Pushes and pull requests build for `prod`; a manual run builds for the environment it deploys to. Each URL comes from the first of these that is set:
 
 1. The per-environment repository variable `MARKETING_SITE_URL_<ENV>`, `MARKETING_API_BASE_URL_<ENV>` or `MARKETING_APP_URL_<ENV>`, where `<ENV>` is `DEV`, `STAGING` or `PROD`.

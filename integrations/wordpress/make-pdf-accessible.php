@@ -1,8 +1,8 @@
 <?php
 /**
  * Plugin Name: Make PDF Accessible
- * Plugin URI: https://makepdfaccessible.com/wordpress
- * Description: Inventories your PDFs for accessibility, makes uploaded PDFs accessible, and serves Markdown versions of your posts and pages to AI agents
+ * Plugin URI: https://makepdfaccessible.com/
+ * Description: Inventories your PDFs for accessibility, makes uploaded PDFs accessible, and serves Markdown versions of your posts and pages to AI agents.
  * Version: 1.3.0
  * Author: Make PDF Accessible
  * License: GPL v2 or later

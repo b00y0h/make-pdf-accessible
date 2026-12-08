@@ -7,6 +7,7 @@
         "/product/",
         "/solutions/higher-ed/",
         "/solutions/government/",
+        "/solutions/k12/",
         "/solutions/legal/",
         "/pricing/",
         "/free-report/",
@@ -17,6 +18,10 @@
         "/accessibility/",
         "/security/",
         "/bot/",
+        "/resources/",
+        "/resources/title-ii-pdf-requirements/",
+        "/resources/title-ii-exceptions/",
+        "/resources/how-to-test-pdf-accessibility/",
         "/terms/",
         "/privacy/",
         "/subprocessors/"

@@ -1,4 +1,4 @@
-.PHONY: local local-reset local-e2e local-sso local-sso-e2e test-worker init test test-dev test-pipeline typecheck-pipeline test-triage test-crawler test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs pipeline-up evidence-e2e
+.PHONY: local local-reset local-e2e wordpress local-sso local-sso-e2e test-worker init test test-dev test-pipeline typecheck-pipeline test-triage test-crawler test-db typecheck-db db-up db-setup db-reset db-psql build deploy clean lint format help up down seed dev dev-web dev-dashboard dev-frontend dev-full dev-stop dev-status dev-logs pipeline-up evidence-e2e
 
 # Default target
 help:
@@ -7,6 +7,7 @@ help:
 	@echo "🎯 Quick Start:"
 	@echo "  local         - Run the remediation pipeline locally: upload a PDF at http://localhost:8787"
 	@echo "  local-e2e     - End-to-end test against a running 'make local' (second terminal)"
+	@echo "  wordpress     - Local WordPress with the plugin, sample PDFs, connected to 'make local' (second terminal)"
 	@echo "  local-sso     - 'make local' plus Keycloak with SAML and OIDC test campuses"
 	@echo "  local-sso-e2e - Browser sign-in checks against a running 'make local-sso'"
 	@echo "  up            - Start complete local development stack (one-command)"
@@ -119,6 +120,16 @@ local-sso-e2e:
 
 local-e2e:
 	MPA_LOCAL_API=http://127.0.0.1:8787 services/pipeline/.venv/bin/pytest -c /dev/null -p no:cacheprovider -q tests/test_remediate_local.py tests/test_crawl_local.py tests/test_webhooks_local.py tests/test_connectors_local.py tests/test_billing_local.py tests/test_restarts_local.py
+
+# Local WordPress (WordPress Playground) with the plugin from integrations/wordpress, sample PDFs
+# and a connector key for the running `make local` stack. MPA_API=... points it elsewhere; see
+# scripts/local/wordpress/start.mjs.
+WP_E2E := integrations/wordpress/tests/e2e
+wordpress: $(WP_E2E)/node_modules/.package-lock.json
+	node scripts/local/wordpress/start.mjs
+
+$(WP_E2E)/node_modules/.package-lock.json: $(WP_E2E)/package-lock.json
+	cd $(WP_E2E) && npm ci --no-audit --no-fund
 
 workers/pipeline/node_modules/.modules.yaml: workers/pipeline/pnpm-lock.yaml
 	cd workers/pipeline && pnpm install --ignore-workspace --frozen-lockfile

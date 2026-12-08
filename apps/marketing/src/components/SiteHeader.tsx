@@ -67,7 +67,12 @@ export function SiteHeader() {
   const pathname = usePathname();
   const solutions = useDisclosure();
   const mobile = useDisclosure();
-  const current = (href: string) => (pathname === href ? 'page' : undefined);
+  const current = (href: string) =>
+    pathname === href
+      ? 'page'
+      : href === '/resources/' && pathname?.startsWith(href)
+        ? 'true'
+        : undefined;
   const inSolutions = pathname?.startsWith('/solutions/');
 
   return (

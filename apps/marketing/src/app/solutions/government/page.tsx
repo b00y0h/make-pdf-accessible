@@ -20,7 +20,7 @@ export default function GovernmentPage() {
   return (
     <SolutionPage
       title="Agendas, minutes and permits, accessible before your compliance date and after it."
-      lede="Cities, counties, special districts and public school districts publish documents every week. Clear the backlog you have, then handle each new upload as it is posted, with a record of every decision."
+      lede="Cities, counties and special districts publish documents every week. Clear the backlog you have, then handle each new upload as it is posted, with a record of every decision."
       challenges={[
         {
           title: 'Documents never stop arriving',

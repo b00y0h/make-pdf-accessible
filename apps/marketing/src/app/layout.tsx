@@ -4,6 +4,12 @@ import type { ReactNode } from 'react';
 import { SkipLink } from '@/components/SkipLink';
 import { SiteHeader } from '@/components/SiteHeader';
 import { SiteFooter } from '@/components/SiteFooter';
+import { CloudflareAnalytics } from '@/components/CloudflareAnalytics';
+import {
+  BING_SITE_VERIFICATION,
+  GOOGLE_SITE_VERIFICATION,
+  verificationMetadata,
+} from '@/lib/analytics';
 import { SITE } from '@/content/site';
 import './globals.css';
 
@@ -46,6 +52,12 @@ export const metadata: Metadata = {
   robots: SITE.indexable
     ? { index: true, follow: true }
     : { index: false, follow: false },
+  // Search Console and Bing Webmaster Tools HTML-tag verification, rendered only when a token is
+  // set. A DNS TXT record verifies without code and is preferred (docs/SEARCH-AND-ANALYTICS.md).
+  verification: verificationMetadata(
+    GOOGLE_SITE_VERIFICATION,
+    BING_SITE_VERIFICATION
+  ),
 };
 
 export const viewport: Viewport = {
@@ -72,6 +84,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           {children}
         </main>
         <SiteFooter />
+        <CloudflareAnalytics />
       </body>
     </html>
   );

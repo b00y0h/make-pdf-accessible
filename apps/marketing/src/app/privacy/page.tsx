@@ -300,8 +300,9 @@ export default function PrivacyPage() {
 
           <h2 id="cookies">Cookies</h2>
           <p>
-            This website uses no advertising or tracking cookies, and any
-            analytics we use do not set cookies. The dashboard uses only the
+            This website uses no advertising or tracking cookies. We measure
+            visits with Cloudflare Web Analytics, which sets no cookies and
+            collects no personal information. The dashboard uses only the
             cookies needed to keep you signed in securely.
           </p>
 
