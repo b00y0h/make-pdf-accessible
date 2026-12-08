@@ -5,6 +5,7 @@ export const ROUTES = [
   '/product/',
   '/solutions/higher-ed/',
   '/solutions/government/',
+  '/solutions/k12/',
   '/solutions/legal/',
   '/pricing/',
   '/free-report/',

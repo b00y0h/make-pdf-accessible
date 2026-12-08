@@ -129,8 +129,8 @@ export function ArticleLayout({
             See how many PDFs you have
           </h2>
           <p className="mt-4 text-lg text-muted">
-            The free website report crawls your public site and lists every PDF
-            it finds, with page counts and where each one is linked.
+            The free website report lists every PDF linked from your public
+            site, with page counts.
           </p>
           <div className="mt-6 flex flex-wrap gap-4">
             <ButtonLink href="/free-report/">Get the free report</ButtonLink>

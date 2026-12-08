@@ -210,8 +210,8 @@ export default function TitleIIExceptionsPage() {
       </ul>
       <p>
         Our <Link href="/free-report/">free website report</Link> lists every
-        PDF linked from your public site and the pages that link to it, which
-        fills in the first item for each file.
+        PDF linked from your public site, with page counts, which gives you the
+        starting list.
       </p>
     </ArticleLayout>
   );
