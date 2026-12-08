@@ -52,7 +52,7 @@ const COPY: Record<
 
 // Blank is allowed (the field is optional); anything else must be a website with a
 // dotted hostname. Adds https:// when the scheme is missing, as SiteReportForm does.
-function normalizeWebsite(
+export function normalizeWebsite(
   value: string
 ): { ok: true; url: string | null } | { ok: false } {
   const trimmed = value.trim();

@@ -112,7 +112,7 @@ export default function ProductPage() {
           ))}
         </ul>
         <div className="mt-12 flex flex-wrap gap-3">
-          <ButtonLink href="/pilot/">Request a pilot</ButtonLink>
+          <ButtonLink href="/pilot/">Join the pilot</ButtonLink>
           <ButtonLink href="/free-report/" variant="secondary">
             Get a free inventory of your site
           </ButtonLink>
