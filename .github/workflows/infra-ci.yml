@@ -36,7 +36,7 @@ on:
           - staging
           - prod
       stack:
-        description: 'Stack: platform is per environment; account is per AWS account'
+        description: 'Stack: platform is per environment; account is per AWS account; zone is prod only'
         required: true
         default: 'platform'
         type: choice
@@ -46,6 +46,7 @@ on:
           - marketing
           - api
           - pipeline
+          - zone
       action:
         description: 'plan reads the real account with the plan role; deploy changes it'
         required: true
@@ -250,6 +251,41 @@ jobs:
           pnpm install --frozen-lockfile --filter mpa-marketing...
           pnpm --filter mpa-marketing build
 
+      # The zone stack owns the zone's whole custom WAF phase, so a rule someone added in the
+      # dashboard would be removed. Stop before that: every rule there must be one of ours (by
+      # ref) or the phase must be empty. Delete or move a hand-made rule into
+      # src/platform/scanner-block.ts first.
+      - name: Check the zone's existing custom WAF rules
+        if: inputs.stack == 'zone'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ "${{ inputs.environment }}" != prod ]; then
+            echo "::error::The zone stack is prod only."; exit 1
+          fi
+          api=https://api.cloudflare.com/client/v4
+          auth="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          zone=$(curl -fsS -H "$auth" "$api/zones?name=makepdfaccessible.com" | jq -r '.result[0].id // empty')
+          if [ -z "$zone" ]; then
+            echo "::error::The token cannot see the makepdfaccessible.com zone: it needs Zone (Read) and Zone WAF (Edit) on it."
+            exit 1
+          fi
+          body=$(curl -sS -H "$auth" "$api/zones/$zone/rulesets/phases/http_request_firewall_custom/entrypoint")
+          if [ "$(echo "$body" | jq -r '.success')" != true ]; then
+            if echo "$body" | jq -e '.errors[]? | select(.code == 10003 or .code == 10001)' >/dev/null; then
+              echo "No custom WAF rules on the zone yet."; exit 0
+            fi
+            echo "::error::Could not read the zone's custom WAF rules (the token needs Zone WAF Edit):"
+            echo "$body" | jq -c '.errors'
+            exit 1
+          fi
+          echo "$body" | jq -r '.result.rules[]? | "\(.ref // "-")  \(.action)  \(.description // "")"'
+          foreign=$(echo "$body" | jq -r '[.result.rules[]? | select((.ref // "") | startswith("block_") | not)] | length')
+          if [ "$foreign" != 0 ]; then
+            echo "::error::The zone has $foreign custom WAF rule(s) not managed here; a deploy would remove them. Move them into infra/alchemy/src/platform/scanner-block.ts or delete them first."
+            exit 1
+          fi
+
       - name: Alchemy ${{ inputs.action }}
         env:
           CI: 'true'
@@ -265,7 +301,7 @@ jobs:
           # The pipeline stack binds it to the pipeline Worker (billing.ts); unset = billing off.
           STRIPE_SECRET_KEY: ${{ inputs.stack == 'pipeline' && secrets.STRIPE_SECRET_KEY || '' }}
         run: |
-          if [ "$STACK" = platform ] || [ "$STACK" = marketing ] || [ "$STACK" = api ] || [ "$STACK" = pipeline ]; then
+          if [ "$STACK" = platform ] || [ "$STACK" = marketing ] || [ "$STACK" = api ] || [ "$STACK" = pipeline ] || [ "$STACK" = zone ]; then
             if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
               echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are not set on the ${{ inputs.environment }}-infrastructure environment (infra/alchemy/README.md, Cloudflare)."
               exit 1
