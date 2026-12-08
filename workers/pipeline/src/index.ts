@@ -16,6 +16,7 @@ import { handleJobEvents } from './events.ts';
 import { handleWebhooks, isWebhookPath } from './webhooks.ts';
 import { handleConnectors, isConnectorPath } from './connectors.ts';
 import { handleBilling, isBillingPath } from './billing.ts';
+import { forwardToAuth, isAuthPath } from './authproxy.ts';
 import { handleConnect, isConnectPath } from './connect.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
@@ -42,6 +43,8 @@ export default {
           headers: { 'content-type': 'text/html; charset=utf-8' },
         });
       }
+      // Sign-in and the session live on this origin too (authproxy.ts).
+      if (isAuthPath(pathname)) return await forwardToAuth(request, env);
       if (isSmokeSitePath(pathname)) {
         const smoke = serveSmokeSite(request, env);
         if (smoke) return smoke;
