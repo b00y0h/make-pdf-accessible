@@ -50,6 +50,15 @@ browser ── session cookie ──────────────> jobs A
 
   Keys made before scopes were enforced keep read and upload access.
 
+## Two-step sign-in
+
+Owners, admins and billing staff of a team, campus or system tenant who sign in with a password must use two-step sign-in. The second step is a code from an authenticator app (TOTP), or a one-time backup code. People who only sign in through their campus's SSO are left to the campus's own MFA. On free and Starter tenants, two-step sign-in is optional.
+
+- Until it's on, `/v1/session` returns `mfa: {required: true, enabled: false}` and an `active` tenant with no permissions (`mfaEnrollmentRequired: true`). The tenant admin routes answer `403 MFA_ENROLLMENT_REQUIRED`.
+- After a password sign-in, the sign-in page sends that person to `/account?enroll=1`. There they confirm their password, add the key to their app, enter a code, and save their backup codes.
+- From then on, the sign-in page asks for the code after the password. A code that isn't 6 digits is tried as a backup code.
+- These are BetterAuth's `twoFactor` plugin tables (migration `0015_two_factor`). Locally, `mpa-db setup` turns the demo owner's two-step sign-in off again, so `make local-sso-e2e` can enrol each run.
+
 ## Set up SSO for a campus (the admin API)
 
 All routes need a signed-in owner or admin of the tenant. `:t` is the tenant id.

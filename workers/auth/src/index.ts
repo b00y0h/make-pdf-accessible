@@ -19,8 +19,10 @@ import { HttpError, errorResponse, json, readJson, str } from './http.ts';
 import {
   ensureAppUser,
   membershipsOf,
+  mfaStateOf,
   pickActive,
   routeForDomain,
+  untilEnrolled,
 } from './identity.ts';
 import { accountPage, signInPage } from './pages.ts';
 import { type Caller, handleTenantRoutes } from './tenants.ts';
@@ -137,6 +139,7 @@ async function route(
         'you are not a member of that tenant'
       );
     }
+    const mfa = await mfaStateOf(pool, who.authUserId, memberships);
     return json({
       user: {
         id: who.userId,
@@ -145,7 +148,8 @@ async function route(
         name: session.user.name || null,
       },
       memberships,
-      active,
+      active: untilEnrolled(active, mfa),
+      mfa,
       expiresAt: session.session.expiresAt,
     });
   }

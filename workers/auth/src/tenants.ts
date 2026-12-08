@@ -32,7 +32,12 @@ import {
 import { type Env, isLocal, list } from './env.ts';
 import { HttpError, isUuid, json, readJson, str } from './http.ts';
 import { discoverOidc, type OidcEndpoints } from './oidc.ts';
-import { createTenant, ensureAppUser, membershipsOf } from './identity.ts';
+import {
+  createTenant,
+  ensureAppUser,
+  membershipsOf,
+  mfaStateOf,
+} from './identity.ts';
 import {
   type Permission,
   type Role,
@@ -85,11 +90,20 @@ async function requirePermission(
   tenantId: string,
   permission: Permission
 ) {
-  const role = await roleIn(deps, tenantId);
+  const memberships = await membershipsOf(deps.pool, deps.caller.userId);
+  const role = memberships.find((m) => m.tenantId === tenantId)?.role ?? null;
   // Not a member: answer as if the tenant did not exist.
   if (!role) throw new HttpError(404, 'TENANT_NOT_FOUND', 'no such tenant');
   if (!can(role, permission)) {
     throw new HttpError(403, 'FORBIDDEN', `your role (${role}) cannot do this`);
+  }
+  const mfa = await mfaStateOf(deps.pool, deps.caller.authUserId, memberships);
+  if (mfa.required && !mfa.enabled) {
+    throw new HttpError(
+      403,
+      'MFA_ENROLLMENT_REQUIRED',
+      'turn on two-step sign-in on your account page first'
+    );
   }
   return role;
 }

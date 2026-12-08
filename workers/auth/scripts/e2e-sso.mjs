@@ -5,7 +5,26 @@
 // (auth Worker on :8788, Keycloak on :8180, campuses seeded).
 //
 //   make local-sso-e2e    (Playwright is a devDependency of workers/auth)
+import { createHmac } from 'node:crypto';
 import { createRequire } from 'node:module';
+
+// A TOTP code (RFC 6238: SHA-1, 6 digits, 30 s) for a base32 key, as an authenticator app
+// would show it.
+function totp(base32, at = Date.now()) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const ch of base32.replace(/=+$/, '').toUpperCase())
+    bits += alphabet.indexOf(ch).toString(2).padStart(5, '0');
+  const key = Buffer.from(
+    (bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2))
+  );
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(at / 30000)));
+  const mac = createHmac('sha1', key).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0xf;
+  const code = (mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+  return String(code).padStart(6, '0');
+}
 
 const require = createRequire(import.meta.url);
 function loadChromium() {
@@ -159,8 +178,11 @@ try {
     }
   );
 
+  // The demo owner's tenants are on the team plan, so a password sign-in must turn on
+  // two-step sign-in first (mpa-db setup turns it off again for the next run).
+  let demoKey = '';
   await check(
-    'Password: the demo owner signs in and owns three tenants',
+    'Password: the demo owner signs in, must turn on two-step sign-in, and owns three tenants',
     async () => {
       const page = await (await browser.newContext()).newPage();
       await page.goto(`${BASE}/sign-in`);
@@ -168,8 +190,34 @@ try {
       await page.getByRole('button', { name: 'Continue' }).click();
       await page.getByLabel('Password').fill('demo-password-1');
       await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-      await page.waitForURL(`${BASE}/account`, { timeout: 15000 });
+      await page.waitForURL(/\/account\?enroll=1/, { timeout: 15000 });
+      const before = await session(page);
+      assert(
+        before.body.mfa?.required && !before.body.mfa.enabled,
+        JSON.stringify(before.body.mfa)
+      );
+      assert(
+        before.body.active?.permissions?.length === 0,
+        'no permissions before enrolling'
+      );
+      await page.getByLabel('Your password').fill('demo-password-1');
+      await page
+        .getByRole('button', { name: 'Set up two-step sign-in' })
+        .click();
+      await page.getByLabel('6-digit code').waitFor();
+      demoKey = (await page.locator('#mfa-secret').textContent()).replace(
+        /\s+/g,
+        ''
+      );
+      assert(demoKey.length >= 16, `key ${demoKey.length} characters`);
+      await page.getByLabel('6-digit code').fill(totp(demoKey));
+      await page.getByRole('button', { name: 'Turn on' }).click();
+      await page.getByText('Save these backup codes').waitFor();
+      const codes = (await page.locator('#mfa-codes').textContent()).trim();
+      assert(codes.split('\n').length >= 5, 'backup codes shown');
+      await page.getByRole('button', { name: 'I saved them' }).click();
       const s = await session(page);
+      assert(s.body.mfa?.enabled, JSON.stringify(s.body.mfa));
       const owned = s.body.memberships
         .filter((x) => x.role === 'owner')
         .map((x) => x.name);
@@ -193,6 +241,32 @@ try {
           `not a member: HTTP ${other.status()}, expected 403`
         );
       }
+    }
+  );
+
+  await check(
+    'Two-step sign-in: the next password sign-in asks for the code',
+    async () => {
+      assert(demoKey, 'the enrolment check above did not finish');
+      const page = await (await browser.newContext()).newPage();
+      await page.goto(`${BASE}/sign-in`);
+      await page.getByLabel('Work e-mail').fill('demo@example.com');
+      await page.getByRole('button', { name: 'Continue' }).click();
+      await page.getByLabel('Password').fill('demo-password-1');
+      await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      const code = page.getByLabel('Code from your authenticator app');
+      await code.waitFor();
+      await code.fill('000000');
+      await page.getByRole('button', { name: 'Verify' }).click();
+      await page.getByRole('alert').filter({ hasText: /./ }).waitFor();
+      await code.fill(totp(demoKey));
+      await page.getByRole('button', { name: 'Verify' }).click();
+      await page.waitForURL(`${BASE}/account`, { timeout: 15000 });
+      const s = await session(page);
+      assert(
+        s.body.active?.permissions?.length > 0,
+        'permissions after the code'
+      );
     }
   );
 } finally {

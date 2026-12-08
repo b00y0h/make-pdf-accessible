@@ -117,6 +117,15 @@ def seed_demo_sign_in(owner: Engine, app: Engine) -> None:
             ),
             {"id": str(DEMO_API_KEY_ID), "uid": subject, "hash": DEMO_PASSWORD_HASH},
         )
+        # Two-step sign-in starts off on every setup, so the sign-in e2e can enrol again
+        # (the demo owner's team-plan tenants require it: workers/auth identity.ts).
+        conn.execute(
+            text('DELETE FROM auth."twoFactor" WHERE "userId" = :id'), {"id": subject}
+        )
+        conn.execute(
+            text('UPDATE auth."user" SET "twoFactorEnabled" = false WHERE id = :id'),
+            {"id": subject},
+        )
     with user_transaction(app, DEMO_USER_ID) as conn:
         conn.execute(
             text(
