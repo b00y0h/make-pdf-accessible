@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import {
   ChangeEvent,
   DragEvent,
@@ -310,6 +311,13 @@ export function PdfCheckForm() {
             {state.result.summary.estimated_cost.remediate_pdf.toFixed(2)}, with
             human verification $
             {state.result.summary.estimated_cost.verified.toFixed(2)}.
+          </p>
+          <p className="mt-4">
+            Have hundreds of these?{' '}
+            <Link href="/pilot/" className="text-link font-semibold">
+              Join the pilot
+            </Link>{' '}
+            and we will inventory and fix the PDFs across your whole site.
           </p>
         </div>
       ) : null}
