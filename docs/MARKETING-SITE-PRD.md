@@ -138,16 +138,15 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 
 ## ENVIRONMENT VARIABLES
 
-| Var                                                                                      | Purpose                                                  | Example (placeholder)                     |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------- |
-| `NEXT_PUBLIC_API_BASE_URL`                                                               | Platform API for forms and PDF check                     | `https://api.makepdfaccessible.com`       |
-| `NEXT_PUBLIC_APP_URL`                                                                    | Dashboard link                                           | `https://dashboard.makepdfaccessible.com` |
-| `NEXT_PUBLIC_SITE_URL`                                                                   | Canonical base for sitemap and OG                        | `https://makepdfaccessible.com`           |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                                                         | CAPTCHA site key (public)                                | `0x...`                                   |
-| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`                                                         | Cookieless analytics collector                           | `https://...`                             |
-| `CLOUDFLARE_API_TOKEN` (CI secret)                                                       | Deploy token scoped to the site's Worker                 | set per `<env>-web` environment           |
-| `CLOUDFLARE_ACCOUNT_ID` (CI variable)                                                    | Target account                                           | the `nonprod` or `prod` account id        |
-| `MARKETING_S3_BUCKET`, `MARKETING_CLOUDFRONT_DISTRIBUTION_ID`, `AWS_WEB_DEPLOY_ROLE_ARN` | The CloudFront dev preview, until the Worker replaces it | platform and preview stack outputs        |
+| Var                                   | Purpose                                  | Example (placeholder)                     |
+| ------------------------------------- | ---------------------------------------- | ----------------------------------------- |
+| `NEXT_PUBLIC_API_BASE_URL`            | Platform API for forms and PDF check     | `https://api.makepdfaccessible.com`       |
+| `NEXT_PUBLIC_APP_URL`                 | Dashboard link                           | `https://dashboard.makepdfaccessible.com` |
+| `NEXT_PUBLIC_SITE_URL`                | Canonical base for sitemap and OG        | `https://makepdfaccessible.com`           |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`      | CAPTCHA site key (public)                | `0x...`                                   |
+| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`      | Cookieless analytics collector           | `https://...`                             |
+| `CLOUDFLARE_API_TOKEN` (CI secret)    | Deploy token scoped to the site's Worker | set per `<env>-web` environment           |
+| `CLOUDFLARE_ACCOUNT_ID` (CI variable) | Target account                           | the `nonprod` or `prod` account id        |
 
 ## TESTING STRATEGY
 
