@@ -174,7 +174,7 @@ if (params.get('email')) {
 </script></body></html>`;
 }
 
-export function accountPage(): string {
+export function accountPage(opts: { trustedOrigins?: string[] } = {}): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -213,11 +213,12 @@ export function accountPage(): string {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const params = new URLSearchParams(location.search);
-// Where to go once enrolled: only a path on this origin (the sign-in page checked it).
+// Where to go once enrolled: this origin or one of our own apps, such as the dashboard.
+const TRUSTED = ${JSON.stringify(opts.trustedOrigins ?? []).replace(/</g, '\\u003c')};
 let next = null;
 try {
   const r = new URL(params.get('redirect') || '/account', location.origin);
-  if (params.get('redirect') && r.origin === location.origin) next = r.toString();
+  if (params.get('redirect') && (r.origin === location.origin || TRUSTED.includes(r.origin))) next = r.toString();
 } catch (e) {}
 let backupCodes = [];
 

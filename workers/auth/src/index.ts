@@ -113,9 +113,12 @@ async function route(
     );
   }
   if (request.method === 'GET' && url.pathname === '/account') {
-    return new Response(accountPage(), {
-      headers: { 'content-type': 'text/html; charset=utf-8' },
-    });
+    return new Response(
+      accountPage({ trustedOrigins: list(env.TRUSTED_ORIGINS) }),
+      {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      }
+    );
   }
   if (request.method === 'GET' && url.pathname === '/billing/claim') {
     return new Response(claimPage(), {
