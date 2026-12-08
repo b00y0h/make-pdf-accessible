@@ -1,13 +1,13 @@
 import type { Metadata } from 'next';
 import { Container } from '@/components/Container';
-import { LeadForm } from '@/components/LeadForm';
+import { PilotSignupForm } from '@/components/PilotSignupForm';
 import { PageHeader } from '@/components/PageHeader';
 import { SITE } from '@/content/site';
 
 export const metadata: Metadata = {
-  title: 'Request a pilot',
+  title: 'Join the pilot',
   description:
-    'A 30-day pilot on one domain: inventory, triage plan, up to 2,000 pages remediated or converted, evidence packs.',
+    'Sign up for a 30-day pilot on one domain: inventory, triage plan, up to 2,000 pages remediated or converted, evidence packs. Pilot places are open now, before launch.',
 };
 
 const WEEKS = [
@@ -33,8 +33,8 @@ export default function PilotPage() {
   return (
     <>
       <PageHeader
-        title="Request a pilot"
-        lede="Thirty days, one domain, agreed success criteria. The fee ($5,000 to $15,000 depending on size) is credited to a plan signed within 90 days."
+        title="Join the pilot"
+        lede="We are taking pilot sign-ups while we finish building for launch. A pilot is thirty days on one domain with agreed success criteria. The fee ($5,000 to $15,000 depending on size) is credited to a plan signed within 90 days."
       />
       <Container className="grid gap-16 py-16 lg:grid-cols-12 lg:gap-12 lg:py-24">
         <section aria-labelledby="weeks-title" className="lg:col-span-7">
@@ -63,14 +63,14 @@ export default function PilotPage() {
           className="self-start border-t-4 border-accent bg-tint p-6 sm:p-8 lg:col-span-5"
         >
           <h2 id="contact-title" className="text-[1.75rem] leading-tight">
-            Start the conversation
+            Sign up for the pilot
           </h2>
           <p className="mt-4">
-            Tell us about your institution, your website and what you want to
-            learn in 30 days.
+            Signing up commits you to nothing. We will contact you to agree
+            scope and dates before a pilot starts.
           </p>
           <div className="mt-6">
-            <LeadForm source="pilot" />
+            <PilotSignupForm />
           </div>
           <p className="mt-6 text-[0.9375rem]">
             Prefer email? Write to{' '}

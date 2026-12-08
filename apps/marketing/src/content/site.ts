@@ -89,7 +89,7 @@ export const FOOTER_LINKS = {
     { href: '/pricing/', label: 'Pricing' },
     { href: '/free-report/', label: 'Free website report' },
     { href: '/check/', label: 'Free PDF check' },
-    { href: '/pilot/', label: 'Request a pilot' },
+    { href: '/pilot/', label: 'Join the pilot' },
     { href: '/resources/', label: 'Title II resources' },
   ],
   solutions: SOLUTIONS.map(({ href, label }) => ({ href, label })),
