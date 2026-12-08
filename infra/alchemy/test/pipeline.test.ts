@@ -120,8 +120,20 @@ describe('pipeline AWS credentials (Roles Anywhere)', () => {
     ]);
   });
 
+  it('gives prod its own account, store and role', () => {
+    expect(rolesAnywhereRuntime(ENVIRONMENTS.prod, 'pipeline')).toMatchObject({
+      storeId: '12bc57ea55e24d1b9072e0ce5d30a3d5',
+      trustAnchorArn:
+        'arn:aws:rolesanywhere:us-east-1:774697187580:trust-anchor/372c0320-a216-45c0-af1c-374751baf291',
+      roleArn:
+        'arn:aws:iam::774697187580:role/pdf-accessibility-prod-pipeline-workload',
+    });
+  });
+
   it('binds nothing where the profile ids are not recorded yet', () => {
-    expect(rolesAnywhereRuntime(ENVIRONMENTS.prod, 'pipeline')).toBeUndefined();
-    expect(pipelineAwsBindings(ENVIRONMENTS.prod)).toEqual({});
+    expect(
+      rolesAnywhereRuntime(ENVIRONMENTS.staging, 'pipeline')
+    ).toBeUndefined();
+    expect(pipelineAwsBindings(ENVIRONMENTS.staging)).toEqual({});
   });
 });
