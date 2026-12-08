@@ -4,8 +4,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { session, setOption } from './helpers.mjs';
 
 // One-click connect against the fake API (the e2e helper plugin answers https://api.e2e.test in
-// process). The service's connect page is played here: it sends the browser straight back to
-// WordPress with a code, as it does after the person approves.
+// process). The helper also plays the service's connect page: it sends the browser straight
+// back to WordPress with a code, as the service does after the person approves.
 test.describe.configure({ mode: 'serial' });
 // Each test logs in and waits for the welcome screen's scan.
 test.setTimeout(150_000);
@@ -31,25 +31,18 @@ test.afterAll(async () => {
   await visitor.dispose();
 });
 
-/** Logs in, keeps the run hermetic, and plays the connect page with `answer`. */
+/**
+ * Logs in and opens the welcome screen. The connect page answers with `answer` (the helper
+ * plugin plays it in process, so the browser never leaves the site).
+ */
 async function start(page, baseURL, answer) {
+  await setOption(visitor, 'make_pdf_accessible_e2e_connect_answer', answer);
   const site = new URL(baseURL).host;
-  const seen = [];
-  await page.route('**/*', async (route) => {
-    const url = new URL(route.request().url());
-    if (url.host === site) return route.continue();
-    if (url.origin === API && url.pathname === '/connect/wordpress') {
-      seen.push(url);
-      const back = new URL(url.searchParams.get('return_url'));
-      for (const [k, v] of Object.entries(answer)) back.searchParams.set(k, v);
-      back.searchParams.set('state', url.searchParams.get('state'));
-      return route.fulfill({
-        status: 303,
-        headers: { location: back.toString() },
-      });
-    }
-    return route.abort();
-  });
+  await page.route('**/*', (route) =>
+    new URL(route.request().url()).host === site
+      ? route.continue()
+      : route.abort()
+  );
   await page.goto(
     `/wp-login.php?redirect_to=${encodeURIComponent(baseURL + SETTINGS)}`
   );
@@ -62,7 +55,6 @@ async function start(page, baseURL, answer) {
   await expect(page.locator('#mpa-scan')).toHaveAttribute('data-scanned', '1', {
     timeout: 60_000,
   });
-  return seen;
 }
 
 async function expectNoViolations(page) {
@@ -79,7 +71,7 @@ async function expectNoViolations(page) {
 }
 
 test('a cancelled connect changes nothing', async ({ page, baseURL }) => {
-  await start(page, baseURL, { error: 'access_denied' });
+  await start(page, baseURL, 'error=access_denied');
   await page.click('text=Create account and connect this site');
   await page.waitForURL(/connect=cancelled/);
   await expect(page.locator('.notice-error')).toContainText(
@@ -94,14 +86,15 @@ test('one click connects: sign-up, approve, setup, then the connected home', asy
   page,
   baseURL,
 }) => {
-  const seen = await start(page, baseURL, { code: 'e2e-code' });
+  await start(page, baseURL, 'code=e2e-code');
   await expect(page.locator('#mpa-email')).toHaveValue(/@/);
   await page.fill('#mpa-email', 'webmaster@e2e.test');
   await page.click('text=Create account and connect this site');
 
   // What the site asked the service for.
   await page.waitForURL(/step=setup/);
-  const asked = seen[0].searchParams;
+  const request = await (await visitor.get('/?e2e_connect_request=1')).json();
+  const asked = new Map(Object.entries(request));
   expect(asked.get('mode')).toBe('signup');
   expect(asked.get('email')).toBe('webmaster@e2e.test');
   expect(asked.get('site_url')).toBe(`${baseURL}/`);
