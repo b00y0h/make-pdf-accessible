@@ -41,11 +41,16 @@ export const authDatabaseUrlFromEnv = (
   );
 };
 
-/** The auth Worker's public origin (none yet on prod, which has no workers.dev URL). */
+/**
+ * The public origin of sign-in: the pipeline Worker's, which forwards the auth paths to this
+ * Worker (workers/pipeline/src/authproxy.ts). Two workers.dev hosts cannot share a cookie
+ * (workers.dev is a public suffix), and the connect page and billing claim need the session
+ * on the app's origin. None yet on prod, which has no workers.dev URL.
+ */
 export const authPublicUrl = (env: EnvironmentConfig): string => {
   const host = accountOf(env).cloudflare.workersDevSubdomain;
   return host && env.account !== 'prod'
-    ? `https://${namePrefix(env)}-auth.${host}.workers.dev`
+    ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev`
     : '';
 };
 

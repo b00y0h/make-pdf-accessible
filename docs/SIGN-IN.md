@@ -94,6 +94,6 @@ Microsoft's sign-in page needs its CDN hosts, so this runs on a developer machin
 
 - The auth Worker needs Hyperdrive as `auth_rw`. Enable the role once per Neon branch with `AUTH_RW_PASSWORD=… mpa-db set-app-password --role auth_rw`.
 - Its secrets are `BETTER_AUTH_SECRET`, `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERTIFICATE`.
-- `AUTH_BASE_URL` is the `auth.` hostname, `COOKIE_DOMAIN` is the parent domain, and `TRUSTED_ORIGINS` lists the dashboard and console.
-- The jobs API gets the `AUTH` service binding and `AUTH_URL`.
-- The Alchemy resources for this are a follow-up (ADR-0007).
+- Sign-in is served on the app's own origin. The pipeline Worker forwards `/sign-in`, `/account`, `/billing/claim`, `/api/auth/*`, `/v1/session`, `/v1/sign-in/discover`, `/v1/billing/claim` and `/v1/tenants*` to the auth Worker over the `AUTH` service binding (`workers/pipeline/src/authproxy.ts`). As a result, the session cookie is set on the same host as the WordPress connect page and the billing claim. Two `workers.dev` hosts can't share a cookie, because `workers.dev` is a public suffix.
+- So in nonprod, `AUTH_BASE_URL` and the pipeline's `AUTH_URL` are both the pipeline Worker's `workers.dev` URL. SAML and OIDC callbacks live under that origin too. On a custom domain, `COOKIE_DOMAIN` can still share the session with sibling hosts such as the dashboard.
+- The Alchemy resources are `infra/alchemy/src/platform/auth.ts` (Worker, Hyperdrive, `BETTER_AUTH_SECRET`). `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERTIFICATE` are still to come.
