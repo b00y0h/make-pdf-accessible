@@ -82,6 +82,16 @@ export interface EnvironmentConfig {
   /** Instance size and ceiling for each Container class. */
   readonly containers: Readonly<Record<ContainerName, ContainerSizing>>;
   /**
+   * How a deploy replaces Container instances. Rolling, never all at once: each step's
+   * instances get SIGTERM and drain (finish running requests, mpa_*.drain) before the next
+   * step, so work keeps a running instance to go to throughout a deploy.
+   */
+  readonly containerRollout: {
+    readonly strategy: 'rolling';
+    /** Share of instances replaced per step. */
+    readonly stepPercentage: number;
+  };
+  /**
    * Object Lock mode of the evidence bucket (ADR-0004): COMPLIANCE in prod, where nobody can
    * delete or shorten a pack before it expires; GOVERNANCE in dev and staging, so test packs can
    * be removed by a principal holding s3:BypassGovernanceRetention.
@@ -170,6 +180,7 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
+    containerRollout: { strategy: 'rolling', stepPercentage: 25 },
     evidenceObjectLockMode: 'GOVERNANCE',
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
   },
@@ -181,6 +192,7 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
+    containerRollout: { strategy: 'rolling', stepPercentage: 25 },
     evidenceObjectLockMode: 'GOVERNANCE',
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
   },
@@ -192,6 +204,8 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(10),
+    // Smaller steps in prod: a tenth of the instances drain at a time.
+    containerRollout: { strategy: 'rolling', stepPercentage: 10 },
     evidenceObjectLockMode: 'COMPLIANCE',
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
     // Sent from the Email Sending subdomain to the team inbox (Email Routing forwards hello@).
