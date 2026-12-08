@@ -4,7 +4,7 @@
 import { sso } from '@better-auth/sso';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { bearer } from 'better-auth/plugins';
+import { bearer, twoFactor } from 'better-auth/plugins';
 import type pg from 'pg';
 import { emailDomain } from './domains.ts';
 import { type Env, isLocal, list, secretOf } from './env.ts';
@@ -163,6 +163,10 @@ export function createAuth(env: Env, pool: pg.Pool) {
     },
     plugins: [
       bearer(),
+      // Two-step sign-in with an authenticator app (TOTP) and one-time backup codes. Owners,
+      // admins and billing staff who sign in with a password must turn it on (identity.ts
+      // mfaState); the account page enrols them.
+      twoFactor({ issuer: 'Make PDF Accessible' }),
       sso({
         // Limited per tenant by our routes; the plugin counts per registering user.
         providersLimit: 1000,

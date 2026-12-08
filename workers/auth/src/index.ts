@@ -19,8 +19,10 @@ import { HttpError, errorResponse, json, readJson, str } from './http.ts';
 import {
   ensureAppUser,
   membershipsOf,
+  mfaStateOf,
   pickActive,
   routeForDomain,
+  untilEnrolled,
 } from './identity.ts';
 import { accountPage, signInPage } from './pages.ts';
 import { type Caller, handleTenantRoutes } from './tenants.ts';
@@ -111,9 +113,12 @@ async function route(
     );
   }
   if (request.method === 'GET' && url.pathname === '/account') {
-    return new Response(accountPage(), {
-      headers: { 'content-type': 'text/html; charset=utf-8' },
-    });
+    return new Response(
+      accountPage({ trustedOrigins: list(env.TRUSTED_ORIGINS) }),
+      {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      }
+    );
   }
   if (request.method === 'GET' && url.pathname === '/billing/claim') {
     return new Response(claimPage(), {
@@ -137,6 +142,7 @@ async function route(
         'you are not a member of that tenant'
       );
     }
+    const mfa = await mfaStateOf(pool, who.authUserId, memberships);
     return json({
       user: {
         id: who.userId,
@@ -145,7 +151,8 @@ async function route(
         name: session.user.name || null,
       },
       memberships,
-      active,
+      active: untilEnrolled(active, mfa),
+      mfa,
       expiresAt: session.session.expiresAt,
     });
   }

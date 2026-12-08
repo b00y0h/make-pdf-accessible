@@ -264,6 +264,8 @@ export interface Membership {
   slug: string;
   name: string;
   role: Role;
+  /** The tenant's plan (free, starter, team, campus, system). */
+  plan: string;
 }
 
 export async function membershipsOf(
@@ -271,8 +273,14 @@ export async function membershipsOf(
   userId: string
 ): Promise<Membership[]> {
   const rows = await withContext(pool, { userId }, (tx) =>
-    tx.query<{ tenant_id: string; slug: string; name: string; role: string }>(
-      `SELECT m.tenant_id, t.slug, t.name, m.role
+    tx.query<{
+      tenant_id: string;
+      slug: string;
+      name: string;
+      role: string;
+      plan: string;
+    }>(
+      `SELECT m.tenant_id, t.slug, t.name, m.role, t.plan
          FROM memberships m JOIN tenants t ON t.id = m.tenant_id
         WHERE m.user_id = $1 AND t.status <> 'deleted'
         ORDER BY CASE m.role WHEN 'owner' THEN 0 ELSE 1 END, m.created_at`,
@@ -286,6 +294,7 @@ export async function membershipsOf(
       slug: r.slug,
       name: r.name,
       role: r.role as Role,
+      plan: r.plan,
     }));
 }
 
@@ -318,4 +327,69 @@ export async function withTenant<T>(
   fn: (tx: Tx) => Promise<T>
 ): Promise<T> {
   return withContext(pool, { tenantId, userId }, fn);
+}
+
+/** Roles that must use two-step sign-in when they sign in with a password (ADR-0007). */
+export const MFA_ROLES: readonly Role[] = ['owner', 'admin', 'billing'];
+/**
+ * Plans whose privileged members must use it: the institutional ones. Someone who signs up
+ * alone (free or Starter, often from the WordPress plugin) can turn it on but is not made to.
+ */
+export const MFA_PLANS: readonly string[] = ['team', 'campus', 'system'];
+
+export interface MfaState {
+  /** Two-step sign-in is required: a password account and a privileged role somewhere. */
+  required: boolean;
+  /** Two-step sign-in is on. */
+  enabled: boolean;
+}
+
+/**
+ * Whether two-step sign-in is required of someone: anyone with a password account and an
+ * owner, admin or billing membership in a team, campus or system tenant. People who only
+ * arrive through their campus's SSO are left to the campus's own MFA.
+ */
+export function mfaRequired(
+  memberships: readonly Pick<Membership, 'role' | 'plan'>[],
+  hasPassword: boolean
+): boolean {
+  return (
+    hasPassword &&
+    memberships.some(
+      (m) => MFA_ROLES.includes(m.role) && MFA_PLANS.includes(m.plan)
+    )
+  );
+}
+
+export async function mfaStateOf(
+  pool: pg.Pool,
+  authUserId: string,
+  memberships: readonly Pick<Membership, 'role' | 'plan'>[]
+): Promise<MfaState> {
+  const { rows } = await pool.query<{ enabled: boolean; password: boolean }>(
+    `SELECT u."twoFactorEnabled" AS enabled,
+            EXISTS (SELECT 1 FROM auth.account a
+                     WHERE a."userId" = u.id AND a."providerId" = 'credential') AS password
+       FROM auth."user" u WHERE u.id = $1`,
+    [authUserId]
+  );
+  const row = rows[0];
+  return {
+    required: mfaRequired(memberships, Boolean(row?.password)),
+    enabled: Boolean(row?.enabled),
+  };
+}
+
+/**
+ * The active tenant as the session may use it: with two-step sign-in required and not yet on,
+ * no permissions at all until it is (the account page enrols).
+ */
+export function untilEnrolled(
+  active: SessionContext['active'],
+  mfa: MfaState
+):
+  | (NonNullable<SessionContext['active']> & { mfaEnrollmentRequired?: true })
+  | null {
+  if (!active || !mfa.required || mfa.enabled) return active;
+  return { ...active, permissions: [], mfaEnrollmentRequired: true };
 }
