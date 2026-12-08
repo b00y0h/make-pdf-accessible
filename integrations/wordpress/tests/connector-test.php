@@ -64,5 +64,15 @@ check('state: running', 'processing', $c::status_for(['status' => 'merging']));
 check('state: cancelled is failed', 'failed', $c::status_for(['status' => 'cancelled']));
 check('state: partial', 'partial', $c::status_for(['status' => 'partial']));
 
+// The key only goes to the service's own host.
+$base = 'https://api.makepdfaccessible.com';
+check('service url: same host', true, $c::is_service_url('https://api.makepdfaccessible.com/v1/jobs/j1/output', $base));
+check('service url: host case', true, $c::is_service_url('https://API.makepdfaccessible.com/x', $base));
+check('service url: other host', false, $c::is_service_url('https://evil.example/x', $base));
+check('service url: look-alike host', false, $c::is_service_url('https://api.makepdfaccessible.com.evil.example/x', $base));
+check('service url: plain http', false, $c::is_service_url('http://api.makepdfaccessible.com/x', $base));
+check('service url: other port', false, $c::is_service_url('https://api.makepdfaccessible.com:8443/x', $base));
+check('service url: local dev port', true, $c::is_service_url('http://localhost:8787/v1/jobs', 'http://localhost:8787'));
+
 echo "\n" . ($total - $failures) . "/$total passed\n";
 exit($failures ? 1 : 0);
