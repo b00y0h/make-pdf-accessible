@@ -22,7 +22,10 @@
         "/resources/",
         "/resources/title-ii-pdf-requirements/",
         "/resources/title-ii-exceptions/",
-        "/resources/how-to-test-pdf-accessibility/"
+        "/resources/how-to-test-pdf-accessibility/",
+        "/terms/",
+        "/privacy/",
+        "/subprocessors/"
       ],
       "numberOfRuns": 2
     },

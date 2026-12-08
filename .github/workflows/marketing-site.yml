@@ -235,7 +235,7 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Seven matrix shards on separate runners, two routes each, instead of 14 routes x 2 runs in
+  # Eleven matrix shards on separate runners, two routes each, instead of 22 routes x 2 runs in
   # one job (about 5.5 minutes). scripts/lighthouse-shard.mjs splits lighthouserc.json
   # round-robin by strategy.job-index, so every shard keeps the same assertions and run count, and
   # a new route needs no workflow change. Separate runners rather than parallel Chrome on one
@@ -252,7 +252,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
     steps:
       - uses: actions/checkout@v7
         with:

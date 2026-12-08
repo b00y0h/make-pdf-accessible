@@ -67,12 +67,19 @@ export default function TrustPage() {
 
       <Section id="subprocessors" title="Subprocessors" layout="split">
         <p className="max-w-copy">
-          An application hosting and storage provider, a managed database
-          provider, Amazon Web Services (encryption keys, the evidence archive
-          and Amazon Bedrock models), a payment processor for invoices, and an
-          email delivery provider. Customer content is never used to train
-          models. The full list with purposes will be provided with the data
-          processing addendum before a pilot.
+          Cloudflare (hosting and document storage), Amazon Web Services
+          (encryption keys, the evidence archive and Amazon Bedrock models),
+          Neon (database), Stripe (payments) and Attio (sales contacts).
+          Customer content is never used to train models. See the{' '}
+          <a href="/subprocessors/" className="text-link">
+            full list
+          </a>{' '}
+          with what each one does and where, and our{' '}
+          <a href="/privacy/" className="text-link">
+            privacy policy
+          </a>
+          . Each vendor&apos;s data processing terms will be provided with the
+          data processing addendum before a pilot.
         </p>
       </Section>
 

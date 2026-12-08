@@ -98,6 +98,9 @@ export const FOOTER_LINKS = {
     { href: '/accessibility/', label: 'Accessibility statement' },
     { href: '/security/', label: 'Security' },
     { href: '/bot/', label: 'Our crawler' },
+    { href: '/terms/', label: 'Terms of service' },
+    { href: '/privacy/', label: 'Privacy policy' },
+    { href: '/subprocessors/', label: 'Subprocessors' },
   ],
 } as const;
 

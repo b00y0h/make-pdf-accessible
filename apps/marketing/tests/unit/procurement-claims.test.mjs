@@ -26,6 +26,9 @@ const PAGES = {
   legal: 'solutions/legal/page.tsx',
   trust: 'trust/page.tsx',
   security: 'security/page.tsx',
+  privacy: 'privacy/page.tsx',
+  terms: 'terms/page.tsx',
+  subprocessors: 'subprocessors/page.tsx',
 };
 
 // Present-tense claims that a document exists today. Regexes, not phrase strings.
