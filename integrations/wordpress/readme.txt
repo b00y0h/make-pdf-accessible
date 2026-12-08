@@ -1,5 +1,5 @@
 === Make PDF Accessible ===
-Contributors: REPLACE-WITH-WPORG-USERNAME
+Contributors: b00y0h
 Tags: accessibility, pdf, wcag, ada, markdown
 Requires at least: 6.5
 Tested up to: 7.1
@@ -8,7 +8,7 @@ Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Find the PDFs on your site that need accessibility work, and serve Markdown versions of your pages to AI agents.
+Find the PDFs on your site that need accessibility work, make them accessible, and serve Markdown versions of your pages to AI agents.
 
 == Description ==
 
@@ -27,6 +27,15 @@ It also finds PDFs linked from your content that live outside the media library,
 
 Export everything as a CSV.
 
+= Make PDFs accessible (optional, needs an account) =
+
+With a connector key from your Make PDF Accessible dashboard, select **Make accessible** on any PDF in the Media Library, one at a time or in bulk, or turn on Auto-Process PDFs for new uploads. When the accessible version is ready, the plugin either:
+
+* replaces the PDF with its tagged version at the same address, keeping the original beside it, or
+* makes a page from it (as a draft for you to review, or published) that links the original as a download. Once that page is published, the PDF's old address sends visitors to it with a 301 redirect.
+
+This part uses the Make PDF Accessible service, which is a paid service. See External services below for what is sent. The inventory and Markdown features work without an account.
+
 = Markdown for AI agents =
 
 AI agents read Markdown more reliably than full web pages. Every published post and page gets a Markdown version:
@@ -41,7 +50,8 @@ Visitors always see the normal page. Drafts, private and password-protected post
 
 1. Install and activate the plugin.
 2. Go to Media → PDF Inventory and select Scan PDFs.
-3. Optional: adjust Markdown settings under Settings → Make PDF Accessible.
+3. Optional: to make PDFs accessible, paste a connector key from your Make PDF Accessible dashboard under Settings → Make PDF Accessible, and choose what happens when a PDF is ready.
+4. Optional: adjust Markdown settings on the same page.
 
 == Frequently Asked Questions ==
 
@@ -63,12 +73,22 @@ Markdown responses point search engines to the HTML page as the canonical versio
 
 == External services ==
 
-This plugin can send uploaded PDFs to the Make PDF Accessible API (api.makepdfaccessible.com) to be made accessible. It does this only when you enter an API key and turn on Auto-Process PDFs under Settings → Make PDF Accessible. Both are off until you set them.
+This plugin connects to the Make PDF Accessible API (https://api.makepdfaccessible.com, or another address you enter under Settings → Make PDF Accessible) to make PDFs accessible. It connects only after you paste a connector key there. Without a key, nothing is sent.
 
-When a PDF is uploaded, the plugin sends the file's URL and name, your site's URL, name and domain, the upload date, the plugin version and a callback URL for completion notices.
+What is sent, and when:
 
-* Terms of service: https://makepdfaccessible.com/terms
-* Privacy policy: https://makepdfaccessible.com/privacy
+* When you select Make accessible on a PDF, or upload a PDF with Auto-Process PDFs turned on: the PDF file itself and its file name, so the service can make an accessible version of it.
+* While that PDF is being processed: the job's ID, to check whether it has finished (every five minutes, until it does), and a request to download the result.
+* When the result is published on your site: the address of the replaced PDF or of the new page, and the PDF's old address if it now redirects, so the service can confirm the change is live.
+* When you open the plugin's settings page: a check that your connector key works, at most every five minutes.
+
+Every request carries your connector key and the plugin's version. If you set a webhook signing secret, the service also calls your site's webhook address (/wp-json/make-pdf-accessible/v1/webhook) when a job finishes; the plugin ignores any call without a valid signature.
+
+The service is provided by Make PDF Accessible:
+
+* Website: https://makepdfaccessible.com/
+* Terms of service: https://makepdfaccessible.com/terms/
+* Privacy policy: https://makepdfaccessible.com/privacy/
 
 The PDF inventory and Markdown features don't use any external service.
 
@@ -84,6 +104,7 @@ The PDF inventory and Markdown features don't use any external service.
 * New: publishing that page sends visitors from the PDF's old address to it with a 301.
 * New: signed webhook receiver (`X-MPA-Signature`), with a five-minute check of running jobs as a fallback.
 * Fixed: uploads went to an address the service no longer has, and their results were never saved.
+* Security: the connector key is only sent to the service's own address, never to a link on another host.
 
 = 1.2.0 =
 * New: PDF inventory under Media → PDF Inventory, with CSV export and a remediation cost estimate.

@@ -129,6 +129,24 @@ class Make_PDF_Accessible_Connector {
         return $status === 'queued' ? 'queued' : 'processing';
     }
 
+    /**
+     * Whether an absolute URL is on the service's own scheme and host, so the connector key
+     * is never sent anywhere else (job links come from the service's answers).
+     */
+    public static function is_service_url($url, $base) {
+        $a = wp_parse_url((string) $url);
+        $b = wp_parse_url((string) $base);
+        if (!is_array($a) || !is_array($b) || empty($a['host']) || empty($b['host'])) {
+            return false;
+        }
+        $port = function ($parts) {
+            return isset($parts['port']) ? (int) $parts['port'] : 0;
+        };
+        return strtolower(isset($a['scheme']) ? $a['scheme'] : '') === strtolower(isset($b['scheme']) ? $b['scheme'] : '')
+            && strtolower($a['host']) === strtolower($b['host'])
+            && $port($a) === $port($b);
+    }
+
     // --- settings -------------------------------------------------------------------------
 
     public static function api_base() {
@@ -170,6 +188,9 @@ class Make_PDF_Accessible_Connector {
      */
     private function api($method, $path, $body = null, $headers = [], $raw = false) {
         $url = strpos($path, 'http') === 0 ? $path : self::api_base() . $path;
+        if (!self::is_service_url($url, self::api_base())) {
+            return [0, ['message' => 'The service sent a link to another host, so it was not followed.']];
+        }
         $args = [
             'method' => $method,
             'timeout' => 60,
