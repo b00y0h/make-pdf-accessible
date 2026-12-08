@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ENVIRONMENTS } from '../src/config.ts';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import {
+  ENVIRONMENTS,
+  SECRETS_STORE_IDS,
+  samlSpSecrets,
+} from '../src/config.ts';
 import {
   authDatabaseUrlFromEnv,
   authPublicUrl,
@@ -33,5 +39,27 @@ describe('auth Worker', () => {
     expect(vars.TRUSTED_ORIGINS).toBe('https://a.example');
     expect(vars.TRUSTED_IDP_ORIGINS).toBe('');
     expect(vars.LOCAL_VERIFIED_DOMAINS).toBe('');
+  });
+});
+
+describe('auth Worker SAML key', () => {
+  it('binds the SP key and certificate from the account Secrets Store', () => {
+    expect(samlSpSecrets(ENVIRONMENTS.dev)).toEqual({
+      storeId: SECRETS_STORE_IDS.nonprod,
+      keySecret: 'pdf-accessibility-dev-saml-sp-key',
+      certSecret: 'pdf-accessibility-dev-saml-sp-cert',
+    });
+    expect(samlSpSecrets(ENVIRONMENTS.prod).storeId).toBe(
+      SECRETS_STORE_IDS.prod
+    );
+    // the names the script creates (scripts/saml-sp-key.sh)
+    const script = readFileSync(
+      fileURLToPath(new URL('../scripts/saml-sp-key.sh', import.meta.url)),
+      'utf8'
+    );
+    expect(script).toContain('key_name="pdf-accessibility-$env-saml-sp-key"');
+    expect(script).toContain('cert_name="pdf-accessibility-$env-saml-sp-cert"');
+    expect(script).toContain(SECRETS_STORE_IDS.nonprod);
+    expect(script).toContain(SECRETS_STORE_IDS.prod);
   });
 });

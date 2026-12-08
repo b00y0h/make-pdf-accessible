@@ -19,10 +19,20 @@ export interface Env {
   /**
    * Our SAML service provider's signing key and certificate (PEM), one pair per stage. We
    * sign every AuthnRequest with it and publish the certificate in our SP metadata. Locally
-   * scripts/local/start.sh generates a pair into .dev.vars; deployed stages hold secrets.
+   * scripts/local/start.sh generates a pair into .dev.vars; deployed stages bind them from
+   * the Secrets Store (infra/alchemy/scripts/saml-sp-key.sh creates them).
    */
-  SAML_SP_PRIVATE_KEY?: string;
-  SAML_SP_CERTIFICATE?: string;
+  SAML_SP_PRIVATE_KEY?: string | SecretsStoreSecret;
+  SAML_SP_CERTIFICATE?: string | SecretsStoreSecret;
+}
+
+/** A setting's text, whether a plain var or secret (local) or a Secrets Store binding. */
+export async function secretText(
+  value: string | SecretsStoreSecret | undefined
+): Promise<string | undefined> {
+  if (value === undefined || typeof value === 'string')
+    return value || undefined;
+  return (await value.get()) || undefined;
 }
 
 export const isLocal = (env: Env): boolean => env.ENVIRONMENT === 'local';

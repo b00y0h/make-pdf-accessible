@@ -141,6 +141,27 @@ def insert_rule_decision(conn: Connection, item_id: UUID, result: TriageResult) 
     )
 
 
+def refresh_inbound_counts(conn: Connection, site_id: UUID) -> int:
+    """Set each live item's ``inbound_page_count`` from ``inventory_links``.
+
+    Crawls before the crawler kept the count up to date left it at 0; this runs
+    at the start of every triage of a site, so re-triaging a site repairs it.
+    """
+    result = conn.execute(
+        text(
+            "UPDATE inventory_items i SET inbound_page_count = c.n"
+            " FROM (SELECT i2.id, count(l.inventory_item_id) AS n"
+            "       FROM inventory_items i2"
+            "       LEFT JOIN inventory_links l ON l.inventory_item_id = i2.id"
+            "       WHERE i2.site_id = :s AND i2.removed_at IS NULL"
+            "       GROUP BY i2.id) c"
+            " WHERE i.id = c.id AND i.inbound_page_count <> c.n"
+        ),
+        {"s": site_id},
+    )
+    return result.rowcount or 0
+
+
 def triage_site(
     conn: Connection,
     site_id: UUID,
@@ -157,6 +178,8 @@ def triage_site(
     """
     rules = rules or load_rules()
     plan, tenant = tenant_context(conn, today)
+    if after is None:
+        refresh_inbound_counts(conn, site_id)
     items = _items(conn, site_id, after, limit)
     decided = kept_staff = unchanged = 0
     by_decision: dict[str, int] = {}
