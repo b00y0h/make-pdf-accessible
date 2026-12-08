@@ -239,6 +239,8 @@ test('the file’s edit screen has a button that sends it and comes back', async
   page,
 }) => {
   await visitor.get('/?e2e_api_log=clear');
+  // An earlier spec turns on Auto-Process, which queues uploads; this one starts unsent.
+  await setOption(visitor, 'make_pdf_accessible_auto_process', '0');
   const pdf = await upload('e2e-edit-screen');
   await logIn(page);
   await page.goto(`/wp-admin/post.php?post=${pdf.id}&action=edit`);

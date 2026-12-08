@@ -630,9 +630,12 @@ class Make_PDF_Accessible_Connector {
                 $out .= sprintf('<p class="description">%s</p>', esc_html($error));
             }
         }
-        if (current_user_can('upload_files') && current_user_can('edit_post', $attachment_id)
-            && !in_array($status, self::ACTIVE_STATUSES, true)) {
-            $out .= '<p>' . self::send_button($attachment_id, (bool) $status && $status !== 'failed') . '</p>';
+        // A running job has no button. A file queued for WP-Cron but not sent yet (an
+        // automatic upload, or past the first ten of a bulk send) can be sent now.
+        $waiting = $status === 'queued' && !get_post_meta($attachment_id, self::META_JOB, true);
+        $running = in_array($status, self::ACTIVE_STATUSES, true) && !$waiting;
+        if (!$running && current_user_can('upload_files') && current_user_can('edit_post', $attachment_id)) {
+            $out .= '<p>' . self::send_button($attachment_id, (bool) $status && !in_array($status, ['failed', 'queued'], true)) . '</p>';
         }
         return $out;
     }
