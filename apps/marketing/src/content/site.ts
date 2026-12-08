@@ -67,6 +67,7 @@ export const SOLUTIONS = [
 export const NAV = [
   { href: '/product/', label: 'Product' },
   { href: '/pricing/', label: 'Pricing' },
+  { href: '/resources/', label: 'Resources' },
   { href: '/trust/', label: 'Trust center' },
 ] as const;
 
@@ -82,6 +83,7 @@ export const FOOTER_LINKS = {
     { href: '/free-report/', label: 'Free website report' },
     { href: '/check/', label: 'Free PDF check' },
     { href: '/pilot/', label: 'Request a pilot' },
+    { href: '/resources/', label: 'Title II resources' },
   ],
   solutions: SOLUTIONS.map(({ href, label }) => ({ href, label })),
   trust: [
