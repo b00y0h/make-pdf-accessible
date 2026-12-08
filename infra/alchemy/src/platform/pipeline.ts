@@ -207,6 +207,7 @@ export const PipelineWorker = (
           dockerfile: 'Dockerfile.pipeline',
           instanceType: env.containers.pipeline.instanceType,
           maxInstances: env.containers.pipeline.maxInstances,
+          rollout: env.containerRollout,
         }),
         CRAWLER: Cloudflare.Container('CrawlerContainer', {
           name: `${prefix}-crawler`,
@@ -215,6 +216,7 @@ export const PipelineWorker = (
           dockerfile: 'crawler/Dockerfile',
           instanceType: env.containers.crawler.instanceType,
           maxInstances: env.containers.crawler.maxInstances,
+          rollout: env.containerRollout,
         }),
         // The crawler Container connects to Postgres itself (pooled endpoint, app_rw).
         CRAWLER_DATABASE_URL: Redacted.make(database.pooled),
