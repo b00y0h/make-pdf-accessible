@@ -7,6 +7,7 @@ import { Container, getRandom } from '@cloudflare/containers';
 import { NonRetryableError } from 'cloudflare:workflows';
 import { rolesAnywhereEnv } from './aws.ts';
 import type { Env } from './env.ts';
+import { resendable, throughRestarts } from './restarts.ts';
 
 export class PipelineContainer extends Container<Env> {
   override defaultPort = 8080;
@@ -40,19 +41,37 @@ export class PipelineContainer extends Container<Env> {
 /** Container instances requests are spread across. */
 const INSTANCES = 4;
 
+/**
+ * How long a call waits out a deploy (restarts.ts). Under the 5 minutes of the shortest
+ * page step, so the step's own retries stay for real failures.
+ */
+export const PIPELINE_RESTART_BUDGET_MS = 3 * 60_000;
+
 export async function callPipeline(
   env: Env,
   path: string,
   init: RequestInit
 ): Promise<Response> {
-  if (env.PIPELINE_URL) {
-    return fetch(new URL(path, env.PIPELINE_URL), init);
-  }
-  const stub = await getRandom(
-    env.PIPELINE as unknown as DurableObjectNamespace<PipelineContainer>,
-    INSTANCES
+  const fresh = resendable(init);
+  return throughRestarts(
+    async () => {
+      if (env.PIPELINE_URL) {
+        return fetch(new URL(path, env.PIPELINE_URL), fresh());
+      }
+      const stub = await getRandom(
+        env.PIPELINE as unknown as DurableObjectNamespace<PipelineContainer>,
+        INSTANCES
+      );
+      return stub.fetch(new Request(`http://pipeline${path}`, fresh()));
+    },
+    {
+      budgetMs: PIPELINE_RESTART_BUDGET_MS,
+      onRestart: (reason, attempt) =>
+        console.log(
+          `pipeline ${path}: restarting (${reason}), try ${attempt + 1}`
+        ),
+    }
   );
-  return stub.fetch(new Request(`http://pipeline${path}`, init));
 }
 
 export class StepError extends Error {
