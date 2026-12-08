@@ -1,5 +1,5 @@
 === Make PDF Accessible ===
-Contributors: REPLACE-WITH-WPORG-USERNAME
+Contributors: b00y0h
 Tags: accessibility, pdf, wcag, ada, markdown
 Requires at least: 6.5
 Tested up to: 7.1
