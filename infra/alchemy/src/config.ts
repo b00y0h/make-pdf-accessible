@@ -465,3 +465,13 @@ export const rolesAnywhereRuntime = (
     roleArn: `arn:aws:iam::${account.accountId}:role/${namePrefix(env)}-${workload}-workload`,
   };
 };
+
+/**
+ * The auth Worker's SAML service provider key and certificate in the account's Secrets Store
+ * (created by scripts/saml-sp-key.sh, which every pipeline deploy runs with `ensure`).
+ */
+export const samlSpSecrets = (env: EnvironmentConfig) => ({
+  storeId: SECRETS_STORE_IDS[accountOf(env).name],
+  keySecret: `${namePrefix(env)}-saml-sp-key`,
+  certSecret: `${namePrefix(env)}-saml-sp-cert`,
+});

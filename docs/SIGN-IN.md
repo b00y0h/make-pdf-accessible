@@ -93,7 +93,7 @@ Microsoft's sign-in page needs its CDN hosts, so this runs on a developer machin
 ## Deployed stages
 
 - The auth Worker needs Hyperdrive as `auth_rw`. Enable the role once per Neon branch with `AUTH_RW_PASSWORD=… mpa-db set-app-password --role auth_rw`.
-- Its secrets are `BETTER_AUTH_SECRET`, `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERTIFICATE`.
+- Its secrets are `BETTER_AUTH_SECRET` (Alchemy generates it) and the SAML service provider pair `SAML_SP_PRIVATE_KEY` and `SAML_SP_CERTIFICATE`. That pair is RSA-3072 with a 5-year self-signed certificate, kept in the account's Secrets Store as `pdf-accessibility-<env>-saml-sp-key` and `-cert`, and bound to the Worker. Every pipeline deploy runs `infra/alchemy/scripts/saml-sp-key.sh ensure <env>`, which creates the pair once. `rotate <env>` replaces it. A connection keeps the key it was added with, so after a rotation each campus connection has to be added again and the campus has to load the new SP metadata.
 - `AUTH_BASE_URL` is the `auth.` hostname, `COOKIE_DOMAIN` is the parent domain, and `TRUSTED_ORIGINS` lists the dashboard and console.
 - The jobs API gets the `AUTH` service binding and `AUTH_URL`.
 - The Alchemy resources for this are a follow-up (ADR-0007).

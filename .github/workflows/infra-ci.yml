@@ -244,6 +244,16 @@ jobs:
           node scripts/stripe-sync.mjs --stage "$STAGE" \
             --webhook "https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev/v1/billing/webhook"
 
+      # The auth Worker's SAML service provider key and certificate (workers/auth): created in
+      # the account's Secrets Store on the first deploy, then left alone. The deploy below
+      # binds them. Rotate with scripts/saml-sp-key.sh rotate <env>.
+      - name: Ensure the SAML service provider key
+        if: inputs.stack == 'pipeline' && inputs.action == 'deploy'
+        working-directory: infra/alchemy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: scripts/saml-sp-key.sh ensure "${{ inputs.environment }}"
+
       - name: Build the marketing site
         if: inputs.stack == 'marketing'
         working-directory: .

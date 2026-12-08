@@ -18,7 +18,12 @@ import * as Cloudflare from '@alchemy.run/cloudflare';
 import { Random } from 'alchemy/Random';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
-import { accountOf, type EnvironmentConfig, namePrefix } from '../config.ts';
+import {
+  accountOf,
+  type EnvironmentConfig,
+  namePrefix,
+  samlSpSecrets,
+} from '../config.ts';
 import { COMPATIBILITY_DATE } from './marketing.ts';
 import { hyperdriveOrigin } from './pipeline.ts';
 
@@ -60,6 +65,21 @@ export const authVars = (env: EnvironmentConfig, trustedOrigins: string[]) => ({
   LOCAL_VERIFIED_DOMAINS: '',
 });
 
+/** The SAML SP key and certificate, bound from the Secrets Store (workers/auth env.ts). */
+export const samlSpBindings = (env: EnvironmentConfig) => {
+  const { storeId, keySecret, certSecret } = samlSpSecrets(env);
+  return {
+    SAML_SP_PRIVATE_KEY: Cloudflare.SecretsStore.Secret.lookup({
+      storeId,
+      name: keySecret,
+    }),
+    SAML_SP_CERTIFICATE: Cloudflare.SecretsStore.Secret.lookup({
+      storeId,
+      name: certSecret,
+    }),
+  };
+};
+
 export const AuthWorker = (
   env: EnvironmentConfig,
   databaseUrl: string,
@@ -83,6 +103,7 @@ export const AuthWorker = (
         HYPERDRIVE: hyperdrive,
         BETTER_AUTH_SECRET: secret.text,
         ...authVars(env, trustedOrigins),
+        ...samlSpBindings(env),
       },
       workersDev: env.account !== 'prod',
       observability: {

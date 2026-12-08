@@ -29,7 +29,7 @@ import {
   normalizeDomain,
   VERIFY_LABEL,
 } from './domains.ts';
-import { type Env, isLocal, list } from './env.ts';
+import { type Env, isLocal, list, secretText } from './env.ts';
 import { HttpError, isUuid, json, readJson, str } from './http.ts';
 import { discoverOidc, type OidcEndpoints } from './oidc.ts';
 import { createTenant, ensureAppUser, membershipsOf } from './identity.ts';
@@ -712,8 +712,8 @@ async function addConnection(deps: Deps, tenantId: string): Promise<Response> {
     } catch (error) {
       throw new HttpError(400, 'INVALID_METADATA', (error as Error).message);
     }
-    const privateKey = deps.env.SAML_SP_PRIVATE_KEY;
-    const certificatePem = deps.env.SAML_SP_CERTIFICATE;
+    const privateKey = await secretText(deps.env.SAML_SP_PRIVATE_KEY);
+    const certificatePem = await secretText(deps.env.SAML_SP_CERTIFICATE);
     if (!privateKey || !certificatePem) {
       throw new HttpError(
         503,
