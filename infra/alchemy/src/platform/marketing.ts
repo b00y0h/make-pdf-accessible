@@ -1,7 +1,7 @@
 // The marketing site on a Cloudflare Worker with static assets (ADR-0009 as amended by ADR-0013,
-// Deployment Spec 11). It replaces the S3 and CloudFront StaticSite construct and serves the same
-// thing: the `apps/marketing` static export, with the same security headers, trailing-slash
-// redirects, 404 page and www redirect.
+// Deployment Spec 11). It replaced the S3 and CloudFront preview (retired 7 December 2026) and
+// serves the same thing: the `apps/marketing` static export, with the same security headers,
+// trailing-slash redirects, 404 page and www redirect.
 //
 // The Worker is assets-only: no script runs, Cloudflare's asset layer serves every request.
 //   - `force-trailing-slash`: /pricing redirects to /pricing/, which serves pricing/index.html

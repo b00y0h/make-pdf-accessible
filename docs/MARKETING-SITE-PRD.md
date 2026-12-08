@@ -23,7 +23,7 @@ The motivating gaps:
 
 ### Locked Scope Decisions
 
-1. **Static export of a Next.js app (`output: 'export'`) served by a Cloudflare Worker with static assets**, declared in the same Alchemy stack as the platform (`infra/alchemy/src/platform/marketing.ts`; ADR-0012, ADR-0013). No server runtime for the site itself. The S3 and CloudFront `StaticSite` construct that serves the dev preview today is retired when the Worker serves dev. (ADR-0009)
+1. **Static export of a Next.js app (`output: 'export'`) served by a Cloudflare Worker with static assets**, declared in the same Alchemy stack as the platform (`infra/alchemy/src/platform/marketing.ts`; ADR-0012, ADR-0013). No server runtime for the site itself. The S3 and CloudFront preview of dev was retired on 7 December 2026, once the Worker served dev. (ADR-0009)
 2. **Separate app `apps/marketing` in the pnpm workspace**, not a rewrite of `web/`. `web/` is retired once the marketing site and the dashboard cover its functions.
 3. **Forms post to the platform API** (`POST /v1/public/site-report`, `POST /v1/public/leads`, `POST /v1/public/pdf-check`), not to a third-party form service; the API forwards leads to the CRM.
 4. **Content lives in the repo as MDX** for v1; a headless CMS is an open question, not a requirement.
@@ -129,25 +129,24 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 
 - **App:** `apps/marketing` (Next.js 16, React 19, TypeScript, Tailwind CSS 4, `output: 'export'`, `trailingSlash: true` so paths map to `index.html`, `images.unoptimized: true`). MDX via `@next/mdx` in a later slice; v1 pages are TSX with content constants.
 - **Design system:** tokens in `apps/marketing/src/styles/tokens.css` (color, type scale, spacing, motion), dark mode via `prefers-color-scheme`, focus ring token, minimum 44×44 px targets, system font stack (no third-party font requests) with an optional self-hosted variable font.
-- **Infrastructure:** `infra/alchemy/src/platform/marketing.ts` declares the Worker with static assets (directory-index handling, 404 page), its custom domains, a redirect rule for `www` → apex, and the WAF managed rules; security headers come from `apps/marketing/public/_headers` (`docs/AWS-DEPLOYMENT-SPECS.md` Spec 11). Until then, the `StaticSite` construct (S3, CloudFront, a CloudFront Function and response headers policy) serves the dev preview.
+- **Infrastructure:** `infra/alchemy/src/platform/marketing.ts` declares the Worker with static assets (directory-index handling, 404 page), its custom domains, a redirect rule for `www` → apex, and the WAF managed rules; security headers come from `apps/marketing/public/_headers` (`docs/AWS-DEPLOYMENT-SPECS.md` Spec 11).
 - **DNS:** the `makepdfaccessible.com` zone moves from DNSimple to Cloudflare (ADR-0013); the apex and `www` are Worker custom domains, and `dev.` and `staging.` are records in the same zone.
 - **CI/CD:** `.github/workflows/marketing-site.yml`: lint, typecheck, build, axe over every exported page (Playwright + `@axe-core/playwright` against a local static server), banned-phrase check, Lighthouse CI budgets; on `main`, deploy the Worker with `CLOUDFLARE_API_TOKEN` from the `<env>-web` environment, then post a deployment summary; on pull requests, upload a preview version.
-- **Environments:** dev and staging run in the nonprod Cloudflare account and production in the prod account (ADR-0010, ADR-0013; dev is previewed today on its CloudFront address through the `infra/alchemy/stacks/marketing-preview.ts` stack until the Worker replaces it); `staging.makepdfaccessible.com` once its DNS exists; preview builds as artifacts on pull requests.
+- **Environments:** dev and staging run in the nonprod Cloudflare account and production in the prod account (ADR-0010, ADR-0013; the CloudFront preview of dev was retired on 7 December 2026); `staging.makepdfaccessible.com` once its DNS exists; preview builds as artifacts on pull requests.
 - **Analytics:** Cloudflare Web Analytics (cookieless) or a privacy-focused vendor (self-hosted or a privacy-focused vendor) loaded only after consent-free evaluation; no PII in analytics.
 - **Forms security:** rate limits in the API, honeypot, CAPTCHA with accessible alternative, CSP `connect-src` limited to the API host.
 
 ## ENVIRONMENT VARIABLES
 
-| Var                                                                                      | Purpose                                                  | Example (placeholder)                     |
-| ---------------------------------------------------------------------------------------- | -------------------------------------------------------- | ----------------------------------------- |
-| `NEXT_PUBLIC_API_BASE_URL`                                                               | Platform API for forms and PDF check                     | `https://api.makepdfaccessible.com`       |
-| `NEXT_PUBLIC_APP_URL`                                                                    | Dashboard link                                           | `https://dashboard.makepdfaccessible.com` |
-| `NEXT_PUBLIC_SITE_URL`                                                                   | Canonical base for sitemap and OG                        | `https://makepdfaccessible.com`           |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`                                                         | CAPTCHA site key (public)                                | `0x...`                                   |
-| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`                                                         | Cookieless analytics collector                           | `https://...`                             |
-| `CLOUDFLARE_API_TOKEN` (CI secret)                                                       | Deploy token scoped to the site's Worker                 | set per `<env>-web` environment           |
-| `CLOUDFLARE_ACCOUNT_ID` (CI variable)                                                    | Target account                                           | the `nonprod` or `prod` account id        |
-| `MARKETING_S3_BUCKET`, `MARKETING_CLOUDFRONT_DISTRIBUTION_ID`, `AWS_WEB_DEPLOY_ROLE_ARN` | The CloudFront dev preview, until the Worker replaces it | platform and preview stack outputs        |
+| Var                                   | Purpose                                  | Example (placeholder)                     |
+| ------------------------------------- | ---------------------------------------- | ----------------------------------------- |
+| `NEXT_PUBLIC_API_BASE_URL`            | Platform API for forms and PDF check     | `https://api.makepdfaccessible.com`       |
+| `NEXT_PUBLIC_APP_URL`                 | Dashboard link                           | `https://dashboard.makepdfaccessible.com` |
+| `NEXT_PUBLIC_SITE_URL`                | Canonical base for sitemap and OG        | `https://makepdfaccessible.com`           |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`      | CAPTCHA site key (public)                | `0x...`                                   |
+| `NEXT_PUBLIC_ANALYTICS_ENDPOINT`      | Cookieless analytics collector           | `https://...`                             |
+| `CLOUDFLARE_API_TOKEN` (CI secret)    | Deploy token scoped to the site's Worker | set per `<env>-web` environment           |
+| `CLOUDFLARE_ACCOUNT_ID` (CI variable) | Target account                           | the `nonprod` or `prod` account id        |
 
 ## TESTING STRATEGY
 
@@ -155,7 +154,7 @@ Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing
 - **Accessibility:** axe on every exported route in CI; manual screen-reader pass (NVDA + Firefox, VoiceOver + Safari) before launch and each quarter; contrast checks in the token file's tests.
 - **Performance:** Lighthouse CI with budgets (JS ≤ 120 KB gzipped on the home page, no render-blocking third-party requests).
 - **E2E:** Playwright: home → free report submit (mocked API) → confirmation; PDF check happy path with a fixture PDF; pricing calculator.
-- **Infra:** typecheck, unit tests (CSP and the viewer-request function) and an offline `alchemy plan` in `infra-ci.yml`; a post-deploy smoke test hits `/`, `/pricing`, `/free-report` and checks headers.
+- **Infra:** typecheck, unit tests (security headers and CSP) and an offline `alchemy plan` in `infra-ci.yml`; a post-deploy smoke test hits `/`, `/pricing`, `/free-report` and checks headers.
 
 ## MILESTONES / ROLLOUT PLAN
 

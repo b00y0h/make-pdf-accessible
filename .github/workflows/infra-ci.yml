@@ -46,7 +46,6 @@ on:
           - marketing
           - api
           - pipeline
-          - marketing-preview
       action:
         description: 'plan reads the real account with the plan role; deploy changes it'
         required: true
@@ -147,11 +146,6 @@ jobs:
         run: |
           case "$STACK" in
             account) STAGE=$([ "$ENVIRONMENT" = prod ] && echo prod || echo nonprod) ;;
-            marketing-preview)
-              if [ "$ENVIRONMENT" != dev ]; then
-                echo "::error::marketing-preview exists only in dev."; exit 1
-              fi
-              STAGE=dev ;;
             *) STAGE="$ENVIRONMENT" ;;
           esac
           if [ "$ACTION" = deploy ]; then

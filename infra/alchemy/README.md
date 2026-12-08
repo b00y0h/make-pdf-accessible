@@ -22,14 +22,13 @@ is PostgreSQL on Neon (ADR-0006, ADR-0013), migrated by `services/db`; the old
 | `stacks/marketing.ts`         | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export             |
 | `stacks/api.ts`               | Once per environment: the API's edge Worker (`workers/edge`), the `api` Container and the public R2 bucket (free PDF check, leads) |
 | `stacks/pipeline.ts`          | Once per environment: the jobs API Worker (`workers/pipeline`), its remediate and crawl Workflows, the pipeline and crawler Containers, Hyperdrive to Postgres and the job-events queue. Binds the platform's R2 buckets |
-| `stacks/marketing-preview.ts` | Stage `dev`: the marketing site on CloudFront with its deploy role (live today, created by Terraform; retired after the Worker)  |
 | `src/config.ts`               | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here        |
 | `src/platform/`               | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`, `api.ts`; later specs add the Workflow, Queues and keys |
-| `src/constructs/`             | The CloudFront `StaticSite` (preview only), its viewer-request function, and the security headers both sites send                |
+| `src/constructs/`             | The security headers the marketing Worker sends                                                                                  |
 | `src/runtime.ts`              | Providers, state tables and the wrong-account guards (AWS and Cloudflare)                                                        |
 | `src/offline-cloudflare.ts`   | Offline answers for the Cloudflare API: an empty account, writes refused                                                         |
 | `certs/`                      | Public Roles Anywhere CA certificates, one per AWS account                                                                       |
-| `test/`                       | Unit tests (vitest): config, domains, tags, OIDC trust, Roles Anywhere policies, R2 rules, headers, the viewer-request function  |
+| `test/`                       | Unit tests (vitest): config, domains, tags, OIDC trust, Roles Anywhere policies, R2 rules, security headers                       |
 | `scripts/plan-offline.sh`     | Plans every stack and stage against moto and the offline Cloudflare API                                                          |
 
 Accounts (ADR-0010, ADR-0013): the dev AWS account `403030570295` hosts dev and staging; the prod
@@ -58,7 +57,7 @@ pnpm plan:offline
 This starts a local AWS emulator (moto, with the shims in `scripts/offline_aws.py`), points the
 stacks at it with fake credentials, answers every Cloudflare API request in process as an empty
 account (`src/offline-cloudflare.ts`; writes are refused), and runs `alchemy plan` for `account`
-(nonprod, prod), `platform` and `marketing` (dev, staging, prod) and `marketing-preview` (dev).
+(nonprod, prod), `platform` and `marketing` (dev, staging, prod).
 The account plans use a throwaway Roles Anywhere CA, the marketing plans a fixture site
 (`test/fixtures/marketing-site`), and the script fails if an account plan contains any network
 resource. State goes to `.alchemy/` and is removed afterwards. CI runs the same script.
@@ -293,26 +292,12 @@ leaves room for large pages. `lite` and `basic` (256 MiB and 1 GiB) would run ou
 `instance_type` for local `--containers` runs. What this costs per page is in
 [docs/INHOUSE-ENGINE.md](../../docs/INHOUSE-ENGINE.md#memory-and-cost).
 
-## Adopting what Terraform created
+## What Terraform left behind
 
-Terraform created these in the dev account, and they are live: the GitHub OIDC provider, the
-marketing-preview bucket `pdf-accessibility-dev-marketing-site-403030570295`, its CloudFront
-distribution, origin access control, function and headers policy, and the role
-`pdf-accessibility-dev-marketing-preview-deploy`. To bring them under Alchemy without downtime:
-
-1. `pnpm alchemy plan --config stacks/marketing-preview.ts --stage dev --adopt --profile pdf-dev`
-   and the same for `stacks/account.ts --stage nonprod`. Named resources (bucket, role, OIDC
-   provider, OAC, function, headers policy) show as adopted. The CloudFront distribution has no
-   name to match, so it shows as a create.
-2. `pnpm alchemy deploy` with the same arguments. Alchemy creates a new distribution for the
-   preview; set `MARKETING_CLOUDFRONT_DISTRIBUTION_ID` on `dev-web` to the new
-   `marketingSiteDistributionId`, re-run the marketing-site workflow, then disable and delete the
-   old distribution in the console.
-3. The account stack also creates the VPC and NAT gateway, which Terraform never applied. To adopt
-   only the OIDC provider without paying for NAT yet, deploy with `--include GithubOidc`.
-4. When nothing reads them any more, empty and delete the Terraform state buckets
-   (`pdf-accessibility-terraform-state-{dev,staging}`, Object Lock in governance mode) and lock
-   tables (`pdf-accessibility-terraform-locks-{dev,staging}`).
+The Terraform-era marketing preview (its CloudFront distribution, origin access control,
+function, headers policy, bucket and deploy role) and the Terraform state buckets and lock
+tables were deleted from the dev account on 7 December 2026, once the marketing Worker served
+dev. The GitHub OIDC provider was not touched.
 
 ## Upgrading Alchemy
 

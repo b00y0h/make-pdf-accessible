@@ -28,7 +28,7 @@ this file before working, and it wins over their generic briefs wherever they di
 - `services/api/` — FastAPI gateway (port 8000). `services/worker/` — Celery worker. `services/functions/*` — router, ocr, structure, tagger, exporter, validator, notifier (Lambda/containers). `services/shared/`, `services/timeout-monitor/`.
 - `integrations/wordpress/` — PHP WordPress plugin (own CI, npm-based Playwright e2e in `tests/e2e`). `integrations/html-snippets/`.
 - `packages/schemas/` (Mongo JSON schemas), `packages/test-utils/` (Python fixtures, testcontainers), `packages/scripts/`.
-- `infra/alchemy/` — AWS in TypeScript with Alchemy (ADR-0012): `stacks/account.ts`, `stacks/platform.ts`, `stacks/marketing-preview.ts`, `src/`; `pnpm typecheck && pnpm test && pnpm plan:offline` (needs Node 24 and `moto[server]`).
+- `infra/alchemy/` — AWS in TypeScript with Alchemy (ADR-0012): `stacks/account.ts`, `stacks/platform.ts`, `stacks/marketing.ts`, `stacks/api.ts`, `stacks/pipeline.ts`, `src/`; `pnpm typecheck && pnpm test && pnpm plan:offline` (needs Node 24 and `moto[server]`).
 - Local stack: `docker-compose.yml` (`make dev`, `make up`).
 
 ## Set up a fresh worktree

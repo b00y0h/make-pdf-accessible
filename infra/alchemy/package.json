@@ -14,8 +14,7 @@
     "test": "vitest run",
     "plan:offline": "bash scripts/plan-offline.sh",
     "plan:account": "alchemy plan --config stacks/account.ts",
-    "plan:platform": "alchemy plan --config stacks/platform.ts",
-    "plan:marketing-preview": "alchemy plan --config stacks/marketing-preview.ts"
+    "plan:platform": "alchemy plan --config stacks/platform.ts"
   },
   "dependencies": {
     "@alchemy.run/aws": "2.0.0-beta.88",
