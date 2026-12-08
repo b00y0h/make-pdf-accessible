@@ -11,6 +11,9 @@ permissions:
   contents: read
   security-events: write
   actions: read
+  # dorny/paths-filter lists a pull request's files through the API, which a private
+  # repository only allows with this
+  pull-requests: read
 
 env:
   NODE_VERSION: '24'
@@ -432,11 +435,21 @@ jobs:
           format: 'sarif'
           output: 'trivy-results.sarif'
 
+      # Code scanning (the Security tab) is only on for public repositories here; a
+      # private one keeps the results as a workflow artifact instead.
       - name: Upload Trivy scan results to GitHub Security tab
         uses: github/codeql-action/upload-sarif@v4
-        if: always()
+        if: always() && !github.event.repository.private
         with:
           sarif_file: 'trivy-results.sarif'
+
+      - name: Keep Trivy scan results
+        uses: actions/upload-artifact@v7
+        if: always() && github.event.repository.private
+        with:
+          name: trivy-results
+          path: trivy-results.sarif
+          if-no-files-found: ignore
 
       - name: Python dependency check
         if: needs.changes.outputs.backend == 'true'
