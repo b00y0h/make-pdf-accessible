@@ -453,14 +453,14 @@ def test_a_url_that_kills_the_crawler_is_skipped_not_the_crawl(
     class Killed(BaseException):
         """Stands in for the process dying: not caught as one URL's error."""
 
-    visit = crawler_module.Crawler._visit
+    fetch = crawler_module.Crawler._fetch
 
-    def dies_on_doc5(self: Any, url: str, depth: int) -> None:
+    def dies_on_doc5(self: Any, url: str) -> Any:
         if url.endswith("/files/doc5.pdf"):
             raise Killed(url)
-        visit(self, url, depth)
+        return fetch(self, url)
 
-    monkeypatch.setattr(crawler_module.Crawler, "_visit", dies_on_doc5)
+    monkeypatch.setattr(crawler_module.Crawler, "_fetch", dies_on_doc5)
     site_id, crawl = _new_crawl(app, tenant.tenant_id, site_server.base)
 
     # The batch dies on the URL each time it starts it, as many times as allowed ...

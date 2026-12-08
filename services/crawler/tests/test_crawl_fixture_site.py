@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Iterator
 
@@ -110,6 +111,58 @@ def test_rate_limit_four_per_second() -> None:
         # robots.txt plus 6 pages = 7 requests, spaced 0.25 s apart
         assert len(site.requests) == 7
         assert elapsed >= 6 * 0.25 - 0.05
+
+
+def test_slow_site_fetches_overlap_but_keep_the_rate() -> None:
+    """Fetches run in parallel, so a slow server's latency does not add up per URL,
+    while requests to the host still start at most `rps` per second."""
+
+    def crawl(concurrency: int) -> tuple[float, list[float], int]:
+        site = build_site()
+        site.delay = 0.4
+        with serve(site) as served:
+            starts: list[float] = []
+            config = CrawlConfig(
+                base_url=served.base, rps=10, max_pages=12, concurrency=concurrency
+            )
+            crawler = Crawler(config)
+            read = crawler._read
+
+            def timed(url: str, cap: int):  # type: ignore[no-untyped-def]
+                starts.append(time.monotonic())
+                return read(url, cap)
+
+            crawler._read = timed  # type: ignore[method-assign]
+            crawler.frontier.add(crawler.base, 0)
+            begin = time.monotonic()
+            stats = crawler.run()
+            return time.monotonic() - begin, sorted(starts), stats.pages_fetched
+
+    serial, _, serial_pages = crawl(1)
+    parallel, starts, parallel_pages = crawl(4)
+    assert serial_pages == parallel_pages == 12
+    assert parallel < serial / 2
+    gaps = [b - a for a, b in zip(starts, starts[1:], strict=False)]
+    assert min(gaps) >= 0.1 - 0.02  # never faster than 10 a second
+
+
+def test_host_clock_gives_threads_their_own_slots() -> None:
+    clock = HostClock(0.05)
+    starts: list[float] = []
+    lock = threading.Lock()
+
+    def take() -> None:
+        clock.wait("a.edu")
+        with lock:
+            starts.append(time.monotonic())
+
+    threads = [threading.Thread(target=take) for _ in range(8)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    starts.sort()
+    assert all(b - a >= 0.05 - 0.01 for a, b in zip(starts, starts[1:], strict=False))
 
 
 def test_host_clock_spacing() -> None:

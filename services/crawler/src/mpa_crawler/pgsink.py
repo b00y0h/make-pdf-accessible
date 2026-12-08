@@ -376,7 +376,7 @@ def _add_counts(conn: Any, crawl: UUID, delta: _Counts) -> None:
 class BatchResult:
     crawl_id: UUID
     status: str  # running, completed, cancelled, failed
-    stats: dict[str, int]
+    stats: dict[str, int | float | bool]
 
 
 def run_batch(
@@ -398,7 +398,8 @@ def run_batch(
     """
     from mpa_db import tenant_transaction
 
-    deadline = None if max_seconds is None else time.monotonic() + max_seconds
+    started = time.monotonic()
+    deadline = None if max_seconds is None else started + max_seconds
 
     tenant, crawl = UUID(str(tenant_id)), UUID(str(crawl_id))
     with tenant_transaction(engine, tenant) as conn:
@@ -468,6 +469,17 @@ def run_batch(
     stats: CrawlStats = crawler.run(
         budget=budget, should_stop=cancelled, deadline=deadline, progress=progress
     )
+    logger.info(
+        "crawl %s batch: %d fetched in %.0fs; fetching %.0fs over %d threads,"
+        " waiting %.0fs, saving %.0fs",
+        crawl,
+        stats.pages_fetched,
+        time.monotonic() - started,
+        stats.fetch_seconds,
+        config.concurrency,
+        stats.waiting_seconds,
+        stats.saving_seconds,
+    )
     status = (
         "cancelled" if stats.cancelled else "completed" if stats.finished else "running"
     )
@@ -515,5 +527,9 @@ def run_batch(
             "pdfs_removed": removed,
             "errors": stats.errors,
             "capped": stats.capped,
+            # where the batch's time went (fetch_seconds is summed over fetch threads)
+            "fetch_seconds": round(stats.fetch_seconds, 1),
+            "waiting_seconds": round(stats.waiting_seconds, 1),
+            "saving_seconds": round(stats.saving_seconds, 1),
         },
     )
