@@ -54,7 +54,13 @@ export const SOLUTIONS = [
     href: '/solutions/government/',
     label: 'State and local government',
     short: 'Government',
-    text: 'Agendas, minutes, ordinances, permits and forms, from cities to school districts.',
+    text: 'Agendas, minutes, ordinances, permits and forms, from cities and counties to special districts.',
+  },
+  {
+    href: '/solutions/k12/',
+    label: 'School districts',
+    short: 'K-12',
+    text: 'Board packets, handbooks, enrollment forms and newsletters, school by school.',
   },
   {
     href: '/solutions/legal/',
