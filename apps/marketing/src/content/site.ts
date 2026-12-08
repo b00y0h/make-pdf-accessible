@@ -85,6 +85,7 @@ export const FREE_TOOLS = [
 export const FOOTER_LINKS = {
   product: [
     { href: '/product/', label: 'How it works' },
+    { href: '/pdf-remediation-services/', label: 'PDF remediation services' },
     { href: '/pricing/', label: 'Pricing' },
     { href: '/free-report/', label: 'Free website report' },
     { href: '/check/', label: 'Free PDF check' },
@@ -272,6 +273,7 @@ export const VERIFIED_TIER = {
 
 export const INVENTORY_ENGAGEMENT = {
   price: 2500,
+  smallSitePrice: 750,
   unit: 'per domain',
   includes:
     'Crawl, triage plan, cost estimate, quarterly re-crawl. $750 for a site with fewer than 1,000 PDFs. Credited to any plan.',

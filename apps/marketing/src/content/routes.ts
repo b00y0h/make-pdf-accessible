@@ -8,6 +8,7 @@ export const ROUTES = [
   '/solutions/k12/',
   '/solutions/legal/',
   '/pricing/',
+  '/pdf-remediation-services/',
   '/free-report/',
   '/check/',
   '/pilot/',
