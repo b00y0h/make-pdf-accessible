@@ -21,6 +21,7 @@ is PostgreSQL on Neon (ADR-0006, ADR-0013), migrated by `services/db`; the old
 | `stacks/platform.ts`          | Once per environment (stage `dev`, `staging` or `prod`): GitHub deploy and plan roles, Roles Anywhere workload roles, R2 buckets |
 | `stacks/marketing.ts`         | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export             |
 | `stacks/api.ts`               | Once per environment: the API's edge Worker (`workers/edge`), the `api` Container and the public R2 bucket (free PDF check, leads) |
+| `stacks/zone.ts`              | Prod only: the makepdfaccessible.com zone's WAF custom rules that block vulnerability scanners (`src/platform/scanner-block.ts`) |
 | `stacks/pipeline.ts`          | Once per environment: the jobs API Worker (`workers/pipeline`), its remediate and crawl Workflows, the pipeline and crawler Containers, Hyperdrive to Postgres and the job-events queue. Binds the platform's R2 buckets |
 | `src/config.ts`               | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here        |
 | `src/platform/`               | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`, `api.ts`; later specs add the Workflow, Queues and keys |
@@ -138,7 +139,8 @@ credentials for another Cloudflare account.
    that environment's account: Workers Scripts, Workers R2 Storage, Containers, Queues,
    Hyperdrive and Secrets Store (Edit), Account API Tokens (Edit: the api stack mints the
    bucket-scoped R2 token its Container uses), Account Settings (Read); in `prod` also, on the zone, Zone
-   (Read), DNS, Workers Routes and Dynamic URL Redirects (Edit).
+   (Read), DNS, Workers Routes, Dynamic URL Redirects and Zone WAF (Edit). Zone WAF is for the
+   `zone` stack's scanner-blocking rules, so only `prod-infrastructure`'s token needs it.
    Rotate them every 90 days; they are the only long-lived deploy credentials (ADR-0013).
 3. Add `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to each of those GitHub environments.
 4. Move the `makepdfaccessible.com` zone from DNSimple to the `prod` Cloudflare account (the

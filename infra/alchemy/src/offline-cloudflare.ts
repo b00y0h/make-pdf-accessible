@@ -36,6 +36,8 @@ const isCollection = (url: URL) => {
 const NOT_FOUND_CODES: ReadonlyArray<readonly [RegExp, number]> = [
   [/\/workers\/scripts\/[^/]+/, 10007],
   [/\/workflows\/[^/]+$/, 10200],
+  // A zone's phase entrypoint (stacks/zone.ts): RulesetNotFound.
+  [/\/rulesets\/phases\/[^/]+\/entrypoint$/, 10003],
 ];
 const notFoundCode = (url: URL) =>
   NOT_FOUND_CODES.find(([pattern]) => pattern.test(url.pathname))?.[1] ?? 10006;
