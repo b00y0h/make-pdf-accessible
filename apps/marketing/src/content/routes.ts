@@ -21,6 +21,7 @@ export const ROUTES = [
   '/resources/title-ii-pdf-requirements/',
   '/resources/title-ii-exceptions/',
   '/resources/how-to-test-pdf-accessibility/',
+  '/resources/getting-ready-for-launch/',
   '/terms/',
   '/privacy/',
   '/subprocessors/',
