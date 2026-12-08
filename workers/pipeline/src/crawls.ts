@@ -5,6 +5,9 @@
 //   GET  /v1/sites/:id/crawls             a site's recent crawls   inventory:read
 //   GET  /v1/sites/:id/crawls/:crawl_id   one crawl's progress     inventory:read
 //   GET  /v1/crawls/:crawl_id             the same, by crawl id    inventory:read
+//        One crawl also carries `queue`: URLs found so far, how many are still to fetch,
+//        and, while it runs, a rough `eta_seconds` at its pace so far. Pages it has not
+//        reached yet link to more, so `pending` usually grows before it shrinks.
 //   POST /v1/crawls/:crawl_id/cancel      cancel it                inventory:write
 //   POST /v1/crawls/:crawl_id/resume      go on with a failed or   inventory:write
 //                                         cancelled crawl from where it stopped
@@ -88,6 +91,52 @@ async function getCrawl(tx: Tx, crawlId: string): Promise<CrawlRow | null> {
     [crawlId]
   );
   return rows[0] ?? null;
+}
+
+export interface CrawlQueue {
+  /** URLs the crawl has found so far (fetched, skipped, failed or still to fetch). */
+  found: number;
+  /** URLs found and not fetched yet. */
+  pending: number;
+  /** Seconds until the pending URLs are fetched at the pace so far; null when unknown. */
+  eta_seconds: number | null;
+}
+
+/** The crawl's queue from its frontier counts, with an estimate while it runs. */
+export function crawlQueue(
+  crawl: { status: string; started_at?: unknown; pages_fetched?: unknown },
+  found: number,
+  pending: number,
+  now: number = Date.now()
+): CrawlQueue {
+  let eta: number | null = null;
+  const started =
+    crawl.started_at == null
+      ? NaN
+      : new Date(crawl.started_at as string).getTime();
+  const fetched = Number(crawl.pages_fetched ?? 0);
+  const elapsed = (now - started) / 1000;
+  if (crawl.status === 'running' && fetched > 0 && elapsed > 0) {
+    eta = Math.round(pending / (fetched / elapsed));
+  }
+  const done = found > 0 && pending === 0;
+  return { found, pending, eta_seconds: done ? 0 : eta };
+}
+
+async function getQueue(tx: Tx, crawl: CrawlRow): Promise<CrawlQueue> {
+  const rows = await tx.query<{
+    found: string | number;
+    pending: string | number;
+  }>(
+    `SELECT count(*) AS found, count(*) FILTER (WHERE state = 'pending') AS pending
+       FROM crawl_frontier WHERE crawl_id = $1`,
+    [crawl.id]
+  );
+  return crawlQueue(
+    crawl,
+    Number(rows[0]?.found ?? 0),
+    Number(rows[0]?.pending ?? 0)
+  );
 }
 
 async function startCrawl(
@@ -392,12 +441,13 @@ export async function handleCrawls(
       return json({ crawls });
     }
     case 'get': {
-      const crawl = await withTenant(env, tenantId, (tx) =>
-        getCrawl(tx, route.crawlId)
-      );
-      if (!crawl || (route.siteId && crawl.site_id !== route.siteId))
+      const found = await withTenant(env, tenantId, async (tx) => {
+        const crawl = await getCrawl(tx, route.crawlId);
+        return crawl && { crawl, queue: await getQueue(tx, crawl) };
+      });
+      if (!found || (route.siteId && found.crawl.site_id !== route.siteId))
         throw notFound('crawl');
-      return json({ crawl });
+      return json({ crawl: { ...found.crawl, queue: found.queue } });
     }
   }
 }
