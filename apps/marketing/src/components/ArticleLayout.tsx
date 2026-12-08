@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { ButtonLink } from '@/components/Button';
+import { PilotSignupForm } from '@/components/PilotSignupForm';
 import { Container } from '@/components/Container';
 import { type Article, articleHref } from '@/content/articles';
 import { SITE } from '@/content/site';
@@ -141,6 +142,26 @@ export function ArticleLayout({
             <ButtonLink href="/check/" variant="secondary">
               Check one PDF
             </ButtonLink>
+          </div>
+        </aside>
+        <aside
+          id="pilot"
+          aria-labelledby="pilot-signup-title"
+          className="mt-16 max-w-copy border-t-4 border-accent bg-tint p-6 sm:p-8"
+        >
+          <h2 id="pilot-signup-title" className="text-title">
+            Join the pilot
+          </h2>
+          <p className="mt-4 text-lg text-muted">
+            We are taking pilot sign-ups before launch: thirty days on one
+            domain, with your PDFs inventoried, triaged and fixed or converted.
+            Signing up commits you to nothing.{' '}
+            <Link href="/pilot/" className="text-link font-semibold">
+              How the pilot works
+            </Link>
+          </p>
+          <div className="mt-6">
+            <PilotSignupForm />
           </div>
         </aside>
       </Container>

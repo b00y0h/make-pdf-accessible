@@ -350,7 +350,7 @@ export default function HomePage() {
                 ))}
               </ol>
               <ButtonLink href="/pilot/" className="mt-8">
-                Request a pilot
+                Join the pilot
               </ButtonLink>
             </div>
           </div>
