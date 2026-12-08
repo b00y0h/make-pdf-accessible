@@ -31,6 +31,8 @@ class Make_PDF_Accessible_Connector {
     const META_SOURCE = '_make_pdf_accessible_source_attachment';
     const REDIRECTS_OPTION = 'make_pdf_accessible_redirects';
     const ACTIVE_STATUSES = ['queued', 'processing'];
+    /** How many selected PDFs a bulk send uploads during the request itself. */
+    const SEND_NOW = 10;
 
     public function register() {
         add_filter('cron_schedules', [$this, 'cron_schedules']);
@@ -42,12 +44,16 @@ class Make_PDF_Accessible_Connector {
         add_action('rest_api_init', [$this, 'register_routes']);
         add_action('transition_post_status', [$this, 'on_page_status'], 10, 3);
         add_action('template_redirect', [$this, 'redirect_old_pdf'], 0);
+        add_filter('post_mime_types', [$this, 'pdf_mime_type']);
 
         if (is_admin()) {
-            add_filter('media_row_actions', [$this, 'row_action'], 10, 2);
             add_filter('bulk_actions-upload', [$this, 'bulk_action']);
             add_filter('handle_bulk_actions-upload', [$this, 'handle_bulk_action'], 10, 3);
             add_action('admin_post_make_pdf_accessible_submit', [$this, 'handle_row_action']);
+            add_action('admin_post_make_pdf_accessible_submit_many', [$this, 'handle_send_selected']);
+            add_filter('manage_media_columns', [$this, 'media_column']);
+            add_action('manage_media_custom_column', [$this, 'media_column_value'], 10, 2);
+            add_action('admin_enqueue_scripts', [$this, 'enqueue_media']);
             add_action('admin_notices', [$this, 'admin_notice']);
         }
     }
@@ -527,7 +533,11 @@ class Make_PDF_Accessible_Connector {
             'meta_query' => [['key' => self::META_STATUS, 'value' => self::ACTIVE_STATUSES, 'compare' => 'IN']], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- A handful of running jobs.
         ]);
         foreach ($ids as $id) {
-            $this->complete($id);
+            if (get_post_meta($id, self::META_JOB, true)) {
+                $this->complete($id);
+            } else {
+                $this->submit($id); // queued, and its own cron event never ran
+            }
         }
     }
 
@@ -543,17 +553,6 @@ class Make_PDF_Accessible_Connector {
         wp_schedule_single_event(time() + 5, 'make_pdf_accessible_submit', [(int) $attachment_id]);
     }
 
-    public function row_action($actions, $post) {
-        if ($post->post_mime_type === 'application/pdf' && current_user_can('upload_files')) {
-            $url = wp_nonce_url(
-                admin_url('admin-post.php?action=make_pdf_accessible_submit&attachment=' . $post->ID),
-                'make_pdf_accessible_submit_' . $post->ID
-            );
-            $actions['make_pdf_accessible'] = sprintf('<a href="%s">%s</a>', esc_url($url), esc_html__('Make accessible', 'make-pdf-accessible'));
-        }
-        return $actions;
-    }
-
     public function handle_row_action() {
         $id = isset($_GET['attachment']) ? absint($_GET['attachment']) : 0; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The nonce names the attachment, so it is read first and checked next.
         check_admin_referer('make_pdf_accessible_submit_' . $id);
@@ -561,7 +560,132 @@ class Make_PDF_Accessible_Connector {
             wp_die(esc_html__('You cannot do that.', 'make-pdf-accessible'));
         }
         $ok = $this->submit($id);
-        wp_safe_redirect(add_query_arg('make_pdf_accessible_sent', $ok ? 1 : 0, admin_url('upload.php')));
+        wp_safe_redirect(add_query_arg('make_pdf_accessible_sent', $ok ? 1 : 0, self::back_url()));
+        exit;
+    }
+
+    /** The admin screen the request came from (the Media Library or the file's edit screen). */
+    private static function back_url() {
+        $referer = wp_get_referer();
+        $back = $referer && strpos($referer, admin_url()) === 0 ? $referer : admin_url('upload.php');
+        $back = remove_query_arg('make_pdf_accessible_sent', $back);
+        // The list view's bulk form leaves its fields in the address; other screens need theirs.
+        if (strpos((string) wp_parse_url($back, PHP_URL_PATH), '/upload.php') !== false) {
+            $back = remove_query_arg(['action', 'action2', 'media', '_wpnonce', '_wp_http_referer'], $back);
+        }
+        return $back;
+    }
+
+    /** The button that sends one PDF, as a link so it also works inside other forms. */
+    public static function send_button($attachment_id, $again = false) {
+        $url = wp_nonce_url(
+            admin_url('admin-post.php?action=make_pdf_accessible_submit&attachment=' . (int) $attachment_id),
+            'make_pdf_accessible_submit_' . (int) $attachment_id
+        );
+        return sprintf(
+            '<a href="%s" class="button %s">%s</a>',
+            esc_url($url),
+            $again ? 'button-secondary' : 'button-primary',
+            esc_html($again ? __('Make accessible again', 'make-pdf-accessible') : __('Make accessible', 'make-pdf-accessible'))
+        );
+    }
+
+    public static function status_label($status) {
+        $labels = [
+            'queued' => __('Waiting to be sent', 'make-pdf-accessible'),
+            'processing' => __('Being made accessible', 'make-pdf-accessible'),
+            'completed' => __('Accessible version ready', 'make-pdf-accessible'),
+            'partial' => __('Partly done: some pages need review', 'make-pdf-accessible'),
+            'draft_ready' => __('Draft page ready to review', 'make-pdf-accessible'),
+            'published' => __('Accessible version published', 'make-pdf-accessible'),
+            'failed' => __('Failed', 'make-pdf-accessible'),
+        ];
+        return isset($labels[$status]) ? $labels[$status] : (string) $status;
+    }
+
+    /**
+     * A PDF's status and what can be done next: the send button, a link to the page made from
+     * it, the last error. Shown on the file's edit screen, in the grid view's details and in
+     * the list view's Accessibility column.
+     */
+    public static function status_html($attachment_id, $compact = false) {
+        $status = get_post_meta($attachment_id, self::META_STATUS, true);
+        $error = get_post_meta($attachment_id, self::META_ERROR, true);
+        $page = (int) get_post_meta($attachment_id, self::META_PAGE, true);
+        $out = '';
+        if (!$status) {
+            if (!$compact) {
+                $out .= '<p>' . esc_html__('Not sent yet.', 'make-pdf-accessible') . '</p>';
+            }
+        } else {
+            $out .= sprintf(
+                $compact ? '<p><strong>%s</strong></p>' : '<p><strong>%s</strong> %s</p>',
+                $compact ? esc_html(self::status_label($status)) : esc_html__('Status:', 'make-pdf-accessible'),
+                esc_html(self::status_label($status))
+            );
+            if ($page && get_post($page)) {
+                $out .= sprintf('<p><a href="%s">%s</a></p>', esc_url(get_edit_post_link($page)), esc_html__('Edit the accessible page', 'make-pdf-accessible'));
+            }
+            if ($error) {
+                $out .= sprintf('<p class="description">%s</p>', esc_html($error));
+            }
+        }
+        // A running job has no button. A file queued for WP-Cron but not sent yet (an
+        // automatic upload, or past the first ten of a bulk send) can be sent now.
+        $waiting = $status === 'queued' && !get_post_meta($attachment_id, self::META_JOB, true);
+        $running = in_array($status, self::ACTIVE_STATUSES, true) && !$waiting;
+        if (!$running && current_user_can('upload_files') && current_user_can('edit_post', $attachment_id)) {
+            $out .= '<p>' . self::send_button($attachment_id, (bool) $status && !in_array($status, ['failed', 'queued'], true)) . '</p>';
+        }
+        return $out;
+    }
+
+    /** "PDFs" in the Media Library's type filter, in both the list and the grid. */
+    public function pdf_mime_type($types) {
+        $types['application/pdf'] = [
+            __('PDFs', 'make-pdf-accessible'),
+            __('Manage PDFs', 'make-pdf-accessible'),
+            /* translators: %s: number of PDFs */
+            _n_noop('PDF <span class="count">(%s)</span>', 'PDFs <span class="count">(%s)</span>', 'make-pdf-accessible'),
+        ];
+        return $types;
+    }
+
+    public function media_column($columns) {
+        $columns['make_pdf_accessible'] = __('Accessibility', 'make-pdf-accessible');
+        return $columns;
+    }
+
+    public function media_column_value($column, $attachment_id) {
+        if ($column === 'make_pdf_accessible' && get_post_mime_type($attachment_id) === 'application/pdf') {
+            echo self::status_html($attachment_id, true); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped in status_html().
+        }
+    }
+
+    public function enqueue_media($hook) {
+        if ($hook !== 'upload.php' || !current_user_can('upload_files')) {
+            return;
+        }
+        wp_enqueue_script('make-pdf-accessible-media', plugins_url('assets/media.js', MAKE_PDF_ACCESSIBLE_PLUGIN_FILE), [], MAKE_PDF_ACCESSIBLE_VERSION, true);
+        wp_localize_script('make-pdf-accessible-media', 'makePdfAccessibleMedia', [
+            'sendUrl' => admin_url('admin-post.php'),
+            'nonce' => wp_create_nonce('make_pdf_accessible_submit_many'),
+            'labelOne' => __('Make 1 selected PDF accessible', 'make-pdf-accessible'),
+            /* translators: %d: number of selected PDFs */
+            'labelMany' => __('Make %d selected PDFs accessible', 'make-pdf-accessible'),
+        ]);
+        wp_add_inline_style('common', '.column-make_pdf_accessible{width:16em}.column-make_pdf_accessible p{margin:0 0 .4em}.make-pdf-accessible-selected{margin-left:6px!important}.media-toolbar .make-pdf-accessible-selected{margin-right:10px!important}');
+    }
+
+    /** The grid view's "Make accessible" button for the files picked in Bulk select. */
+    public function handle_send_selected() {
+        check_admin_referer('make_pdf_accessible_submit_many');
+        if (!current_user_can('upload_files')) {
+            wp_die(esc_html__('You cannot do that.', 'make-pdf-accessible'));
+        }
+        $ids = isset($_POST['ids']) && is_array($_POST['ids']) ? array_map('absint', wp_unslash($_POST['ids'])) : [];
+        $redirect = $this->handle_bulk_action(self::back_url(), 'make_pdf_accessible', $ids);
+        wp_safe_redirect($redirect);
         exit;
     }
 
@@ -574,13 +698,23 @@ class Make_PDF_Accessible_Connector {
         if ($action !== 'make_pdf_accessible') {
             return $redirect;
         }
+        // The first few are sent now, so they don't wait on WP-Cron (which many sites run only
+        // on visits, or not at all); the rest are queued and picked up by the five-minute check.
         $sent = 0;
         foreach ($ids as $id) {
-            if (current_user_can('edit_post', $id) && get_post_mime_type($id) === 'application/pdf') {
-                update_post_meta($id, self::META_STATUS, 'queued');
-                wp_schedule_single_event(time() + $sent, 'make_pdf_accessible_submit', [(int) $id]);
-                $sent++;
+            if (!current_user_can('edit_post', $id) || get_post_mime_type($id) !== 'application/pdf') {
+                continue;
             }
+            if ($sent < self::SEND_NOW) {
+                if ($this->submit($id)) {
+                    $sent++;
+                }
+                continue;
+            }
+            delete_post_meta($id, self::META_JOB);
+            update_post_meta($id, self::META_STATUS, 'queued');
+            wp_schedule_single_event(time() + $sent, 'make_pdf_accessible_submit', [(int) $id]);
+            $sent++;
         }
         return add_query_arg('make_pdf_accessible_sent', $sent, $redirect);
     }

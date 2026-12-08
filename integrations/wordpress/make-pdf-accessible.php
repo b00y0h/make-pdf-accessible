@@ -123,31 +123,7 @@ class Make_PDF_Accessible_Plugin {
     }
     
     private function render_accessibility_status($attachment_id) {
-        $labels = [
-            'queued' => 'Waiting to be sent',
-            'processing' => 'Being made accessible',
-            'completed' => 'Accessible version ready',
-            'partial' => 'Partly done: some pages need review',
-            'draft_ready' => 'Draft page ready to review',
-            'published' => 'Published',
-            'failed' => 'Failed',
-        ];
-        $status = get_post_meta($attachment_id, Make_PDF_Accessible_Connector::META_STATUS, true);
-        $error = get_post_meta($attachment_id, Make_PDF_Accessible_Connector::META_ERROR, true);
-        $page = (int) get_post_meta($attachment_id, Make_PDF_Accessible_Connector::META_PAGE, true);
-        ob_start();
-        if (!$status) {
-            echo '<p>Not sent yet. Use <strong>Make accessible</strong> in the Media Library list.</p>';
-        } else {
-            printf('<p><strong>Status:</strong> %s</p>', esc_html(isset($labels[$status]) ? $labels[$status] : $status));
-            if ($page && get_post($page)) {
-                printf('<p><a href="%s">Edit the accessible page</a></p>', esc_url(get_edit_post_link($page)));
-            }
-            if ($error) {
-                printf('<p class="description">%s</p>', esc_html($error));
-            }
-        }
-        return ob_get_clean();
+        return Make_PDF_Accessible_Connector::status_html($attachment_id);
     }
 
     public function settings_page() {
