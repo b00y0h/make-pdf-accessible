@@ -10,14 +10,22 @@ own files (its SharePoint or OneDrive, Box, a CDN or the site builder's file hos
 ``owned_host``), but pages there are not crawled. A crawl stops when the frontier is empty, a cap is reached, or
 ``should_stop`` returns True (checked between batches; this is how a crawl is
 cancelled).
+
+Fetches run on ``concurrency`` threads, so a slow server's latency overlaps instead of
+adding up; the host clock still spaces requests to a host, so concurrency never raises
+the request rate. Everything that touches the frontier or the sink (the database) stays
+on the calling thread, in the order the URLs were taken.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+import threading
 import time
+from collections import deque
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
@@ -109,6 +117,8 @@ class CrawlConfig:
     max_depth: int = 10
     max_pages: int = 20_000  # every fetch counts (Team plan cap by default)
     rps: float = 4.0
+    #: URLs fetched at once (the per-host spacing above still caps the request rate)
+    concurrency: int = 4
     max_pdf_bytes: int = 50 * 1024 * 1024
     timeout: float = 30.0
     user_agent: str = USER_AGENT
@@ -152,6 +162,12 @@ class CrawlStats:
     finished: bool = False
     cancelled: bool = False
     capped: bool = False  # stopped at max_pages: the site may hold more
+    #: seconds spent downloading, summed over the fetch threads
+    fetch_seconds: float = 0.0
+    #: seconds the crawl waited with nothing fetched to handle
+    waiting_seconds: float = 0.0
+    #: seconds spent handling fetched URLs: parsing, probing PDFs, saving to the database
+    saving_seconds: float = 0.0
 
 
 class HostClock:
@@ -167,17 +183,20 @@ class HostClock:
         self._clock = clock
         self._sleep = sleep
         self._next: dict[str, float] = {}
+        self._lock = threading.Lock()
 
     def wait(self, host: str) -> None:
-        now = self._clock()
-        ready = self._next.get(host, now)
+        """Wait for this host's next slot; threads each get their own slot."""
+        with self._lock:
+            now = self._clock()
+            ready = max(self._next.get(host, now), now)
+            self._next[host] = ready + self.interval
         if ready > now:
             self._sleep(ready - now)
-            now = ready
-        self._next[host] = now + self.interval
 
     def defer(self, host: str, seconds: float) -> None:
-        self._next[host] = max(self._next.get(host, 0.0), self._clock() + seconds)
+        with self._lock:
+            self._next[host] = max(self._next.get(host, 0.0), self._clock() + seconds)
 
 
 def _origin(url: str) -> str:
@@ -229,6 +248,7 @@ class Crawler:
         self.clock = clock or HostClock(1.0 / config.rps)
         self.stats = CrawlStats()
         self._robots: dict[str, Robots] = {}
+        self._robots_lock = threading.Lock()
         self._include = [re.compile(p) for p in config.include]
         self._exclude = [re.compile(p) for p in config.exclude]
         self._sitemap_pdfs: set[str] = set()
@@ -264,6 +284,12 @@ class Crawler:
 
     def robots_for(self, url: str) -> Robots:
         origin = _origin(url)
+        if origin in self._robots:
+            return self._robots[origin]
+        with self._robots_lock:  # fetch each robots.txt once, whichever thread asks
+            return self._robots_of(origin, url)
+
+    def _robots_of(self, origin: str, url: str) -> Robots:
         if origin not in self._robots:
             robots = Robots.allow_all()
             try:
@@ -298,42 +324,88 @@ class Crawler:
         ``progress`` is called with the stats after each URL, to report them as they grow.
         """
         fetched_here = 0
-        while True:
-            if should_stop():
-                self.stats.cancelled = True
-                return self.stats
-            remaining = self.config.max_pages - self.stats.pages_fetched
-            if budget is not None:
-                remaining = min(remaining, budget - fetched_here)
-            if remaining <= 0:
-                capped = self.stats.pages_fetched >= self.config.max_pages
-                self.stats.finished = self.stats.capped = capped
-                return self.stats
-            work = self.frontier.take(min(batch, remaining))
-            if not work:
-                self.stats.finished = True
-                return self.stats
-            for i, (url, depth) in enumerate(work):
-                if deadline is not None and time.monotonic() >= deadline:
-                    self.frontier.release(work[i:])  # the next run starts with these
+        pool = ThreadPoolExecutor(
+            max_workers=max(1, self.config.concurrency),
+            thread_name_prefix="fetch",
+        )
+        try:
+            while True:
+                if should_stop():
+                    self.stats.cancelled = True
                     return self.stats
+                remaining = self.config.max_pages - self.stats.pages_fetched
+                if budget is not None:
+                    remaining = min(remaining, budget - fetched_here)
+                if remaining <= 0:
+                    capped = self.stats.pages_fetched >= self.config.max_pages
+                    self.stats.finished = self.stats.capped = capped
+                    return self.stats
+                work = self.frontier.take(min(batch, remaining))
+                if not work:
+                    self.stats.finished = True
+                    return self.stats
+                done, out_of_time = self._work_through(pool, work, deadline, progress)
+                fetched_here += done
+                if out_of_time:
+                    return self.stats
+        finally:
+            # a URL left mid-fetch stays pending in the frontier for the next run
+            pool.shutdown(wait=False, cancel_futures=True)
+
+    def _work_through(
+        self,
+        pool: ThreadPoolExecutor,
+        work: list[tuple[str, int]],
+        deadline: float | None,
+        progress: Callable[[CrawlStats], None] | None,
+    ) -> tuple[int, bool]:
+        """Fetch ``work`` on the pool and handle each URL, in order, on this thread.
+
+        Returns the URLs dealt with and whether ``deadline`` cut the work short.
+        """
+        count = 0
+        out_of_time = False
+        queue = deque(work)
+        running: deque[tuple[str, int, Future[tuple[Fetched | None | bool, float]]]]
+        running = deque()
+        while queue or running:
+            # keep up to `concurrency` fetches going; none starts past the deadline
+            while queue and len(running) < max(1, self.config.concurrency):
+                if deadline is not None and time.monotonic() >= deadline:
+                    out_of_time = True
+                    break
+                url, depth = queue.popleft()
                 if self._gave_up_on(url):
-                    fetched_here += 1
+                    count += 1
                     continue
+                running.append((url, depth, pool.submit(self._timed_fetch, url)))
+            if out_of_time:
+                self.frontier.release(list(queue))  # the next run starts with these
+                queue.clear()
+            if not running:
+                break
+            url, depth, future = running.popleft()
+            started = time.monotonic()
+            try:
+                fetched, seconds = future.result()
+                self.stats.fetch_seconds += seconds
+                self.stats.waiting_seconds += time.monotonic() - started
+                started = time.monotonic()
+                self._visit(url, depth, fetched)
+            except Exception:  # noqa: BLE001 - one bad URL must not stop the crawl
+                # A URL that fails the same way every time would otherwise fail
+                # every retry of the batch, and with it the whole crawl.
+                logger.exception("visiting %s failed", url)
+                self.stats.errors += 1
                 try:
-                    self._visit(url, depth)
-                except Exception:  # noqa: BLE001 - one bad URL must not stop the crawl
-                    # A URL that fails the same way every time would otherwise fail
-                    # every retry of the batch, and with it the whole crawl.
-                    logger.exception("visiting %s failed", url)
-                    self.stats.errors += 1
-                    try:
-                        self.frontier.done(url, "failed")
-                    except Exception:  # noqa: BLE001
-                        logger.exception("could not mark %s failed", url)
-                fetched_here += 1
-                if progress is not None:
-                    progress(self.stats)
+                    self.frontier.done(url, "failed")
+                except Exception:  # noqa: BLE001
+                    logger.exception("could not mark %s failed", url)
+            self.stats.saving_seconds += time.monotonic() - started
+            count += 1
+            if progress is not None:
+                progress(self.stats)
+        return count, out_of_time
 
     def _gave_up_on(self, url: str) -> bool:
         """Skip a URL that was started MAX_URL_ATTEMPTS times without finishing.
@@ -404,12 +476,24 @@ class Crawler:
             return response
         return None
 
-    def _visit(self, url: str, depth: int) -> None:
+    def _fetch(self, url: str) -> Fetched | None | bool:
+        """Runs on a fetch thread: False when robots.txt disallows ``url``."""
         if not self.robots_for(url).allowed(url):
+            return False
+        return self._get(url)
+
+    def _timed_fetch(self, url: str) -> tuple[Fetched | None | bool, float]:
+        started = time.monotonic()
+        fetched = self._fetch(url)
+        return fetched, time.monotonic() - started
+
+    def _visit(self, url: str, depth: int, fetched: Fetched | None | bool) -> None:
+        """Handle what :meth:`_fetch` got for ``url``: on the crawl's own thread."""
+        if fetched is False:
             self.stats.skipped_robots += 1
             self.frontier.done(url, "skipped")
             return
-        response = self._get(url)
+        response = fetched if isinstance(fetched, Fetched) else None
         self.stats.pages_fetched += 1
         if response is None or response.status_code >= 400:
             self.stats.errors += 1
