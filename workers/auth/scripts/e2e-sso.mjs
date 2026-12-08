@@ -194,7 +194,7 @@ try {
       const before = await session(page);
       assert(
         before.body.mfa?.required && !before.body.mfa.enabled,
-        JSON.stringify(before.body.mfa)
+        'two-step sign-in should be required and not yet on'
       );
       assert(
         before.body.active?.permissions?.length === 0,
@@ -217,7 +217,7 @@ try {
       assert(codes.split('\n').length >= 5, 'backup codes shown');
       await page.getByRole('button', { name: 'I saved them' }).click();
       const s = await session(page);
-      assert(s.body.mfa?.enabled, JSON.stringify(s.body.mfa));
+      assert(s.body.mfa?.enabled, 'two-step sign-in should be on');
       const owned = s.body.memberships
         .filter((x) => x.role === 'owner')
         .map((x) => x.name);
