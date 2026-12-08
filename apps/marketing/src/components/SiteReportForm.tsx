@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { FormEvent, useId, useState } from 'react';
 import { Button } from '@/components/Button';
 import { FormField, inputClass } from '@/components/FormField';
@@ -117,6 +118,13 @@ export function SiteReportForm() {
           hours. It lists every PDF we found, how many pages, which ones look
           scanned or untagged, and an estimated cost for each path. We keep only
           the metadata needed for the report.
+        </p>
+        <p className="mt-4">
+          Want them fixed, not just counted?{' '}
+          <Link href="/pilot/" className="text-link font-semibold">
+            Join the pilot
+          </Link>
+          .
         </p>
       </div>
     );

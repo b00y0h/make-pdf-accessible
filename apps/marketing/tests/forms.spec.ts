@@ -441,14 +441,13 @@ test.describe('pricing calculator', () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// Lead form (LeadForm) on /pilot/ and /contact/
+// Lead form (LeadForm) on /contact/
 // ---------------------------------------------------------------------------------------------
 
 const LEADS = '**/v1/public/leads';
-const LEAD_PAGES = [
-  { route: '/pilot/', source: 'pilot' },
-  { route: '/contact/', source: 'contact' },
-] as const;
+// /pilot/ uses PilotSignupForm (tested below); the LeadForm's pilot copy stays covered by
+// the 'source' branch should a page use it again.
+const LEAD_PAGES = [{ route: '/contact/', source: 'contact' }] as const;
 
 async function fillLead(page: Page) {
   await expect(page.getByLabel('Your name')).toBeVisible();
@@ -741,7 +740,9 @@ for (const { route, source } of LEAD_PAGES) {
       await fillLead(page);
       await form(page).getByRole('button').click();
       await expect(region).toHaveText(
-        source === 'contact' ? 'Sending your message…' : 'Sending your request…'
+        (source as string) === 'contact'
+          ? 'Sending your message…'
+          : 'Sending your request…'
       );
 
       release();
@@ -784,3 +785,165 @@ test('the footer links to /contact/', async ({ page }) => {
   await expect(page).toHaveURL(/\/contact\/$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
+
+// ---------------------------------------------------------------------------------------------
+// Pilot sign-up (PilotSignupForm) on /pilot/ and at the end of every Resources article
+// ---------------------------------------------------------------------------------------------
+
+const PILOT_PAGES = ['/pilot/', '/resources/title-ii-pdf-requirements/'];
+
+async function fillPilot(page: Page) {
+  await expect(page.getByLabel('Your name')).toBeVisible();
+  await page.getByLabel('Your name').fill('Ada Lovelace');
+  await page.getByLabel('Work email').fill('ada@example.edu');
+  await page.getByLabel('Institution', { exact: true }).fill('Example U');
+  await page.getByLabel('Role (optional)').fill('Accessibility lead');
+  await page.getByLabel('Website (optional)').fill('www.example.edu');
+  await page
+    .getByLabel('About how many PDFs do you publish? (optional)')
+    .selectOption('500 to 5,000');
+  await page
+    .getByLabel('Which deadline applies to you? (optional)')
+    .selectOption({ index: 1 });
+  await page
+    .getByLabel('What would you want the pilot to cover? (optional)')
+    .fill('Board packets.');
+  await page.getByRole('checkbox').check();
+}
+
+for (const route of PILOT_PAGES) {
+  test.describe(`pilot sign-up on ${route}`, () => {
+    test('errors are announced and focus moves to the first invalid field', async ({
+      page,
+    }) => {
+      const requests = countRequests(page, '/v1/public/leads');
+      await page.goto(route);
+      await form(page).getByRole('button', { name: 'Join the pilot' }).click();
+      await expect(page.getByLabel('Your name')).toBeFocused();
+      await expect(form(page).getByRole('alert')).toHaveCount(4); // name, email, institution, consent
+      expect(await axeIds(page)).toEqual([]);
+      for (const field of [
+        page.getByLabel('Your name'),
+        page.getByLabel('Work email'),
+        page.getByLabel('Institution', { exact: true }),
+        page.getByRole('checkbox'),
+      ]) {
+        await expect(field).toHaveAttribute('aria-invalid', 'true');
+        const ref = await field.getAttribute('aria-describedby');
+        await expect(page.locator(`[id="${ref}"]`)).toHaveAttribute(
+          'role',
+          'alert'
+        );
+      }
+      expect(requests.count).toBe(0);
+    });
+
+    test('202 posts a pilot lead with volume, deadline and page in the message', async ({
+      page,
+    }) => {
+      let captured: Request | null = null;
+      await page.route(LEADS, (r) => {
+        captured = r.request();
+        return r.fulfill({
+          status: 202,
+          contentType: 'application/json',
+          body: '{"lead_id":"00000000-0000-0000-0000-000000000000"}',
+        });
+      });
+      await page.goto(route);
+      await fillPilot(page);
+      await form(page).getByRole('button', { name: 'Join the pilot' }).click();
+      const status = page.getByRole('status');
+      await expect(status).toContainText('You are on the pilot list');
+      await expect(status).toContainText('ada@example.edu');
+      await expect(status.getByRole('heading')).toBeFocused();
+      const body = (captured as unknown as Request).postDataJSON();
+      expect(body).toMatchObject({
+        name: 'Ada Lovelace',
+        email: 'ada@example.edu',
+        institution: 'Example U',
+        website: 'https://www.example.edu',
+        role: 'Accessibility lead',
+        source: 'pilot',
+        consent: true,
+      });
+      expect(body.message).toBe(
+        [
+          'Pilot sign-up from the website.',
+          'PDFs published: 500 to 5,000',
+          'Compliance deadline: April 26, 2027: ADA Title II, entities serving 50,000+ people',
+          `Signed up on: ${route}`,
+          '',
+          'Board packets.',
+        ].join('\n')
+      );
+      expect(await axeIds(page)).toEqual([]);
+    });
+
+    test('only the required fields: the choices are sent as not sure', async ({
+      page,
+    }) => {
+      let body: Record<string, unknown> = {};
+      await page.route(LEADS, (r) => {
+        body = r.request().postDataJSON();
+        return r.fulfill({ status: 202, body: '{"lead_id":"x"}' });
+      });
+      await page.goto(route);
+      await page.getByLabel('Your name').fill('Ada');
+      await page.getByLabel('Work email').fill('ada@example.edu');
+      await page.getByLabel('Institution', { exact: true }).fill('Example U');
+      await page.getByRole('checkbox').check();
+      await form(page).getByRole('button', { name: 'Join the pilot' }).click();
+      await expect(page.getByRole('status').getByRole('heading')).toBeVisible();
+      expect(body.website).toBeNull();
+      expect(body.role).toBeNull();
+      expect(body.message).toBe(
+        [
+          'Pilot sign-up from the website.',
+          'PDFs published: Not sure yet',
+          'Compliance deadline: Not sure yet',
+          `Signed up on: ${route}`,
+        ].join('\n')
+      );
+    });
+
+    test('503 shows the message, focuses the alert and keeps the data', async ({
+      page,
+    }) => {
+      await page.route(LEADS, (r) =>
+        r.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: '{"message":"This form is not available yet."}',
+        })
+      );
+      await page.goto(route);
+      await fillPilot(page);
+      await form(page).getByRole('button', { name: 'Join the pilot' }).click();
+      const alert = form(page).getByRole('alert');
+      await expect(alert).toHaveText('This form is not available yet.');
+      await expect(alert).toBeFocused();
+      await expect(page.getByLabel('Your name')).toHaveValue('Ada Lovelace');
+      await expect(page.getByRole('checkbox')).toBeChecked();
+    });
+
+    test('main fits a 320px viewport', async ({ page }) => {
+      await page.setViewportSize({ width: 320, height: 800 });
+      await page.goto(route);
+      const overflow = await page.evaluate(() => {
+        const width = document.documentElement.clientWidth;
+        let worst = { right: 0, what: '' };
+        for (const el of Array.from(document.querySelectorAll('main *'))) {
+          const r = el.getBoundingClientRect();
+          if (r.right > worst.right)
+            worst = {
+              right: r.right,
+              what: `${el.tagName}:${(el.textContent ?? '').slice(0, 40)}`,
+            };
+        }
+        return { width, ...worst };
+      });
+      expect(overflow.right, overflow.what).toBeLessThanOrEqual(overflow.width);
+    });
+  });
+}
