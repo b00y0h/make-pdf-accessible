@@ -19,6 +19,14 @@ export const ARTICLES: readonly Article[] = [
     published: '2026-12-08',
     updated: '2026-12-08',
   },
+  {
+    slug: 'title-ii-exceptions',
+    title: 'Title II exceptions: which PDFs are exempt',
+    description:
+      'How the five ADA Title II exceptions apply to PDFs, with a decision chart, ADA.gov’s examples, and how to record each decision for your backlog.',
+    published: '2026-12-08',
+    updated: '2026-12-08',
+  },
 ] as const;
 
 export const articleHref = (slug: string) => `/resources/${slug}/`;
