@@ -224,6 +224,13 @@ export const PipelineWorker = (
         ...stripeSecretsFromEnv(),
         ...(auth ? { AUTH: auth.worker, AUTH_URL: auth.url } : {}),
         PUBLIC_URL: pipelinePublicUrl(env),
+        // Customer notices (workers/pipeline notify.ts): only where a sending domain exists.
+        ...(env.customerEmail
+          ? {
+              EMAIL: yield* Cloudflare.Email.SendEmail('CustomerEmail'),
+              EMAIL_FROM: env.customerEmail.from,
+            }
+          : {}),
         ...pipelineAwsBindings(env),
         ...pipelineVars(env),
       },

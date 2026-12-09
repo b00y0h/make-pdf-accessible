@@ -34,7 +34,7 @@ def test_migrations_are_idempotent(owner: Engine) -> None:
     with owner.connect() as conn:
         assert (
             conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            == "0017_job_queue"
+            == "0018_tenant_notices"
         )
 
 

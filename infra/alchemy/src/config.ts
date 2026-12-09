@@ -112,6 +112,14 @@ export interface EnvironmentConfig {
     readonly from: string;
     readonly to: readonly string[];
   };
+  /**
+   * Emails to customers about their account, such as jobs waiting their turn (workers/pipeline
+   * notify.ts). `from` must be on this account's Email Sending domain, so, like leadAlerts,
+   * only prod has it; elsewhere notices are logged, not sent.
+   */
+  readonly customerEmail?: {
+    readonly from: string;
+  };
 }
 
 export const ACCOUNTS: Record<AccountName, AccountConfig> = {
@@ -222,6 +230,7 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
       from: 'leads@mail.makepdfaccessible.com',
       to: ['hello@makepdfaccessible.com'],
     },
+    customerEmail: { from: 'notices@mail.makepdfaccessible.com' },
   },
 };
 

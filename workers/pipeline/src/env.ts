@@ -112,6 +112,9 @@ export interface Env {
   DASHBOARD_URL?: string;
   /** This Worker's public base URL, for links in webhook payloads. */
   PUBLIC_URL?: string;
+  /** Customer notices (notify.ts): the Email Sending binding and its sender, prod only. */
+  EMAIL?: SendEmail;
+  EMAIL_FROM?: string;
   /** Stripe secret key (test mode outside prod). Unset: the billing routes answer 503. */
   STRIPE_SECRET_KEY?: string;
   /** The signing secret of this stage's Stripe webhook endpoint (billing.ts). */

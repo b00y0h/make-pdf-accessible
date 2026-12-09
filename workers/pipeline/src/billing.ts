@@ -454,6 +454,18 @@ export async function runNowCheckout(
   tenantId: string,
   jobId: string
 ): Promise<Response> {
+  return json({
+    checkout_url: await runNowCheckoutUrl(request, env, tenantId, jobId),
+  });
+}
+
+/** The Checkout page for paying to run waiting job `jobId` now. */
+export async function runNowCheckoutUrl(
+  request: Request,
+  env: Env,
+  tenantId: string,
+  jobId: string
+): Promise<string> {
   await waitingJob(env, tenantId, jobId);
   const call = stripeApi(env);
   try {
@@ -475,7 +487,7 @@ export async function runNowCheckout(
         rows[0]?.stripe_customer_id ?? null
       )
     );
-    return json({ checkout_url: session.url });
+    return session.url;
   } catch (error) {
     if (error instanceof StripeError) {
       console.error('stripe error', error.status, error.code, error.message);
