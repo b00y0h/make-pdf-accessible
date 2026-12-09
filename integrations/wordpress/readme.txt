@@ -2,7 +2,7 @@
 Contributors: b00y0h
 Tags: accessibility, pdf, wcag, ada, markdown
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 1.4.0
 License: GPLv2 or later
