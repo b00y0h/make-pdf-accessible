@@ -17,6 +17,7 @@ import { isUuid } from './keys.ts';
 export type Permission =
   | 'jobs:read'
   | 'jobs:write'
+  | 'documents:delete'
   | 'inventory:read'
   | 'inventory:write'
   | 'triage:write'

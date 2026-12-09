@@ -4,6 +4,11 @@
 // plan (inventory.ts).
 import { sweepWaiting } from './jobqueue.ts';
 import { HttpError, handleApi, json } from './api.ts';
+import {
+  handleDeletions,
+  isDeletionPath,
+  sweepDeletions,
+} from './deletions.ts';
 import { handleAwsDiag, isAwsDiagPath } from './aws.ts';
 import { consolePage } from './console.ts';
 import { handleCrawls, isCrawlPath } from './crawls.ts';
@@ -62,6 +67,8 @@ export default {
       if (isBillingPath(pathname)) return await handleBilling(request, env);
       if (isConnectorPath(pathname))
         return await handleConnectors(request, env, ctx);
+      if (isDeletionPath(pathname))
+        return await handleDeletions(request, env, ctx);
       if (pathname.startsWith('/v1/')) return await handleApi(request, env);
       return json({ error_code: 'NOT_FOUND', message: 'no such route' }, 404);
     } catch (error) {
@@ -92,6 +99,12 @@ export default {
     ctx.waitUntil(
       sweepWaiting(env).catch((error) =>
         console.error('waiting jobs sweep failed', error)
+      )
+    );
+    // Deletions a deploy or an error left unfinished (deletions.ts).
+    ctx.waitUntil(
+      sweepDeletions(env).catch((error) =>
+        console.error('deletions sweep failed', error)
       )
     );
     ctx.waitUntil(

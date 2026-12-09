@@ -353,3 +353,58 @@ def test_requests_need_an_api_key_or_a_session() -> None:
 
     status, body = _json("GET", f"{API}/v1/jobs", headers={"x-api-key": API_KEY})
     assert status == 200, body
+
+
+def test_deleting_a_document_removes_its_files_and_rows_and_issues_a_certificate() -> (
+    None
+):
+    pdf = unique((FIXTURES / "scanned-3p.pdf").read_bytes())
+    status, job = submit(pdf)
+    assert status == 202, job
+    job = wait_for(job["id"])
+    assert job["status"] == "completed", job
+    document_id = job["document_id"]
+    status, output = _request("GET", f"{API}/v1/jobs/{job['id']}/output")
+    assert status == 200 and output.startswith(b"%PDF-")
+
+    status, body = _json("DELETE", f"{API}/v1/documents/{document_id}")
+    assert status == 202, body
+    deletion = body["deletion"]
+    deadline = time.monotonic() + 60
+    while deletion["status"] != "done" and time.monotonic() < deadline:
+        time.sleep(1)
+        _, body = _json("GET", f"{API}/v1/deletions/{deletion['id']}")
+        deletion = body["deletion"]
+    assert deletion["status"] == "done", deletion
+    certificate = deletion["certificate"]
+    assert certificate["document_id"] == document_id
+    assert certificate["files_removed"]["original"] == 1
+    assert certificate["files_removed"]["artifacts"] >= 1
+    assert certificate["files_removed"]["working_pages"] >= 1
+    assert certificate["records_removed"]["documents"] == 1
+    assert certificate["records_removed"]["jobs"] == 1
+
+    # The job and its output are gone; deleting again finds nothing.
+    assert _request("GET", f"{API}/v1/jobs/{job['id']}")[0] == 404
+    assert _request("DELETE", f"{API}/v1/documents/{document_id}")[0] == 404
+    # The same file can be uploaded again once the deletion is done, and is not a cache hit.
+    status, again = submit(pdf)
+    assert status == 202, again
+    assert not again.get("cache_hit"), again
+
+
+def test_deleting_needs_the_scope_and_waits_for_running_jobs() -> None:
+    status, job = submit(
+        unique((FIXTURES / "born-digital-40p.pdf").read_bytes()), tier="free"
+    )
+    assert status == 202, job
+    status, body = _json("DELETE", f"{API}/v1/documents/{job['document_id']}")
+    assert (status, body["error_code"]) == (409, "DOCUMENT_BUSY"), body
+    wait_for(job["id"])
+    status, body = _json(
+        "DELETE",
+        f"{API}/v1/documents/{job['document_id']}",
+        headers={"authorization": "Bearer mpa_not_a_key"},
+    )
+    assert status == 401, body
+    assert _request("GET", f"{API}/v1/deletions/{uuid.uuid4()}")[0] == 404
