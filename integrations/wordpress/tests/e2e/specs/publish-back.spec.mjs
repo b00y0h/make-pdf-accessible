@@ -205,7 +205,7 @@ test('the Media Library filters to PDFs and shows each one’s status', async ({
     /attachment-filter=post_mime_type%3Aapplication%2Fpdf/
   );
   const rows = page.locator('#the-list tr');
-  expect(await rows.count()).toBeGreaterThan(0);
+  await expect(rows.first().locator('.filename')).toBeVisible();
   for (const name of await rows.locator('.filename').allInnerTexts()) {
     expect(name).toMatch(/\.pdf\s*$/);
   }

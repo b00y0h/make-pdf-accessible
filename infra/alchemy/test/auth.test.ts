@@ -9,9 +9,11 @@ import {
 import {
   authDatabaseUrlFromEnv,
   authPublicUrl,
+  authTrustedOrigins,
   authVars,
+  cookieDomain,
 } from '../src/platform/auth.ts';
-import { pipelinePublicUrl } from '../src/platform/pipeline.ts';
+import { appDomain, pipelinePublicUrl } from '../src/platform/pipeline.ts';
 
 describe('auth Worker', () => {
   it('reads the auth_rw URL from the environment', () => {
@@ -30,7 +32,27 @@ describe('auth Worker', () => {
     // one origin, so the session cookie reaches the connect page and billing claim
     const dev = ENVIRONMENTS.dev;
     expect(authPublicUrl(dev)).toBe(pipelinePublicUrl(dev));
-    expect(authPublicUrl(ENVIRONMENTS.prod)).toBe('');
+    expect(authVars(dev, []).COOKIE_DOMAIN).toBeUndefined();
+  });
+
+  it('serves prod on the app host and shares its session with the dashboard', () => {
+    const prod = ENVIRONMENTS.prod;
+    expect(pipelinePublicUrl(prod)).toBe('https://app.makepdfaccessible.com');
+    expect(authPublicUrl(prod)).toBe('https://app.makepdfaccessible.com');
+    expect(appDomain(prod)).toEqual({
+      name: 'app.makepdfaccessible.com',
+      zoneName: 'makepdfaccessible.com',
+    });
+    expect(appDomain(ENVIRONMENTS.dev)).toBeUndefined();
+    expect(cookieDomain(prod)).toBe('makepdfaccessible.com');
+    expect(authVars(prod, authTrustedOrigins(prod))).toMatchObject({
+      COOKIE_DOMAIN: 'makepdfaccessible.com',
+      TRUSTED_ORIGINS:
+        'https://app.makepdfaccessible.com,https://dashboard.makepdfaccessible.com',
+    });
+    expect(authTrustedOrigins(ENVIRONMENTS.dev)).toEqual([
+      pipelinePublicUrl(ENVIRONMENTS.dev),
+    ]);
   });
 
   it('trusts only our own origins and verifies domains through DNS', () => {

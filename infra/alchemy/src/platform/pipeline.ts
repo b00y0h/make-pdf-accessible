@@ -24,9 +24,11 @@ import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import {
   accountOf,
+  domainsFor,
   type EnvironmentConfig,
   namePrefix,
   r2BucketNames,
+  ROOT_DOMAIN,
   rolesAnywhereRuntime,
 } from '../config.ts';
 import { COMPATIBILITY_DATE } from './marketing.ts';
@@ -149,11 +151,20 @@ export const LINK_RATE_LIMIT = {
 
 /** The pipeline Worker's public origin, for links in webhook payloads (none yet on prod). */
 export const pipelinePublicUrl = (env: EnvironmentConfig): string => {
+  if (env.account === 'prod') return `https://${domainsFor(env).app}`;
   const host = accountOf(env).cloudflare.workersDevSubdomain;
-  return host && env.account !== 'prod'
-    ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev`
-    : '';
+  return host ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev` : '';
 };
+
+/**
+ * The pipeline Worker's custom domain: prod only (a nonprod Worker cannot use the prod zone).
+ * Sign-in, checkout, WordPress connect and the jobs API all answer on it, so one host-only
+ * session cookie serves them all.
+ */
+export const appDomain = (env: EnvironmentConfig) =>
+  env.account === 'prod'
+    ? { name: domainsFor(env).app, zoneName: ROOT_DOMAIN }
+    : undefined;
 
 export const PipelineWorker = (
   env: EnvironmentConfig,
@@ -234,6 +245,7 @@ export const PipelineWorker = (
         ...pipelineAwsBindings(env),
         ...pipelineVars(env),
       },
+      domain: appDomain(env),
       workersDev: env.account !== 'prod',
       crons: SCHEDULE_CRONS,
       observability: {

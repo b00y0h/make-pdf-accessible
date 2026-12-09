@@ -281,6 +281,8 @@ export const domainsFor = (env: EnvironmentConfig) => {
       ? `dashboard.${ROOT_DOMAIN}`
       : `dashboard-${env.name}.${ROOT_DOMAIN}`,
     api: isProduction ? `api.${ROOT_DOMAIN}` : `api-${env.name}.${ROOT_DOMAIN}`,
+    // The pipeline Worker in prod: the jobs API, sign-in, checkout and WordPress connect.
+    app: isProduction ? `app.${ROOT_DOMAIN}` : `app-${env.name}.${ROOT_DOMAIN}`,
     marketingAliases: isProduction ? [root, www] : [root],
     marketingRedirectHosts: isProduction ? [www] : [],
   };
