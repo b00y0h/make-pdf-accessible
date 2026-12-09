@@ -187,14 +187,15 @@ While developing, `npm run wp` keeps a seeded site running at http://127.0.0.1:9
 
 ### CI
 
-`.github/workflows/wordpress-plugin.yml` runs on pull requests and pushes that touch the plugin, and weekly to catch breakage from new WordPress releases:
+`.github/workflows/wordpress-plugin.yml` runs on every pull request that touches the plugin (through `required-checks.yml`, so a failure blocks the merge), on pushes to `main`, weekly to catch breakage from new WordPress releases, and before every release:
 
 - Unit tests and a syntax check on PHP 7.4 through 8.5.
 - End-to-end tests for every combination in `matrix.json`, in parallel. Experimental combinations report failures without failing the run.
-- [Plugin Check](https://github.com/WordPress/plugin-check-action), the same checks WordPress.org's reviewers run, on the plugin as it ships.
+- [Plugin Check](https://github.com/WordPress/plugin-check-action), the same checks WordPress.org's reviewers run, on the plugin as it ships. Warnings fail the run as well as errors.
+- `bin/check-guidelines.sh --online`, for the [detailed plugin guidelines](https://developer.wordpress.org/plugins/wordpress-org/detailed-plugin-guidelines/) Plugin Check doesn't test: the readme links the source code (4); every host the code names is in the readme, whose External services section links terms and a privacy policy that answer 200 (6, 7); no remote scripts or styles, iframes or `eval` (8); no compliance promises from the marketing site's banned phrases (9); no "powered by" credits (10); at most 5 tags and a short description of 150 characters or fewer (12); no copies of WordPress's own libraries (13). Run it locally after `bin/build.sh`.
 - The release metadata check below.
 
-To require it in branch protection, use the **WordPress plugin checks** job, which stays the same when the matrix changes.
+Things no script checks, to review by hand when a change touches them: notices stay on the plugin's own screens or the Plugins screen and can be turned off (11); nothing contacts the service before the site is connected (7); a new external call is added to the readme's External services list (6, 7); the plugin's name keeps its brand first (17).
 
 ## Releasing to WordPress.org
 
