@@ -106,6 +106,9 @@ export const AuthWorker = (
     const prefix = namePrefix(env);
     const hyperdrive = yield* Cloudflare.Hyperdrive.Connection('AuthDatabase', {
       name: `${prefix}-auth-db`,
+      // No query cache: Hyperdrive caches reads for 60 s by default, so a row read just before
+      // it was written (a TOTP secret, a job's status, a session) would read as missing.
+      caching: { disabled: true },
       origin: (() => {
         const origin = hyperdriveOrigin(databaseUrl);
         return { ...origin, password: Redacted.make(origin.password) };
