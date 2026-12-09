@@ -2,6 +2,7 @@
 // transaction that first sets `app.tenant_id`, which the row-level security policies read
 // (services/db): without it a query sees no rows and every insert fails.
 import { Client } from 'pg';
+import { currentActor } from './actor.ts';
 import type { Env } from './env.ts';
 
 export interface Tx {
@@ -25,6 +26,11 @@ export async function withTenant<T>(
     await client.query("SELECT set_config('app.tenant_id', $1, true)", [
       tenantId,
     ]);
+    // The audit trigger's actor (actor.ts); unset outside a request.
+    const actor = currentActor();
+    if (actor) {
+      await client.query("SELECT set_config('app.actor', $1, true)", [actor]);
+    }
     const tx: Tx = {
       async query<R extends Record<string, unknown>>(
         text: string,
