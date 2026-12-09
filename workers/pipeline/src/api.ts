@@ -39,6 +39,7 @@ import { Buffer } from 'node:buffer';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { withTenant } from './db.ts';
 import { type Env, type Tier, isLocal } from './env.ts';
+import { assertNotBeingDeleted } from './deletions.ts';
 import { jobEvent } from './events.ts';
 import { inspectJob } from './inspect.ts';
 import {
@@ -262,6 +263,8 @@ export async function submitJob(
     requestedBy: submission.requestedBy,
   };
 
+  // A file whose deletion is still open must not be stored again under the same key.
+  await withTenant(env, tenantId, (tx) => assertNotBeingDeleted(tx, sha256));
   // Content-addressed original: identical bytes are stored once per tenant.
   const key = originalKey(tenantId, sha256);
   if (!(await env.ORIGINALS.head(key))) {

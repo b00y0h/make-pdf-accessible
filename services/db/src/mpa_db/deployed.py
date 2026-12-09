@@ -36,6 +36,7 @@ TEST_KEY_SCOPES = (
     "triage:write",
     "webhooks:manage",
     "connectors:manage",
+    "documents:delete",
 )
 _NAMESPACE = uuid.UUID("6f1d7c1e-2b55-4c8e-9a3e-7d0b8a9c4e21")
 
