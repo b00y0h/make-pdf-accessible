@@ -51,6 +51,11 @@ export interface Env {
   VALIDATOR_URL?: string;
   /** "1" to run the evidence step (Pipeline Spec 4) in the pipeline service. */
   EVIDENCE_ENABLED?: string;
+  /** The evidence store (infra platform/pipeline.ts pipelineEvidenceVars), for the Container. */
+  EVIDENCE_BUCKET?: string;
+  EVIDENCE_KMS_KEY_ID?: string;
+  EVIDENCE_OBJECT_LOCK_MODE?: string;
+  EVIDENCE_RETENTION_DAYS?: string;
   /**
    * OCR for scanned pages (OCRmyPDF and Tesseract in the pipeline service), named in the
    * recipe, e.g. "ocrmypdf-17". Empty: scanned pages are tagged without OCR.
