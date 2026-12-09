@@ -113,6 +113,8 @@ Every change to a tenant's settings and security records is written to `audit_lo
 
 Owners and admins read it from the pipeline Worker: `GET /v1/audit?limit=100&before=<time>&action=api_keys.`, newest first. Page back with `next_before`.
 
+Each closed month is also exported to the Object Lock audit export bucket (migration 0022). The day after a month ends, the pipeline Worker's hourly cron writes each tenant's entries for that month as gzipped JSON lines, in parts of 5,000, under `{tenant_id}/audit/{YYYY-MM}/`, then a `manifest.json` listing each part's SHA-256 and a `manifest.sig` made with the evidence signing key. The objects are locked until the month's end plus the tenant's evidence retention period. A run that a deploy or an error cuts short starts the month again an hour later; parts already stored are not written twice. Owners and admins list exports with `GET /v1/audit/exports` and get 15-minute download links for one with `GET /v1/audit/exports/2026-11`. Exports run where evidence is on (dev and staging now; prod at launch).
+
 ## What a campus needs to know
 
 - **SAML:** we are a separate SP per connection. We ask for a **persistent** NameID and for `mail`, `givenName`, `sn` and `eduPersonPrincipalName`. Assertions must be signed. Our AuthnRequests are signed with the certificate in our metadata when the IdP's metadata asks for signed requests (Shibboleth and Keycloak do; Entra ID doesn't). IdP-initiated sign-in is off; users start at our sign-in page.

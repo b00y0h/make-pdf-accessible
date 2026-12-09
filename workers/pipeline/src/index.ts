@@ -6,6 +6,7 @@ import { withRequestScope } from './actor.ts';
 import { handleAudit, isAuditPath } from './audit.ts';
 import { sweepWaiting } from './jobqueue.ts';
 import { sweepRetention } from './retention.ts';
+import { sweepAuditExports } from './auditexport.ts';
 import { HttpError, handleApi, json } from './api.ts';
 import {
   handleDeletions,
@@ -120,6 +121,12 @@ export default {
     ctx.waitUntil(
       sweepRetention(env).catch((error) =>
         console.error('retention sweep failed', error)
+      )
+    );
+    // Last month's audit log, to the Object Lock bucket (auditexport.ts).
+    ctx.waitUntil(
+      sweepAuditExports(env).catch((error) =>
+        console.error('audit export sweep failed', error)
       )
     );
     ctx.waitUntil(
