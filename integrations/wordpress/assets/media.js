@@ -88,7 +88,8 @@
   }
 
   function gridView() {
-    var frame = window.wp && wp.media && wp.media.frame;
+    var media = window.wp && window.wp.media;
+    var frame = media && media.frame;
     if (!frame || !frame.state) {
       return;
     }
@@ -145,14 +146,26 @@
     setTimeout(update, 0);
   }
 
+  // The grid view's media frame is built in a jQuery ready callback, which can run after the
+  // window's load event, so wait for the frame (up to 10 s) before adding the button.
+  function whenFrame(callback, triesLeft) {
+    var media = window.wp && window.wp.media;
+    if (media && media.frame && media.frame.state) {
+      callback();
+    } else if (triesLeft > 0) {
+      setTimeout(function () {
+        whenFrame(callback, triesLeft - 1);
+      }, 100);
+    }
+  }
+
   function start() {
     if (document.getElementById('posts-filter')) {
       listView();
     } else {
-      gridView();
+      whenFrame(gridView, 100);
     }
   }
-  // The grid view's media frame is built on DOM ready, so wait for load.
   if (document.readyState === 'complete') {
     start();
   } else {
