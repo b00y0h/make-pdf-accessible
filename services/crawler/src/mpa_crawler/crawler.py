@@ -211,6 +211,11 @@ def _origin(url: str) -> str:
     return f"{parts.scheme}://{parts.netloc}"
 
 
+#: Answers worth another try: rate limits, an origin restarting or overloaded, and
+#: Cloudflare's origin errors (520-524), which are as passing as a 502.
+RETRY_STATUSES = frozenset({429, 500, 502, 503, 504, 520, 521, 522, 523, 524})
+
+
 def _retry_after(response: Fetched, default: float) -> float:
     value = response.headers.get("retry-after")
     if not value:
@@ -477,8 +482,11 @@ class Crawler:
                 logger.info("fetch failed: %s (%s)", url, type(exc).__name__)
                 if attempt == self.config.retries:
                     return FetchFailed(type(exc).__name__)
+                # A site restarting, or a host name not resolving yet, recovers in
+                # seconds: wait before the next try rather than spending them at once.
+                self.clock.defer(host, min(2.0**attempt, self.config.max_backoff))
                 continue
-            if response.status_code in (429, 503) and attempt < self.config.retries:
+            if response.status_code in RETRY_STATUSES and attempt < self.config.retries:
                 wait = min(
                     _retry_after(response, 2.0**attempt), self.config.max_backoff
                 )
