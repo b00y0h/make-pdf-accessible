@@ -19,6 +19,17 @@ export class PipelineContainer extends Container<Env> {
       MPA_ENGINE: env.ENGINE_NAME,
       MPA_COMPARE_ENGINES: env.COMPARE_ENGINES ?? '',
       EVIDENCE_ENABLED: env.EVIDENCE_ENABLED ?? '0',
+      // Unset values are left out, so the server's own defaults apply.
+      ...Object.fromEntries(
+        (
+          [
+            'EVIDENCE_BUCKET',
+            'EVIDENCE_KMS_KEY_ID',
+            'EVIDENCE_OBJECT_LOCK_MODE',
+            'EVIDENCE_RETENTION_DAYS',
+          ] as const
+        ).flatMap((name) => (env[name] ? [[name, env[name]]] : []))
+      ),
       MPA_DEBUG_FAULTS: env.ENVIRONMENT === 'local' ? '1' : '0',
       // The describe step must run the mode the recipe names (remediate.ts checks it).
       ALT_TEXT_MODE: env.ALT_TEXT_MODE || 'stub',

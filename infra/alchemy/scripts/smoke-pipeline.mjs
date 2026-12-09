@@ -198,6 +198,12 @@ const waitFor = async (path, pick, done, minutes) => {
       20,
     );
     check(job?.status === "completed", "remediation job completed", `status ${job?.status}`);
+    // Dev and staging sign a pack with KMS and lock it in S3 (pipelineEvidenceVars).
+    check(
+      typeof job?.evidence?.manifest_sha256 === "string",
+      "evidence pack signed and stored",
+      job?.evidence?.evidence_prefix ?? "no evidence",
+    );
   }
 }
 

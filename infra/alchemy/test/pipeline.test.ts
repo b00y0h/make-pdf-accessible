@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  awsSliceNames,
   ENVIRONMENTS,
   ROLES_ANYWHERE_PROFILE_IDS,
   rolesAnywhereRuntime,
@@ -8,6 +9,7 @@ import {
   databaseUrlsFromEnv,
   hyperdriveOrigin,
   pipelineAwsBindings,
+  pipelineEvidenceVars,
   pipelineVars,
   SCHEDULE_CRONS,
   stripeSecretsFromEnv,
@@ -71,6 +73,25 @@ describe('pipeline vars', () => {
     expect(JSON.parse(vars.PAGE_CONCURRENCY_BY_TIER)).toEqual(
       ENVIRONMENTS.dev.pageConcurrencyByTier
     );
+  });
+});
+
+describe('pipeline evidence', () => {
+  it('signs and locks packs in dev and staging, in their own bucket and key', () => {
+    for (const env of [ENVIRONMENTS.dev, ENVIRONMENTS.staging]) {
+      const names = awsSliceNames(env);
+      expect(pipelineEvidenceVars(env)).toEqual({
+        EVIDENCE_ENABLED: '1',
+        EVIDENCE_BUCKET: names.evidenceBucket,
+        EVIDENCE_KMS_KEY_ID: names.evidenceSigningKeyAlias,
+        EVIDENCE_OBJECT_LOCK_MODE: 'GOVERNANCE',
+        EVIDENCE_RETENTION_DAYS: '1095',
+      });
+    }
+  });
+
+  it('stays off in prod until launch (compliance mode cannot be undone)', () => {
+    expect(pipelineEvidenceVars(ENVIRONMENTS.prod)).toEqual({});
   });
 });
 

@@ -24,6 +24,7 @@ import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import {
   accountOf,
+  awsSliceNames,
   domainsFor,
   type EnvironmentConfig,
   namePrefix,
@@ -131,6 +132,28 @@ export const pipelineAwsBindings = (
     AWS_RA_TRUST_ANCHOR_ARN: runtime.trustAnchorArn,
     AWS_RA_PROFILE_ARN: runtime.profileArn,
     AWS_RA_ROLE_ARN: runtime.roleArn,
+  };
+};
+
+/**
+ * Evidence packs in deployed stages (ADR-0004, Pipeline Spec 4): the pipeline Container signs
+ * with the platform's KMS key and writes to its Object Lock bucket (platform/kms.ts,
+ * evidence.ts) as the `pipeline` Roles Anywhere role. On where that role is set up, and only
+ * in the nonprod account for now: prod's bucket is in compliance mode, which nobody can undo,
+ * so it is turned on there with the production launch (ADR-COMPLETION-PLAN step 16).
+ */
+export const pipelineEvidenceVars = (
+  env: EnvironmentConfig
+): Record<string, string> => {
+  if (env.account === 'prod' || !rolesAnywhereRuntime(env, 'pipeline'))
+    return {};
+  const names = awsSliceNames(env);
+  return {
+    EVIDENCE_ENABLED: '1',
+    EVIDENCE_BUCKET: names.evidenceBucket,
+    EVIDENCE_KMS_KEY_ID: names.evidenceSigningKeyAlias,
+    EVIDENCE_OBJECT_LOCK_MODE: env.evidenceObjectLockMode,
+    EVIDENCE_RETENTION_DAYS: String(env.evidenceRetentionDays),
   };
 };
 
@@ -247,6 +270,8 @@ export const PipelineWorker = (
           : {}),
         ...pipelineAwsBindings(env),
         ...pipelineVars(env),
+        // After pipelineVars, whose EVIDENCE_ENABLED is '0'.
+        ...pipelineEvidenceVars(env),
       },
       domain: appDomain(env),
       workersDev: env.account !== 'prod',
