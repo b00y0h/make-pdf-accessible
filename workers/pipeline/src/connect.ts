@@ -10,6 +10,7 @@
 // The code is stateless: the key and secret sealed with WEBHOOK_KEK (AES-GCM), bound to the
 // site's PKCE challenge, valid for CODE_TTL_SECONDS. Only the site that holds the verifier
 // can open it.
+import { trimTrailingSlashes } from './strings.ts';
 import { HttpError, json } from './api.ts';
 import {
   CONNECTOR_COLUMNS,
@@ -113,7 +114,7 @@ export function readConnectRequest(params: URLSearchParams): ConnectRequest {
     );
   const email = (params.get('email') ?? '').trim().slice(0, 254);
   return {
-    siteUrl: site.toString().replace(/\/+$/, ''),
+    siteUrl: trimTrailingSlashes(site.toString()),
     siteName: (params.get('site_name') ?? '').trim().slice(0, 200) || site.host,
     returnUrl: back.toString(),
     webhookUrl,
@@ -260,7 +261,7 @@ async function sessionOf(env: Env, request: Request): Promise<Session | null> {
 }
 
 const authBase = (env: Env): string =>
-  (env.AUTH_URL ?? 'http://localhost:8788').replace(/\/+$/, '');
+  trimTrailingSlashes(env.AUTH_URL ?? 'http://localhost:8788');
 
 function signInUrl(env: Env, request: Request, req: ConnectRequest): string {
   const here = new URL('/connect/wordpress', request.url);

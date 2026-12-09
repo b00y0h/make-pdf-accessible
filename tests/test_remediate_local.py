@@ -492,3 +492,22 @@ def test_raised_retention_reaches_new_and_stored_evidence_packs() -> None:
         j=job["id"],
     )
     assert (until - created).days >= 365 * raised
+
+
+def test_a_submitted_job_is_in_the_audit_log_under_its_api_key() -> None:
+    """Migration 0021: the trigger records the job with the request's actor."""
+    _, job = submit(unique((FIXTURES / "born-digital-40p.pdf").read_bytes()))
+    job = wait_for(job["id"])
+    if job["evidence"] is None:
+        pytest.skip("evidence store not configured (needed for the tenant id)")
+    tenant_id = job["evidence"]["evidence_prefix"].split("/")[0]
+    [(actor, action)] = _tenant_sql(
+        tenant_id,
+        "SELECT actor, action FROM audit_log WHERE target_id = :j",
+        j=job["id"],
+    )
+    assert action == "jobs.insert"
+    assert actor.startswith("api_key:"), actor
+    # Reading the log needs members:manage, which this key does not hold.
+    status, body = _json("GET", f"{API}/v1/audit")
+    assert status == 403, body

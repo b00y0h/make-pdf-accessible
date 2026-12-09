@@ -10,6 +10,7 @@
 //   Worker (workers/auth) over the AUTH service binding. Their role in `memberships` decides
 //   what they may do; `X-Tenant-Id` picks one of their tenants when they have several.
 import { HttpError } from './api.ts';
+import { setActor } from './actor.ts';
 import { withLookup, withTenant } from './db.ts';
 import type { Env } from './env.ts';
 import { isUuid } from './keys.ts';
@@ -24,6 +25,7 @@ export type Permission =
   | 'webhooks:manage'
   | 'connectors:manage'
   | 'billing:manage'
+  | 'members:manage'
   | 'connector';
 
 export interface Principal {
@@ -188,7 +190,11 @@ export async function authenticate(
   env: Env
 ): Promise<Principal> {
   const key = presentedApiKey(request);
-  return key ? fromApiKey(env, key, request) : fromSession(env, request);
+  const principal = await (key
+    ? fromApiKey(env, key, request)
+    : fromSession(env, request));
+  setActor(principal);
+  return principal;
 }
 
 export function requirePermission(

@@ -7,7 +7,7 @@
 // step is safe to repeat, so a deploy or an error mid-run only delays it to the next hour.
 import { withLookup, withTenant } from './db.ts';
 import type { Env } from './env.ts';
-import { callPipeline, ensureOk } from './pipeline.ts';
+import { callPipeline, ensureOk, errorCodeOf } from './pipeline.ts';
 
 /** Packs extended per request per run; the rest wait for the next hour. */
 const BATCH = 200;
@@ -71,20 +71,30 @@ export async function runExtension(
     )
   );
   let extended = 0;
+  let missing = 0;
   try {
     for (const pack of packs) {
       const target = new Date(pack.target);
-      await ensureOk(
-        await callPipeline(env, '/evidence/extend', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            evidence_prefix: pack.evidence_prefix,
-            retain_until: target.toISOString(),
+      try {
+        await ensureOk(
+          await callPipeline(env, '/evidence/extend', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              evidence_prefix: pack.evidence_prefix,
+              retain_until: target.toISOString(),
+            }),
           }),
-        }),
-        'evidence extend'
-      );
+          'evidence extend'
+        );
+      } catch (error) {
+        // A row whose pack is not in the bucket (an emulator reset, a store that was never
+        // written) must not hold back the tenant's other packs: report it and go on.
+        if (errorCodeOf(error) !== 'NOT_FOUND') throw error;
+        console.warn('retention: no stored pack', pack.evidence_prefix);
+        missing += 1;
+        continue;
+      }
       await withTenant(env, tenantId, (tx) =>
         tx.query(
           'UPDATE evidence_packs SET retain_until = GREATEST(retain_until, $2) WHERE id = $1',
@@ -105,7 +115,9 @@ export async function runExtension(
     );
     throw error;
   }
-  const done = packs.length < BATCH;
+  // Packs with nothing stored stay short of the period, so they would fill every batch:
+  // the request is done once a batch holds nothing else.
+  const done = packs.length < BATCH || missing === packs.length;
   await withTenant(env, tenantId, (tx) =>
     tx.query(
       `UPDATE retention_extensions

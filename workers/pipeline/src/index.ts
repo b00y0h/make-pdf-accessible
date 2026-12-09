@@ -2,6 +2,8 @@
 // and the `job-events` consumer (ADR-0013, Pipeline Spec 5); the crawl routes, the `crawl`
 // Workflow and the `crawler` Container (Inventory Spec 2); sites, inventory and the triage
 // plan (inventory.ts).
+import { withRequestScope } from './actor.ts';
+import { handleAudit, isAuditPath } from './audit.ts';
 import { sweepWaiting } from './jobqueue.ts';
 import { sweepRetention } from './retention.ts';
 import { HttpError, handleApi, json } from './api.ts';
@@ -30,58 +32,64 @@ export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
 export { RemediateWorkflow } from './remediate.ts';
 
-export default {
-  async fetch(
-    request: Request,
-    env: Env,
-    ctx: ExecutionContext
-  ): Promise<Response> {
-    const { pathname } = new URL(request.url);
-    try {
-      if (pathname === '/healthz')
-        return json({ ok: true, environment: env.ENVIRONMENT });
-      if (pathname === '/' && isLocal(env) && request.method === 'GET') {
-        // The console links to the auth Worker for sign-in.
-        const page = consolePage.replace(
-          '<meta name="mpa-auth-url" content="http://localhost:8788">',
-          `<meta name="mpa-auth-url" content="${(env.AUTH_URL ?? 'http://localhost:8788').replace(/"/g, '')}">`
-        );
-        return new Response(page, {
-          headers: { 'content-type': 'text/html; charset=utf-8' },
-        });
-      }
-      // Sign-in and the session live on this origin too (authproxy.ts).
-      if (isAuthPath(pathname)) return await forwardToAuth(request, env);
-      if (isSmokeSitePath(pathname)) {
-        const smoke = serveSmokeSite(request, env);
-        if (smoke) return smoke;
-      }
-      // Public: the Accessible Link (links.ts) needs no key or session.
-      if (isLinkPath(pathname)) return await handleLink(request, env);
-      if (isAwsDiagPath(pathname)) return await handleAwsDiag(request, env);
-      if (isProfilesPath(pathname)) return handleProfiles(request, env);
-      if (isCrawlPath(pathname)) return await handleCrawls(request, env);
-      if (isInventoryPath(pathname)) return await handleInventory(request, env);
-      // One-click connect for the WordPress plugin (connect.ts): its own sign-in checks.
-      if (isConnectPath(pathname)) return await handleConnect(request, env);
-      if (isWebhookPath(pathname)) return await handleWebhooks(request, env);
-      if (isBillingPath(pathname)) return await handleBilling(request, env);
-      if (isConnectorPath(pathname))
-        return await handleConnectors(request, env, ctx);
-      if (isDeletionPath(pathname))
-        return await handleDeletions(request, env, ctx);
-      if (pathname.startsWith('/v1/')) return await handleApi(request, env);
-      return json({ error_code: 'NOT_FOUND', message: 'no such route' }, 404);
-    } catch (error) {
-      if (error instanceof HttpError) {
-        return json(
-          { error_code: error.errorCode, message: error.message },
-          error.status
-        );
-      }
-      console.error(error);
-      return json({ error_code: 'INTERNAL', message: 'unexpected error' }, 500);
+async function route(
+  request: Request,
+  env: Env,
+  ctx: ExecutionContext
+): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  try {
+    if (pathname === '/healthz')
+      return json({ ok: true, environment: env.ENVIRONMENT });
+    if (pathname === '/' && isLocal(env) && request.method === 'GET') {
+      // The console links to the auth Worker for sign-in.
+      const page = consolePage.replace(
+        '<meta name="mpa-auth-url" content="http://localhost:8788">',
+        `<meta name="mpa-auth-url" content="${(env.AUTH_URL ?? 'http://localhost:8788').replace(/"/g, '')}">`
+      );
+      return new Response(page, {
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      });
     }
+    // Sign-in and the session live on this origin too (authproxy.ts).
+    if (isAuthPath(pathname)) return await forwardToAuth(request, env);
+    if (isSmokeSitePath(pathname)) {
+      const smoke = serveSmokeSite(request, env);
+      if (smoke) return smoke;
+    }
+    // Public: the Accessible Link (links.ts) needs no key or session.
+    if (isLinkPath(pathname)) return await handleLink(request, env);
+    if (isAwsDiagPath(pathname)) return await handleAwsDiag(request, env);
+    if (isProfilesPath(pathname)) return handleProfiles(request, env);
+    if (isCrawlPath(pathname)) return await handleCrawls(request, env);
+    if (isInventoryPath(pathname)) return await handleInventory(request, env);
+    // One-click connect for the WordPress plugin (connect.ts): its own sign-in checks.
+    if (isConnectPath(pathname)) return await handleConnect(request, env);
+    if (isWebhookPath(pathname)) return await handleWebhooks(request, env);
+    if (isBillingPath(pathname)) return await handleBilling(request, env);
+    if (isConnectorPath(pathname))
+      return await handleConnectors(request, env, ctx);
+    if (isDeletionPath(pathname))
+      return await handleDeletions(request, env, ctx);
+    if (isAuditPath(pathname)) return await handleAudit(request, env);
+    if (pathname.startsWith('/v1/')) return await handleApi(request, env);
+    return json({ error_code: 'NOT_FOUND', message: 'no such route' }, 404);
+  } catch (error) {
+    if (error instanceof HttpError) {
+      return json(
+        { error_code: error.errorCode, message: error.message },
+        error.status
+      );
+    }
+    console.error(error);
+    return json({ error_code: 'INTERNAL', message: 'unexpected error' }, 500);
+  }
+}
+
+export default {
+  fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    // One scope per request, so the audit log knows who acted (actor.ts).
+    return withRequestScope(() => route(request, env, ctx));
   },
 
   async queue(batch: MessageBatch<QueueBody>, env: Env): Promise<void> {

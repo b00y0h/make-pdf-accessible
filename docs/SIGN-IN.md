@@ -107,6 +107,12 @@ Other routes:
 
 `workers/auth/scripts/seed-local-sso.mjs` makes exactly these calls for the two test campuses.
 
+### The audit log
+
+Every change to a tenant's settings and security records is written to `audit_log` by database triggers (migration 0021), in the same transaction as the change: tenants, members, API keys, domains, SSO connections, webhooks, connectors, billing, sites, deletions, retention changes, job submissions and document removals. Each entry says who acted (`user:<id>`, `api_key:<id>` or `system`), the action (`<table>.insert|update|delete`) and the row before and after. Secrets and churn (key hashes, tokens, last-used times, counters) are left out, and an update that only touches those is not recorded. No serving role can write, change or delete entries.
+
+Owners and admins read it from the pipeline Worker: `GET /v1/audit?limit=100&before=<time>&action=api_keys.`, newest first. Page back with `next_before`.
+
 ## What a campus needs to know
 
 - **SAML:** we are a separate SP per connection. We ask for a **persistent** NameID and for `mail`, `givenName`, `sn` and `eduPersonPrincipalName`. Assertions must be signed. Our AuthnRequests are signed with the certificate in our metadata when the IdP's metadata asks for signed requests (Shibboleth and Keycloak do; Entra ID doesn't). IdP-initiated sign-in is off; users start at our sign-in page.
