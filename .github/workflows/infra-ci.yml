@@ -257,7 +257,23 @@ jobs:
       - name: Build the marketing site
         if: inputs.stack == 'marketing'
         working-directory: .
+        env:
+          STAGE: ${{ inputs.environment }}
         run: |
+          set -euo pipefail
+          # Unset NEXT_PUBLIC_* values build the production site (apps/marketing/src/content/
+          # site.ts). In dev and staging, point the site at its own workers.dev Workers instead
+          # (apiOrigin and marketingOrigins in src/config.ts) and mark it non-indexable.
+          case "$STAGE" in
+            dev | staging)
+              NONPROD="pdf-accessible-nonprod.workers.dev"
+              export NEXT_PUBLIC_SITE_ENV="$STAGE"
+              export NEXT_PUBLIC_SITE_URL="https://pdf-accessibility-$STAGE-marketing.$NONPROD"
+              export NEXT_PUBLIC_API_BASE_URL="https://pdf-accessibility-$STAGE-api.$NONPROD"
+              export NEXT_PUBLIC_APP_URL="https://pdf-accessibility-$STAGE-pipeline.$NONPROD/sign-in"
+              export NEXT_PUBLIC_CHECKOUT_BASE_URL="https://pdf-accessibility-$STAGE-pipeline.$NONPROD"
+              ;;
+          esac
           pnpm install --frozen-lockfile --filter mpa-marketing...
           pnpm --filter mpa-marketing build
 
