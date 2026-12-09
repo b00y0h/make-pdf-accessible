@@ -204,6 +204,19 @@ const waitFor = async (path, pick, done, minutes) => {
       "evidence pack signed and stored",
       job?.evidence?.evidence_prefix ?? "no evidence",
     );
+    // SSE-C (objectkeys.ts): R2 must refuse the original without its key and return it with.
+    const sealed = await call("GET", `/v1/diag/sealed?job=${job?.id}`);
+    if (sealed.status === 200 && sealed.json.sealed_writes) {
+      check(
+        sealed.json.key_stored &&
+          sealed.json.plain_read === "refused" &&
+          sealed.json.sealed_read === "ok",
+        "original sealed with its tenant data key",
+        JSON.stringify(sealed.json),
+      );
+    } else {
+      console.log(`skip sealed check (HTTP ${sealed.status}, writes not sealed here)`);
+    }
   }
 }
 

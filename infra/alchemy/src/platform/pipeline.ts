@@ -157,9 +157,10 @@ export const pipelineEvidenceVars = (
     // Monthly audit log exports (workers/pipeline auditexport.ts); the platform stack
     // creates the bucket, so deploy it first.
     AUDIT_EXPORT_BUCKET: names.auditExportBucket,
-    // Tier keys for SSE-C data keys (objectkeys.ts). Writes stay unencrypted until R2_SSEC
-    // is "1", which a later deploy sets once this code reads sealed objects everywhere.
+    // Tier keys for SSE-C data keys (objectkeys.ts). R2_SSEC turned on after a deploy of
+    // code that reads sealed objects (PR 267), so no running job meets one it cannot read.
     DATA_KEY_ALIAS_PREFIX: names.dataKeyAliasPrefix,
+    R2_SSEC: '1',
   };
 };
 
