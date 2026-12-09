@@ -200,22 +200,28 @@ try {
         before.body.active?.permissions?.length === 0,
         'no permissions before enrolling'
       );
-      await page.getByLabel('Your password').fill('demo-password-1');
       await page
-        .getByRole('button', { name: 'Set up two-step sign-in' })
-        .click();
+        .getByLabel('Your password', { exact: true })
+        .fill('demo-password-1');
+      await page.getByRole('button', { name: 'Continue' }).click();
       await page.getByLabel('6-digit code').waitFor();
       demoKey = (await page.locator('#mfa-secret').textContent()).replace(
         /\s+/g,
         ''
       );
       assert(demoKey.length >= 16, `key ${demoKey.length} characters`);
+      assert(
+        (await page.locator('#qr svg').count()) === 1,
+        'QR code for the authenticator app'
+      );
       await page.getByLabel('6-digit code').fill(totp(demoKey));
-      await page.getByRole('button', { name: 'Turn on' }).click();
-      await page.getByText('Save these backup codes').waitFor();
-      const codes = (await page.locator('#mfa-codes').textContent()).trim();
-      assert(codes.split('\n').length >= 5, 'backup codes shown');
-      await page.getByRole('button', { name: 'I saved them' }).click();
+      await page
+        .getByRole('button', { name: 'Turn on two-step sign-in' })
+        .click();
+      await page.getByText('Save your backup codes').waitFor();
+      const codes = await page.locator('#mfa-codes li').count();
+      assert(codes >= 5, 'backup codes shown');
+      await page.getByRole('button', { name: "I've saved them" }).click();
       const s = await session(page);
       assert(s.body.mfa?.enabled, 'two-step sign-in should be on');
       const owned = s.body.memberships

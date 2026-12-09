@@ -24,7 +24,7 @@ import {
   routeForDomain,
   untilEnrolled,
 } from './identity.ts';
-import { accountPage, signInPage } from './pages.ts';
+import { accountPage, signInPage, totpQrResponse } from './pages.ts';
 import { type Caller, handleTenantRoutes } from './tenants.ts';
 
 function corsHeaders(env: Env, request: Request): Record<string, string> {
@@ -111,6 +111,11 @@ async function route(
         headers: { 'content-type': 'text/html; charset=utf-8' },
       }
     );
+  }
+  // The account page's QR code for an authenticator app: an SVG of the otpauth URI the page
+  // got from two-factor/enable, drawn here so the page needs no script from elsewhere.
+  if (request.method === 'POST' && url.pathname === '/account') {
+    return totpQrResponse(request);
   }
   if (request.method === 'GET' && url.pathname === '/account') {
     return new Response(

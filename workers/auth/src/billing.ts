@@ -9,6 +9,7 @@
 import type pg from 'pg';
 import { withContext } from './db.ts';
 import { HttpError } from './http.ts';
+import { STYLE, topBar } from './theme.ts';
 
 /** A Stripe Checkout Session id, test or live. */
 export const CHECKOUT_SESSION = /^cs_(test|live)_[A-Za-z0-9]{10,200}$/;
@@ -64,13 +65,6 @@ export async function claimTenant(
   });
 }
 
-const STYLE = `
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
-  body { max-width: 30rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5; }
-  h1 { font-size: 1.4rem; }
-  [role=alert] { color: #b00020; }
-`;
-
 /** The claim page. It retries for a while: the webhook can land a few seconds after Stripe
  * sends the buyer back. */
 export function claimPage(): string {
@@ -78,10 +72,12 @@ export function claimPage(): string {
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Finish setting up · Make PDF Accessible</title><style>${STYLE}</style></head>
-<body><main>
+<body>
+${topBar()}
+<main class="narrow"><div class="card">
 <h1>Finish setting up your account</h1>
 <div id="status" role="status">Checking your purchase…</div>
-</main>
+</div></main>
 <script>
 const status = document.getElementById('status');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
