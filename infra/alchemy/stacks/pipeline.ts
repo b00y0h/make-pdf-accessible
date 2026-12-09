@@ -13,16 +13,12 @@
 import * as Alchemy from 'alchemy';
 import { Stage } from 'alchemy/Stage';
 import * as Effect from 'effect/Effect';
-import {
-  accountOf,
-  ENVIRONMENTS,
-  environmentFor,
-  namePrefix,
-} from '../src/config.ts';
+import { accountOf, ENVIRONMENTS, environmentFor } from '../src/config.ts';
 import {
   AuthWorker,
   authDatabaseUrlFromEnv,
   authPublicUrl,
+  authTrustedOrigins,
 } from '../src/platform/auth.ts';
 import {
   databaseUrlsFromEnv,
@@ -57,22 +53,21 @@ export default Alchemy.Stack(
     );
 
     // The auth Worker first: the pipeline Worker binds it (AUTH) to check sessions.
-    const auth = yield* AuthWorker(env, authDatabaseUrlFromEnv(), [
-      pipelinePublicUrl(env),
-    ]);
+    const auth = yield* AuthWorker(
+      env,
+      authDatabaseUrlFromEnv(),
+      authTrustedOrigins(env)
+    );
     const pipeline = yield* PipelineWorker(env, databaseUrlsFromEnv(), {
       worker: auth.worker,
       url: authPublicUrl(env),
     });
-    const host = account.cloudflare.workersDevSubdomain;
     return {
       pipelineWorker: pipeline.worker.workerName,
-      pipelineUrl: host
-        ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev`
-        : '(prod: no workers.dev URL yet)',
+      pipelineUrl: pipelinePublicUrl(env),
       jobEventsQueue: pipeline.jobEvents.queueName,
       authWorker: auth.worker.workerName,
-      signInUrl: authPublicUrl(env) || '(prod: no workers.dev URL yet)',
+      signInUrl: authPublicUrl(env),
     };
   })
 );

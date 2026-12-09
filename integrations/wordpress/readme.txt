@@ -73,11 +73,11 @@ Markdown responses point search engines to the HTML page as the canonical versio
 
 == External services ==
 
-This plugin connects to the Make PDF Accessible API (https://api.makepdfaccessible.com, or another address you enter under Settings → Make PDF Accessible) to make PDFs accessible. It connects only after you choose Connect on the plugin's settings page (or enter a connector key by hand). Until then, nothing is sent.
+This plugin connects to the Make PDF Accessible API (https://app.makepdfaccessible.com, or another address you enter under Settings → Make PDF Accessible) to make PDFs accessible. It connects only after you choose Connect on the plugin's settings page (or enter a connector key by hand). Until then, nothing is sent.
 
 What is sent, and when:
 
-* When you choose Connect: your browser goes to the service's connect page (https://api.makepdfaccessible.com/connect/wordpress) with this site's name and address, its webhook address, the admin email you entered, and a one-time challenge. After you approve, the plugin trades the one-time code it gets back for the site's connector key and webhook secret.
+* When you choose Connect: your browser goes to the service's connect page (https://app.makepdfaccessible.com/connect/wordpress) with this site's name and address, its webhook address, the admin email you entered, and a one-time challenge. After you approve, the plugin trades the one-time code it gets back for the site's connector key and webhook secret.
 * When you select Make accessible on a PDF, or upload a PDF with Auto-Process PDFs turned on: the PDF file itself and its file name, so the service can make an accessible version of it.
 * While that PDF is being processed: the job's ID, to check whether it has finished (every five minutes, until it does), and a request to download the result.
 * When the result is published on your site: the address of the replaced PDF or of the new page, and the PDF's old address if it now redirects, so the service can confirm the change is live.

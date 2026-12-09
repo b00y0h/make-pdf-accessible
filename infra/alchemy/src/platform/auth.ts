@@ -19,13 +19,14 @@ import { Random } from 'alchemy/Random';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import {
-  accountOf,
+  domainsFor,
   type EnvironmentConfig,
   namePrefix,
+  ROOT_DOMAIN,
   samlSpSecrets,
 } from '../config.ts';
 import { COMPATIBILITY_DATE } from './marketing.ts';
-import { hyperdriveOrigin } from './pipeline.ts';
+import { hyperdriveOrigin, pipelinePublicUrl } from './pipeline.ts';
 
 const repoPath = (relative: string) =>
   fileURLToPath(new URL(`../../../../${relative}`, import.meta.url));
@@ -52,18 +53,29 @@ export const authDatabaseUrlFromEnv = (
  * (workers.dev is a public suffix), and the connect page and billing claim need the session
  * on the app's origin. None yet on prod, which has no workers.dev URL.
  */
-export const authPublicUrl = (env: EnvironmentConfig): string => {
-  const host = accountOf(env).cloudflare.workersDevSubdomain;
-  return host && env.account !== 'prod'
-    ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev`
-    : '';
-};
+export const authPublicUrl = (env: EnvironmentConfig): string =>
+  pipelinePublicUrl(env);
+
+/**
+ * Where the session cookie is shared: in prod, every host under the root domain, so the
+ * dashboard (dashboard.makepdfaccessible.com) sees the session made on the app host. Nonprod
+ * hosts are on workers.dev, a public suffix, where no cookie can be shared.
+ */
+export const cookieDomain = (env: EnvironmentConfig): string | undefined =>
+  env.account === 'prod' ? ROOT_DOMAIN : undefined;
+
+/** Origins sign-in may return to: the app host, and in prod the dashboard. */
+export const authTrustedOrigins = (env: EnvironmentConfig): string[] => [
+  pipelinePublicUrl(env),
+  ...(env.account === 'prod' ? [`https://${domainsFor(env).dashboard}`] : []),
+];
 
 /** Plain settings of the Worker (workers/auth/src/env.ts). */
 export const authVars = (env: EnvironmentConfig, trustedOrigins: string[]) => ({
   ENVIRONMENT: env.name,
   AUTH_BASE_URL: authPublicUrl(env),
   TRUSTED_ORIGINS: trustedOrigins.filter(Boolean).join(','),
+  ...(cookieDomain(env) ? { COOKIE_DOMAIN: cookieDomain(env) } : {}),
   // Deployed stages fetch identity providers on public addresses only, and verify every
   // domain through DNS.
   TRUSTED_IDP_ORIGINS: '',

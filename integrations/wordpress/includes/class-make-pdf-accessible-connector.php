@@ -18,7 +18,7 @@ if (!defined('ABSPATH')) {
 }
 
 class Make_PDF_Accessible_Connector {
-    const DEFAULT_API_BASE = 'https://api.makepdfaccessible.com';
+    const DEFAULT_API_BASE = 'https://app.makepdfaccessible.com';
     const POLICIES = ['replace_pdf', 'draft_html', 'auto_publish'];
     const SIGNATURE_TOLERANCE = 300;
     const META_JOB = '_make_pdf_accessible_job_id';

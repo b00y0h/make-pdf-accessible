@@ -71,7 +71,11 @@ there. Client components read the same answer from the dashboard's `/api/session
 - **Cookies.** Locally everything is on `localhost`, and cookies ignore the port, so the cookie set
   on :8788 reaches :3001. Deployed, the dashboard and the sign-in address must share a parent
   domain and the auth Worker must set `COOKIE_DOMAIN` to it; `workers.dev` is a public suffix, so a
-  dashboard there can't see the cookie.
+  dashboard there can't see the cookie. Prod does this: the pipeline Worker answers on
+  `app.makepdfaccessible.com` (sign-in, checkout, WordPress connect and the jobs API, one origin),
+  and the auth Worker sets `COOKIE_DOMAIN=makepdfaccessible.com` and trusts
+  `https://dashboard.makepdfaccessible.com`, so the dashboard sees the same session
+  (`infra/alchemy/src/platform/auth.ts`). Dev and staging stay on `workers.dev`.
 - **The way back.** The auth Worker returns only to origins in its `TRUSTED_ORIGINS`, so the
   dashboard's address (`NEXT_PUBLIC_APP_URL`) must be listed.
 - **Platform admins.** The costs and all-users screens are for the operators named in
