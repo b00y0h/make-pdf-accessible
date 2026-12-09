@@ -56,11 +56,21 @@ set_secret() { # name, value on stdin
   gh secret set "$1" --repo "$REPO" --env "$GH_ENV" >/dev/null
   echo "set $1 on $GH_ENV"
 }
-ask_secret() { # prompt -> value on stdout, no echo
-  local value
-  read -r -s -p "$1: " value </dev/tty
-  echo >&2
+ask_secret() { # prompt -> value on stdout, no echo; empty without a terminal
+  local value=''
+  if { : </dev/tty; } 2>/dev/null && [[ -t 1 || -t 2 ]]; then
+    read -r -s -p "$1: " value </dev/tty || value=''
+    echo >&2
+  else
+    echo "(no terminal: cannot ask for this; run the script in a terminal)" >&2
+  fi
   printf '%s' "$value"
+}
+need() { # name: refuse to store an empty required secret
+  local value
+  value=$(cat)
+  [[ -n "$value" ]] || die "$1 is required; run the script in a terminal to paste it"
+  printf '%s' "$value" | set_secret "$1"
 }
 
 step "1/5 Deploy the $ENV_NAME platform stack"
@@ -96,7 +106,7 @@ else
   echo "neonctl is not signed in. In the Neon console, project $NEON_PROJECT, branch $ENV_NAME"
   echo "(create it from the default branch if missing): Connect, database mpa, role migrator,"
   echo "pooling OFF. Copy the connection string."
-  ask_secret "Paste the $ENV_NAME migrator connection string" | set_secret DATABASE_MIGRATOR_URL
+  ask_secret "Paste the $ENV_NAME migrator connection string" | need DATABASE_MIGRATOR_URL
 fi
 
 step "4/5 Cloudflare and Stripe"
@@ -105,7 +115,7 @@ if have_secret CLOUDFLARE_API_TOKEN; then
   echo "CLOUDFLARE_API_TOKEN is already set"
 else
   echo "Use the same nonprod Cloudflare API token as dev-infrastructure."
-  ask_secret "Paste the nonprod Cloudflare API token" | set_secret CLOUDFLARE_API_TOKEN
+  ask_secret "Paste the nonprod Cloudflare API token" | need CLOUDFLARE_API_TOKEN
 fi
 for name in STRIPE_SECRET_KEY STRIPE_PUBLISHABLE_KEY; do
   if have_secret "$name"; then
