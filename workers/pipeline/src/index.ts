@@ -2,6 +2,7 @@
 // and the `job-events` consumer (ADR-0013, Pipeline Spec 5); the crawl routes, the `crawl`
 // Workflow and the `crawler` Container (Inventory Spec 2); sites, inventory and the triage
 // plan (inventory.ts).
+import { sweepWaiting } from './jobqueue.ts';
 import { HttpError, handleApi, json } from './api.ts';
 import { handleAwsDiag, isAwsDiagPath } from './aws.ts';
 import { consolePage } from './console.ts';
@@ -87,6 +88,12 @@ export default {
     ctx: ExecutionContext
   ): Promise<void> {
     ctx.waitUntil(runSchedules(env));
+    // Waiting jobs a missed event left behind (jobqueue.ts).
+    ctx.waitUntil(
+      sweepWaiting(env).catch((error) =>
+        console.error('waiting jobs sweep failed', error)
+      )
+    );
     ctx.waitUntil(
       purgeFrontier(env).catch((error) =>
         console.error('frontier purge failed', error)

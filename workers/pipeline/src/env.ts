@@ -164,6 +164,7 @@ export const isPublicationVerify = (
 export interface JobEvent {
   id: string;
   type:
+    | 'job.waiting'
     | 'job.created'
     | 'job.cache_hit'
     | 'job.started'

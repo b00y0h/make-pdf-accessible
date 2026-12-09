@@ -29,6 +29,7 @@ import { isUuid } from './keys.ts';
 import { getJob } from './store.ts';
 
 export const WEBHOOK_EVENTS = [
+  'job.waiting',
   'job.completed',
   'job.failed',
   'job.partial',
@@ -36,7 +37,11 @@ export const WEBHOOK_EVENTS = [
   'inventory.drift',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
-const DEFAULT_EVENTS: WebhookEvent[] = ['job.completed', 'job.failed'];
+const DEFAULT_EVENTS: WebhookEvent[] = [
+  'job.waiting',
+  'job.completed',
+  'job.failed',
+];
 
 /**
  * Seconds to wait before each retry. With the first try that is nine attempts over about 22.6

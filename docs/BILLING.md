@@ -34,6 +34,25 @@ so a retry counts once. Cache hits are not counted.
 Stripe wants one billing interval per subscription, so the yearly plan has its own yearly
 metered price, `starter_overage_yearly`, beside the monthly `starter_overage`.
 
+## Jobs waiting their turn, and running one now
+
+Each plan runs a set number of jobs at once (`plan_limits.concurrent_jobs`, migration 0016:
+free 1, Starter 3, Team 10, Campus 25, Enterprise 50). A job uploaded past that is accepted
+and stored as `waiting` instead of being refused (decided 2026-12-09), and starts by itself,
+oldest first, when a running job finishes. The hourly cron starts any a missed event left
+behind. A job running for more than a day stops holding a slot.
+
+The customer is told at once: the upload answers `202` with `status: "waiting"` and a
+`waiting` object (`position`, `concurrent_jobs`, a plain-language `message` and
+`run_now_url`); `GET /v1/jobs/:id` shows the current position; webhook endpoints get a
+`job.waiting` event (in the default event list for new endpoints).
+
+`POST /v1/jobs/:id/run-now` answers a Stripe Checkout link for the one-time price
+`run_now_job` ($9, product `mpa_run_now` in `stripe-sync.mjs`). When
+`checkout.session.completed` arrives with `metadata.kind = run_now`, the job is marked paid
+(`jobs.run_now_paid_at`, `run_now_payment`) and starts at once, whatever the limit. Its pages
+are billed as usual. The buyer lands on `/v1/billing/run-now/done`.
+
 ## Setup per environment
 
 - GitHub secret `STRIPE_SECRET_KEY` on `<env>-infrastructure` (test key outside prod).

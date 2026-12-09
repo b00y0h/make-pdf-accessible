@@ -109,6 +109,13 @@ export const CATALOGUE = [
     ],
   },
   {
+    // Starts one job that is waiting for a free slot under the plan's concurrent-job limit
+    // (workers/pipeline jobqueue.ts). Its pages are billed as usual.
+    id: 'mpa_run_now',
+    name: 'Run a waiting job now',
+    prices: [['run_now_job', 900, null]],
+  },
+  {
     id: 'mpa_extra_domain',
     name: 'Extra domain',
     prices: [['extra_domain_yearly', 60_000, year]],

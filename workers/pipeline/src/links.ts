@@ -45,6 +45,7 @@ export const linkFormat = (url: URL): LinkFormat =>
 /** The preparing page asks the browser to look again after this many seconds (spec: >= 10). */
 export const REFRESH_SECONDS = 15;
 const ACTIVE = [
+  'waiting',
   'queued',
   'splitting',
   'processing_pages',

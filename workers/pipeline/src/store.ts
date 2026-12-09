@@ -5,6 +5,7 @@ import type { Tx } from './db.ts';
 import type { Profile } from './recipe.ts';
 
 export type JobStatus =
+  | 'waiting'
   | 'queued'
   | 'splitting'
   | 'processing_pages'
