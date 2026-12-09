@@ -342,6 +342,8 @@ export interface MfaState {
   required: boolean;
   /** Two-step sign-in is on. */
   enabled: boolean;
+  /** The account signs in with a password (not only through SSO), so it can use one. */
+  password?: boolean;
 }
 
 /**
@@ -377,6 +379,7 @@ export async function mfaStateOf(
   return {
     required: mfaRequired(memberships, Boolean(row?.password)),
     enabled: Boolean(row?.enabled),
+    password: Boolean(row?.password),
   };
 }
 
