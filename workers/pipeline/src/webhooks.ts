@@ -16,6 +16,7 @@
 // "<t>.<raw body>">` keyed with the endpoint's secret. Receivers reject a t more than five
 // minutes old. Secrets are stored encrypted with WEBHOOK_KEK (AES-GCM, the endpoint id as
 // associated data), so reading the database alone is not enough to sign.
+import { trimTrailingSlashes } from './strings.ts';
 import { HttpError, json, presentJob } from './api.ts';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { type Tx, withTenant } from './db.ts';
@@ -522,7 +523,7 @@ const isWebhookEvent = (type: string): type is WebhookEvent =>
 
 /** The base URL that links in a payload point at. */
 export const publicBase = (env: Env): string =>
-  (env.PUBLIC_URL || 'http://localhost:8787').replace(/\/+$/, '');
+  trimTrailingSlashes(env.PUBLIC_URL || 'http://localhost:8787');
 
 /** One event as receivers get it. */
 export interface WebhookPayload {

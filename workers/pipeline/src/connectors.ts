@@ -21,6 +21,7 @@
 //   permanent redirect (301 or 308) to it.
 // - replace_pdf: the file at target_url has the same SHA-256 as the job's tagged PDF.
 // - lms_file, lms_module_item: the target answers 200.
+import { trimTrailingSlashes } from './strings.ts';
 import { HttpError, json } from './api.ts';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { type Tx, withTenant } from './db.ts';
@@ -248,7 +249,7 @@ async function createConnector(
     );
   const externalId =
     kind === 'wordpress' || kind === 'drupal'
-      ? httpUrl(input.external_id, 'external_id').replace(/\/+$/, '')
+      ? trimTrailingSlashes(httpUrl(input.external_id, 'external_id'))
       : typeof input.external_id === 'string' &&
           input.external_id.trim() &&
           input.external_id.length <= 500
@@ -520,7 +521,7 @@ export function sameUrl(a: string, b: string): boolean {
   const norm = (value: string) => {
     const url = new URL(value);
     url.hash = '';
-    return url.toString().replace(/\/+$/, '');
+    return trimTrailingSlashes(url.toString());
   };
   try {
     return norm(a) === norm(b);

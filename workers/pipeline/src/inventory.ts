@@ -25,6 +25,7 @@
 //   GET  /v1/inventory/items/:id/decisions      its decision history        inventory:read
 //   POST /v1/inventory/items/:id/decisions      a staff override            triage:write
 //        {decision, note?, priority?}
+import { trimTrailingSlashes } from './strings.ts';
 import { HttpError, json } from './api.ts';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { type Tx, withTenant } from './db.ts';
@@ -178,7 +179,7 @@ export function normaliseBaseUrl(raw: string): string {
       'base_url must not carry a password'
     );
   const port = url.port ? `:${url.port}` : '';
-  return `${url.protocol}//${url.hostname.toLowerCase()}${port}${url.pathname.replace(/\/+$/, '')}`;
+  return `${url.protocol}//${url.hostname.toLowerCase()}${port}${trimTrailingSlashes(url.pathname)}`;
 }
 
 // ---------------------------------------------------------------------------
