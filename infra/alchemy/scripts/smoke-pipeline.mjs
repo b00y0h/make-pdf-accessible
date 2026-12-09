@@ -9,6 +9,10 @@
 // 4. the pipeline Container gets AWS credentials through IAM Roles Anywhere (GET /v1/diag/aws:
 //    sts:GetCallerIdentity answers with the environment's pipeline workload role), where the
 //    environment has a Roles Anywhere profile
+// 1c. two-step sign-in can be turned on: a throwaway account (ci-smoke-<time>@example.com)
+//    signs up, enables TOTP and confirms a code, through the deployed database connection
+import { createHmac } from "node:crypto";
+
 /** A minimal valid one-page PDF (as in smoke-api.mjs, which runs on import). */
 const onePagePdf = () => {
   const objects = [
@@ -27,6 +31,20 @@ const onePagePdf = () => {
   for (const offset of offsets) body += `${String(offset).padStart(10, "0")} 00000 n \n`;
   body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return body;
+};
+
+/** A TOTP code (RFC 6238: SHA-1, 6 digits, 30 s) for a base32 secret. */
+const totp = (secret) => {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of secret.replace(/=+$/, "").toUpperCase())
+    bits += alphabet.indexOf(ch).toString(2).padStart(5, "0");
+  const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => parseInt(byte, 2)));
+  const counter = Buffer.alloc(8);
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000)));
+  const mac = createHmac("sha1", key).update(counter).digest();
+  const offset = mac[mac.length - 1] & 0xf;
+  return String((mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 };
 
 const [baseUrl] = process.argv.slice(2);
@@ -93,6 +111,49 @@ const waitFor = async (path, pick, done, minutes) => {
   check(page?.status === 200 && /<form/i.test(html), "GET /sign-in", `HTTP ${page?.status}`);
   const session = await fetch(`${base}/v1/session`).catch(() => undefined);
   check(session?.status === 401, "GET /v1/session without a cookie", `HTTP ${session?.status}`);
+}
+
+// 1c. two-step sign-in (TOTP) enrols. A row read just before it is written must not come back
+// stale (a Hyperdrive query cache once made the confirm step answer "TOTP not enabled").
+{
+  const jar = new Map();
+  const post = async (path, body) => {
+    const res = await fetch(`${base}${path}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "content-type": "application/json",
+        origin: base,
+        cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
+      },
+      body: JSON.stringify(body),
+    }).catch(() => undefined);
+    for (const line of res?.headers.getSetCookie?.() ?? []) {
+      const pair = line.split(";")[0];
+      const at = pair.indexOf("=");
+      jar.set(pair.slice(0, at), pair.slice(at + 1));
+    }
+    const text = res ? await res.text() : "";
+    let json = {};
+    try { json = JSON.parse(text); } catch {}
+    return { status: res?.status, json };
+  };
+  const email = `ci-smoke-${Date.now()}@example.com`;
+  const password = `smoke-${crypto.randomUUID()}`;
+  const signup = await post("/api/auth/sign-up/email", { email, password, name: "CI smoke" });
+  const enable = signup.status === 200
+    ? await post("/api/auth/two-factor/enable", { password })
+    : { status: undefined, json: {} };
+  let verify = { status: undefined, json: {} };
+  if (enable.status === 200 && enable.json.totpURI) {
+    const secret = new URL(enable.json.totpURI).searchParams.get("secret") ?? "";
+    verify = await post("/api/auth/two-factor/verify-totp", { code: totp(secret) });
+  }
+  check(
+    verify.status === 200,
+    "two-step sign-in turns on (sign up, enable, confirm a code)",
+    `sign-up ${signup.status}, enable ${enable.status}, confirm ${verify.status} ${verify.json.code ?? ""}`
+  );
 }
 
 // 2. crawl

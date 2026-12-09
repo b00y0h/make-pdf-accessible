@@ -177,6 +177,9 @@ export const PipelineWorker = (
 
     const hyperdrive = yield* Cloudflare.Hyperdrive.Connection('Database', {
       name: `${prefix}-db`,
+      // No query cache: Hyperdrive caches reads for 60 s by default, so a row read just before
+      // it was written (a TOTP secret, a job's status, a session) would read as missing.
+      caching: { disabled: true },
       origin: (() => {
         const origin = hyperdriveOrigin(database.direct);
         return { ...origin, password: Redacted.make(origin.password) };
