@@ -35,6 +35,9 @@ so requests and responses carry bytes and small JSON only.
                                   ``mpa_pipeline.evidence`` module is installed
     POST /evidence/extend         {evidence_prefix, retain_until} -> raise the pack's
                                   Object Lock to that date (never lower it)
+    POST /keys/generate           {tenant_id, key_id} -> a KMS data key for SSE-C on R2,
+                                  plaintext and wrapped (mpa_pipeline.datakeys)
+    POST /keys/decrypt            {tenant_id, wrapped_b64} -> the plaintext data key
     POST /audit/export/part       {tenant_id, month, part, jsonl, retain_until} -> one
                                   gzipped part of a month's audit log, Object-Locked
     POST /audit/export/finish     {tenant_id, month, parts, retain_until} -> the signed
@@ -108,6 +111,9 @@ EvidenceInspector = Callable[[str], dict[str, Any]]
 EvidenceExtender = Callable[[str, datetime], dict[str, Any]]
 # POST /audit/export/{part,finish,urls}: the monthly audit export (evidence/audit_export.py).
 AuditExportHandler = Callable[[str, dict[str, Any]], dict[str, Any]]
+# POST /keys/{generate,decrypt}: SSE-C data keys for R2 (mpa_pipeline.datakeys).
+DataKeyHandler = Callable[[str, dict[str, Any]], dict[str, Any]]
+DATA_KEY_ROUTES = ("/keys/generate", "/keys/decrypt")
 AUDIT_EXPORT_ROUTES = (
     "/audit/export/part",
     "/audit/export/finish",
@@ -227,6 +233,7 @@ class PipelineApp:
         evidence_inspector: EvidenceInspector | None = None,
         evidence_extender: EvidenceExtender | None = None,
         audit_export: AuditExportHandler | None = None,
+        data_keys: DataKeyHandler | None = None,
         describer: Describer | None = None,
         compare: list[EngineAdapter] | None = None,
     ) -> None:
@@ -238,6 +245,7 @@ class PipelineApp:
         self.evidence_inspector = evidence_inspector
         self.evidence_extender = evidence_extender
         self.audit_export = audit_export
+        self.data_keys = data_keys
         self.stats = Stats()
 
     def info(self) -> dict[str, Any]:
@@ -467,6 +475,13 @@ class PipelineApp:
             raise RequestError("INVALID_INPUT", "retain_until needs a time zone")
         return self.evidence_extender(prefix, retain_until)
 
+    def run_data_keys(self, path: str, body: bytes) -> dict[str, Any]:
+        if self.data_keys is None:
+            raise RequestError(
+                "DATA_KEYS_NOT_CONFIGURED", "no KMS access is configured"
+            )
+        return self.data_keys(path, _json(body))
+
     def run_audit_export(self, path: str, body: bytes) -> dict[str, Any]:
         if self.audit_export is None:
             raise RequestError(
@@ -491,6 +506,11 @@ def _client_error(exc: Exception) -> tuple[str, str] | None:
         return exc.error_code, exc.message
     # The evidence and validation modules' errors carry an error_code too.
     code = getattr(exc, "error_code", None)
+    if type(exc).__name__ == "DataKeyError" and code in (
+        "INVALID_INPUT",
+        "KEY_MISMATCH",
+    ):
+        return code, str(getattr(exc, "message", exc))
     if type(exc).__name__ == "EvidenceError" and isinstance(code, str):
         return code, str(getattr(exc, "message", exc))
     return None
@@ -597,6 +617,8 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, app.inspect_evidence(body))
                 elif parts.path == "/evidence/extend":
                     self._send_json(HTTPStatus.OK, app.extend_evidence(body))
+                elif parts.path in DATA_KEY_ROUTES:
+                    self._send_json(HTTPStatus.OK, app.run_data_keys(parts.path, body))
                 elif parts.path in AUDIT_EXPORT_ROUTES:
                     self._send_json(
                         HTTPStatus.OK, app.run_audit_export(parts.path, body)
@@ -639,7 +661,10 @@ def build_app() -> PipelineApp:
     loaded = None
     if os.environ.get("EVIDENCE_ENABLED", "1") == "1":
         loaded = load_evidence()
+    from mpa_pipeline.datakeys import data_keys_from_env
     from mpa_pipeline.describe.describers import describer_from_env
+
+    keys = data_keys_from_env(os.environ)
 
     return PipelineApp(
         engine,
@@ -650,6 +675,7 @@ def build_app() -> PipelineApp:
         evidence_inspector=loaded[1] if loaded else None,
         evidence_extender=loaded[2] if loaded else None,
         audit_export=loaded[3] if loaded else None,
+        data_keys=keys.handle if keys else None,
     )
 
 

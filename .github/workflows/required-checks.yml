@@ -546,6 +546,7 @@ jobs:
           cd workers/pipeline
           nohup pnpm exec wrangler dev --enable-containers=false --port 8787 --test-scheduled \
             --var VALIDATOR_URL:http://127.0.0.1:8090 --var EVIDENCE_ENABLED:1 \
+            --var R2_SSEC:1 --var DATA_KEY_ALIAS_PREFIX:alias/mpa-local-data- \
             --var COMPARE_ENGINES:inhouse \
             > "$RUNNER_TEMP/wrangler.log" 2>&1 &
           for _ in $(seq 1 60); do

@@ -56,6 +56,12 @@ export interface Env {
   EVIDENCE_KMS_KEY_ID?: string;
   EVIDENCE_OBJECT_LOCK_MODE?: string;
   EVIDENCE_RETENTION_DAYS?: string;
+  /**
+   * SSE-C on R2 (objectkeys.ts): "1" writes new objects with per-prefix data keys wrapped
+   * under `${DATA_KEY_ALIAS_PREFIX}team|campus`. Reads handle both either way.
+   */
+  R2_SSEC?: string;
+  DATA_KEY_ALIAS_PREFIX?: string;
   /** The Object Lock bucket for monthly audit exports (auditexport.ts); unset: off. */
   AUDIT_EXPORT_BUCKET?: string;
   /**

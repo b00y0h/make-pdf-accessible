@@ -5,6 +5,7 @@
 //
 // Step results stay small (R2 keys, counts and flags), far under the 1 MiB step-result limit.
 // Page bytes live in R2; the Python steps receive and return bytes over HTTP.
+import { sealed } from './objectkeys.ts';
 import { Buffer } from 'node:buffer';
 import {
   WorkflowEntrypoint,
@@ -251,7 +252,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         'split',
         STEP_RETRIES,
         this.timed(p, 'split', async (): Promise<SplitResult> => {
-          const original = await env.ORIGINALS.get(
+          const original = await sealed(env, env.ORIGINALS).get(
             originalKey(p.tenantId, p.sha256)
           );
           if (!original)
@@ -273,7 +274,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
           };
           await Promise.all(
             body.page_pdfs_b64.map((b64, i) =>
-              env.PAGES.put(
+              sealed(env, env.PAGES).put(
                 pageKey(p.tenantId, p.jobId, i + 1),
                 Buffer.from(b64, 'base64'),
                 {
@@ -351,7 +352,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             );
             const pages = await Promise.all(
               succeeded.map(async (page) => {
-                const object = await env.PAGES.get(
+                const object = await sealed(env, env.PAGES).get(
                   described.has(page)
                     ? describedPageKey(p.tenantId, p.jobId, page)
                     : taggedPageKey(p.tenantId, p.jobId, page)
@@ -385,10 +386,14 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             );
             const fonts = fontsFrom(response);
             const merged = new Uint8Array(await response.arrayBuffer());
-            await env.ARTIFACTS.put(`${prefix}${outputPath}`, merged, {
-              httpMetadata: { contentType: 'application/pdf' },
-              customMetadata: { job_id: p.jobId, status },
-            });
+            await sealed(env, env.ARTIFACTS).put(
+              `${prefix}${outputPath}`,
+              merged,
+              {
+                httpMetadata: { contentType: 'application/pdf' },
+                customMetadata: { job_id: p.jobId, status },
+              }
+            );
             return {
               path: outputPath,
               sha256: await sha256Hex(merged),
@@ -653,7 +658,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
   ): Promise<{ query: URLSearchParams; init: RequestInit }> {
     const env = this.env;
     const ocrDone = ocr?.status === 'done';
-    const source = await env.PAGES.get(
+    const source = await sealed(env, env.PAGES).get(
       ocrDone
         ? ocrPageKey(p.tenantId, p.jobId, page)
         : pageKey(p.tenantId, p.jobId, page)
@@ -730,7 +735,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
                 'ENGINE_MISMATCH',
                 `asked for ${engine}, got ${got}`
               );
-            await env.PAGES.put(
+            await sealed(env, env.PAGES).put(
               compareTaggedPageKey(p.tenantId, p.jobId, engine, page),
               await response.arrayBuffer(),
               { httpMetadata: { contentType: 'application/pdf' } }
@@ -807,7 +812,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         throw permanent('ALL_PAGES_FAILED', `${engine} tagged no pages`);
       const tagged = await Promise.all(
         pages.map(async (page) => {
-          const object = await env.PAGES.get(
+          const object = await sealed(env, env.PAGES).get(
             compareTaggedPageKey(p.tenantId, p.jobId, engine, page)
           );
           if (!object)
@@ -831,7 +836,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       );
       const fonts = fontsFrom(merged);
       const output = new Uint8Array(await merged.arrayBuffer());
-      await env.PAGES.put(`${prefix}output.pdf`, output, {
+      await sealed(env, env.PAGES).put(`${prefix}output.pdf`, output, {
         httpMetadata: { contentType: 'application/pdf' },
       });
       let validation: Record<string, unknown> = {
@@ -848,7 +853,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         });
         if (response.ok) {
           const text = await response.text();
-          await env.PAGES.put(`${prefix}verapdf.json`, text, {
+          await sealed(env, env.PAGES).put(`${prefix}verapdf.json`, text, {
             httpMetadata: { contentType: 'application/json' },
           });
           const result = JSON.parse(text) as Record<string, unknown>;
@@ -932,7 +937,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               attempts: ctx.attempt,
             })
           );
-          const source = await env.PAGES.get(
+          const source = await sealed(env, env.PAGES).get(
             pageKey(p.tenantId, p.jobId, page)
           );
           if (!source)
@@ -974,7 +979,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             engine_version: string;
             lang: string;
           };
-          await env.PAGES.put(
+          await sealed(env, env.PAGES).put(
             ocrPageKey(p.tenantId, p.jobId, page),
             Buffer.from(result.pdf_b64, 'base64'),
             { httpMetadata: { contentType: 'application/pdf' } }
@@ -1084,7 +1089,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
             attempt: ctx.attempt,
           };
           const began = Date.now();
-          const tagged = await env.PAGES.get(
+          const tagged = await sealed(env, env.PAGES).get(
             taggedPageKey(p.tenantId, p.jobId, page)
           );
           if (!tagged)
@@ -1114,7 +1119,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               `expected ALT_TEXT_MODE ${mode}, the pipeline service runs ${result.describer.mode}`
             );
           }
-          await env.PAGES.put(
+          await sealed(env, env.PAGES).put(
             describedPageKey(p.tenantId, p.jobId, page),
             Buffer.from(result.pdf_b64, 'base64'),
             { httpMetadata: { contentType: 'application/pdf' } }
@@ -1260,7 +1265,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
                 `expected ${env.ENGINE_NAME} ${env.ENGINE_VERSION}, got ${engine} ${version}`
               );
             }
-            await env.PAGES.put(
+            await sealed(env, env.PAGES).put(
               taggedPageKey(p.tenantId, p.jobId, page),
               await response.arrayBuffer(),
               {
@@ -1347,7 +1352,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     meta: { title: string; lang: string | null }
   ): Promise<FileEntry & { at: string; stats: Record<string, number> }> {
     const env = this.env;
-    const merged = await env.ARTIFACTS.get(`${prefix}${outputPath}`);
+    const merged = await sealed(env, env.ARTIFACTS).get(
+      `${prefix}${outputPath}`
+    );
     if (!merged)
       throw new StepError('OUTPUT_MISSING', 'the merged output is not in R2');
     const query = new URLSearchParams({ title: meta.title });
@@ -1380,7 +1387,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     const path =
       status === 'completed' ? 'output.html' : `partial/${p.jobId}/output.html`;
     const bytes = new TextEncoder().encode(result.html);
-    await env.ARTIFACTS.put(`${prefix}${path}`, bytes, {
+    await sealed(env, env.ARTIFACTS).put(`${prefix}${path}`, bytes, {
       httpMetadata: { contentType: 'text/html; charset=utf-8' },
       customMetadata: { job_id: p.jobId, status },
     });
@@ -1417,7 +1424,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     await withTenant(env, p.tenantId, (tx) =>
       updateJob(tx, p.jobId, { status: 'validating' })
     );
-    const output = await env.ARTIFACTS.get(`${prefix}${outputPath}`);
+    const output = await sealed(env, env.ARTIFACTS).get(
+      `${prefix}${outputPath}`
+    );
     if (!output)
       throw new StepError('OUTPUT_MISSING', 'the merged output is not in R2');
     const isHtml = outputPath.endsWith('.html');
@@ -1453,7 +1462,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     const path =
       status === 'completed' ? report : `partial/${p.jobId}/${report}`;
     const bytes = new TextEncoder().encode(text);
-    await env.ARTIFACTS.put(`${prefix}${path}`, bytes, {
+    await sealed(env, env.ARTIFACTS).put(`${prefix}${path}`, bytes, {
       httpMetadata: { contentType: 'application/json' },
     });
     return {
@@ -1498,7 +1507,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     // it through the retention sweep (retention.ts).
     const years = await tenantRetentionYears(env, p.tenantId);
     if (run.validation.report_key) {
-      const report = await env.ARTIFACTS.get(run.validation.report_key);
+      const report = await sealed(env, env.ARTIFACTS).get(
+        run.validation.report_key
+      );
       if (report) validation = await report.json();
     }
     const response = await ensureOk(

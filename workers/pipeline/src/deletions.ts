@@ -11,6 +11,7 @@
 // rows, so a request is never done while a file is left behind. Evidence packs under Object
 // Lock retention cannot be deleted by anyone; the certificate lists them with the date each
 // one expires. While a deletion is open, the same file cannot be uploaded again (409).
+import { sealed, shredKeys } from './objectkeys.ts';
 import { HttpError, json } from './api.ts';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { type Tx, withLookup, withTenant } from './db.ts';
@@ -232,7 +233,8 @@ export async function runDeletion(
   const { plan } = row;
   try {
     const original = originalKey(tenantId, plan.sha256);
-    const hadOriginal = (await env.ORIGINALS.head(original)) !== null;
+    const hadOriginal =
+      (await sealed(env, env.ORIGINALS).head(original)) !== null;
     await env.ORIGINALS.delete(original);
     // Every recipe's outputs, partial outputs included, sit under the file's own prefix.
     const artifacts = await deletePrefix(
@@ -243,6 +245,13 @@ export async function runDeletion(
     for (const jobId of plan.jobs) {
       pages += await deletePrefix(env.PAGES, jobPagesPrefix(tenantId, jobId));
     }
+    // Crypto-shred: without their data keys, no copy of these objects can be read again.
+    await shredKeys(
+      env,
+      tenantId,
+      [original, ...plan.jobs.map((jobId) => jobPagesPrefix(tenantId, jobId))],
+      [`${tenantId}/artifacts/${plan.sha256}/`]
+    );
     return await withTenant(env, tenantId, async (tx) => {
       const counts = await rowCounts(tx, row.target_id);
       await tx.query(`DELETE FROM documents WHERE id = $1`, [row.target_id]);

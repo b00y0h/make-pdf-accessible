@@ -206,6 +206,8 @@ if [ "$validation" = 1 ]; then
   fi
   if has_service moto && "$VENV/bin/python" -c "import boto3, mpa_pipeline.evidence.service" 2>/dev/null; then
     vars+=(--var "EVIDENCE_ENABLED:1")
+    # SSE-C data keys come from moto's KMS too (local R2 accepts the key but ignores it).
+    vars+=(--var "R2_SSEC:1" --var "DATA_KEY_ALIAS_PREFIX:alias/mpa-local-data-")
     # The evidence step runs inside the pipeline service; these match the `evidence`
     # service in docker-compose.yml (moto stands in for S3 Object Lock and KMS).
     pipeline_env=(

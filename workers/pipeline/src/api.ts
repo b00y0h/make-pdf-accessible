@@ -22,6 +22,7 @@
 //
 // Every route needs an API key or a signed-in session (auth.ts): reads need jobs:read and an
 // upload needs jobs:write. The tenant always comes from the key or the person's membership.
+import { sealed, type SealedBucket } from './objectkeys.ts';
 import { FREE_PAGES_USED, overAllowance, pagesUsed } from './allowance.ts';
 import { runNowCheckout, runNowCheckoutUrl } from './billing.ts';
 import {
@@ -267,8 +268,8 @@ export async function submitJob(
   await withTenant(env, tenantId, (tx) => assertNotBeingDeleted(tx, sha256));
   // Content-addressed original: identical bytes are stored once per tenant.
   const key = originalKey(tenantId, sha256);
-  if (!(await env.ORIGINALS.head(key))) {
-    await env.ORIGINALS.put(key, bytes, {
+  if (!(await sealed(env, env.ORIGINALS).head(key))) {
+    await sealed(env, env.ORIGINALS).put(key, bytes, {
       httpMetadata: { contentType: 'application/pdf' },
       sha256,
     });
@@ -479,7 +480,7 @@ async function loadJob(
 }
 
 async function streamObject(
-  bucket: R2Bucket,
+  bucket: SealedBucket,
   key: string,
   filename: string
 ): Promise<Response> {
@@ -506,7 +507,7 @@ function pageFile(
     throw new HttpError(404, 'NOT_FOUND', 'no such page');
   if (variant === 'source')
     return streamObject(
-      env.PAGES,
+      sealed(env, env.PAGES),
       pageKey(job.tenant_id, job.id, number),
       `page-${number}.pdf`
     );
@@ -514,26 +515,26 @@ function pageFile(
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(engine))
       throw new HttpError(404, 'NOT_FOUND', 'no such engine');
     return streamObject(
-      env.PAGES,
+      sealed(env, env.PAGES),
       compareTaggedPageKey(job.tenant_id, job.id, engine, number),
       `page-${number}-${engine}.pdf`
     );
   }
   if (variant === 'tagged')
     return streamObject(
-      env.PAGES,
+      sealed(env, env.PAGES),
       taggedPageKey(job.tenant_id, job.id, number),
       `page-${number}-tagged.pdf`
     );
   if (variant === 'ocr')
     return streamObject(
-      env.PAGES,
+      sealed(env, env.PAGES),
       ocrPageKey(job.tenant_id, job.id, number),
       `page-${number}-ocr.pdf`
     );
   if (variant === 'described')
     return streamObject(
-      env.PAGES,
+      sealed(env, env.PAGES),
       describedPageKey(job.tenant_id, job.id, number),
       `page-${number}-described.pdf`
     );
@@ -647,7 +648,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
       }
       const ext = job.output_key.endsWith('.html') ? 'html' : 'pdf';
       return streamObject(
-        env.ARTIFACTS,
+        sealed(env, env.ARTIFACTS),
         job.output_key,
         `accessible-${job.source_sha256.slice(0, 12)}.${ext}`
       );
@@ -660,7 +661,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     }
     case 'original':
       return streamObject(
-        env.ORIGINALS,
+        sealed(env, env.ORIGINALS),
         originalKey(job.tenant_id, job.source_sha256),
         `original-${job.source_sha256.slice(0, 12)}.pdf`
       );
@@ -679,9 +680,13 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
         throw new HttpError(404, 'NOT_FOUND', 'no such engine');
       }
       return variant === 'output'
-        ? streamObject(env.PAGES, `${prefix}output.pdf`, `${page}-output.pdf`)
+        ? streamObject(
+            sealed(env, env.PAGES),
+            `${prefix}output.pdf`,
+            `${page}-output.pdf`
+          )
         : streamObject(
-            env.PAGES,
+            sealed(env, env.PAGES),
             `${prefix}verapdf.json`,
             `${page}-verapdf.json`
           );
@@ -695,7 +700,7 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
           'NOT_FOUND',
           'no validator report for this job'
         );
-      return streamObject(env.ARTIFACTS, report, 'verapdf.json');
+      return streamObject(sealed(env, env.ARTIFACTS), report, 'verapdf.json');
     }
     default:
       throw new HttpError(404, 'NOT_FOUND', 'no such route');
