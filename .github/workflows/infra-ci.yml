@@ -372,7 +372,7 @@ jobs:
           if [ "$HAS_STRIPE" != true ]; then echo "billing is off"; exit 0; fi
           url="https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev/v1/billing/start?plan=starter&interval=month"
           out=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$url")
-          echo "$out" | sed -E 's#(checkout\.stripe\.com/c/pay/)[^ ]*#\1...#'
+          echo "$out" | sed -E 's#(checkout\.stripe\.com/)[^ ]*#\1...#'
           case "$out" in
             "303 https://checkout.stripe.com/"*) echo "Starter checkout ok" ;;
             *) echo "::error::Starter checkout did not redirect to Stripe"; exit 1 ;;
