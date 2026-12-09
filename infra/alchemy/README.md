@@ -104,7 +104,10 @@ Order for a new account:
    It creates the OIDC provider, and the Roles Anywhere trust anchor once
    `certs/roles-anywhere-ca-nonprod.pem` exists.
 3. Platform: `pnpm alchemy deploy --config stacks/platform.ts --stage dev --profile pdf-dev`, then
-   `staging`.
+   `staging`. For staging, `scripts/setup-stage.sh staging` does this and sets every secret
+   Infrastructure CI needs on `staging-infrastructure` (deploy and plan role ARNs, the Neon
+   migrator URL, Cloudflare, optional Stripe test keys), then prints the Roles Anywhere profile
+   ids to record in `ROLES_ANYWHERE_PROFILE_IDS`.
 4. Marketing site: build it (`pnpm --filter mpa-marketing build` at the repository root), then
    `pnpm alchemy deploy --config stacks/marketing.ts --stage dev --profile pdf-dev`. Its custom
    domain needs the zone on Cloudflare (below).
