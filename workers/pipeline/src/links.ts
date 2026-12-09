@@ -18,6 +18,7 @@
 //
 // Only documents in the tenant's inventory can be remediated this way, each at most once per
 // recipe, which bounds what a stranger hitting the link can cost. Unknown links are 404.
+import { sealed } from './objectkeys.ts';
 import { HttpError, outputFile, submitJob } from './api.ts';
 import { withTenant } from './db.ts';
 import type { Env } from './env.ts';
@@ -213,7 +214,7 @@ async function serveArtifact(
   title: string | null,
   request: Request
 ): Promise<Response> {
-  const object = await env.ARTIFACTS.get(`${prefix}${file}`);
+  const object = await sealed(env, env.ARTIFACTS).get(`${prefix}${file}`);
   if (!object) return page('failed', 503);
   const etag = object.httpEtag;
   if (request.headers.get('if-none-match') === etag)

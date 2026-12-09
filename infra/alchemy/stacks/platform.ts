@@ -26,7 +26,7 @@ import {
 } from '../src/config.ts';
 import { githubTrustPolicy, roleSubjects } from '../src/github.ts';
 import { AuditExportBucket, EvidenceBucket } from '../src/platform/evidence.ts';
-import { EvidenceSigningKey } from '../src/platform/kms.ts';
+import { EvidenceSigningKey, TenantDataKeys } from '../src/platform/kms.ts';
 import { R2Buckets } from '../src/platform/r2.ts';
 import { RolesAnywhereWorkloads } from '../src/platform/roles-anywhere.ts';
 import { stateAccessPolicy } from '../src/state.ts';
@@ -144,6 +144,11 @@ export default Alchemy.Stack(
     // ---------------------------------------------------------------------------------------
 
     const evidenceKey = yield* EvidenceSigningKey(env, tags('kms', 'evidence'));
+    // Tier keys for SSE-C data keys on R2 (ADR-0008 layer 3).
+    const dataKeys = yield* TenantDataKeys(
+      env,
+      tags('kms', 'data', { DataClassification: 'customer-content' })
+    );
     const evidenceBucket = yield* EvidenceBucket(
       env,
       tags('s3', 'evidence', { DataClassification: 'compliance-record' })
@@ -191,6 +196,8 @@ export default Alchemy.Stack(
         retentionDays: env.evidenceRetentionDays,
         auditExportBucket: auditExportBucket.bucketName,
       },
+      // The pipeline Worker's DATA_KEY_ALIAS_PREFIX picks one by the tenant's plan.
+      dataKeys,
       r2Buckets: {
         incoming: buckets.incoming.bucketName,
         originals: buckets.originals.bucketName,

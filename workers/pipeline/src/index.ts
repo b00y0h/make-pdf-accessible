@@ -7,6 +7,7 @@ import { handleAudit, isAuditPath } from './audit.ts';
 import { sweepWaiting } from './jobqueue.ts';
 import { sweepRetention } from './retention.ts';
 import { sweepAuditExports } from './auditexport.ts';
+import { expirePageKeys } from './objectkeys.ts';
 import { HttpError, handleApi, json } from './api.ts';
 import {
   handleDeletions,
@@ -121,6 +122,12 @@ export default {
     ctx.waitUntil(
       sweepRetention(env).catch((error) =>
         console.error('retention sweep failed', error)
+      )
+    );
+    // Keys of working pages R2 has expired (objectkeys.ts).
+    ctx.waitUntil(
+      expirePageKeys(env).catch((error) =>
+        console.error('page key expiry failed', error)
       )
     );
     // Last month's audit log, to the Object Lock bucket (auditexport.ts).

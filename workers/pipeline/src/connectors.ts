@@ -21,6 +21,7 @@
 //   permanent redirect (301 or 308) to it.
 // - replace_pdf: the file at target_url has the same SHA-256 as the job's tagged PDF.
 // - lms_file, lms_module_item: the target answers 200.
+import { sealed } from './objectkeys.ts';
 import { trimTrailingSlashes } from './strings.ts';
 import { HttpError, json } from './api.ts';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
@@ -596,7 +597,7 @@ async function check(env: Env, row: PublicationRow): Promise<string | null> {
   if (row.kind === 'replace_pdf') {
     if (!row.output_key) return 'the job has no output';
     const prefix = row.output_key.replace(/output\.(pdf|html)$/, '');
-    const ours = await env.ARTIFACTS.get(`${prefix}output.pdf`);
+    const ours = await sealed(env, env.ARTIFACTS).get(`${prefix}output.pdf`);
     if (!ours) return 'the tagged PDF is missing from storage';
     const expected = await digestStream(ours.body);
     const theirs = await fetch(row.target_url, fetchOptions('follow'));

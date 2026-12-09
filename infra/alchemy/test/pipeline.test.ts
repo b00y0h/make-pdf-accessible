@@ -87,6 +87,7 @@ describe('pipeline evidence', () => {
         EVIDENCE_OBJECT_LOCK_MODE: 'GOVERNANCE',
         EVIDENCE_RETENTION_DAYS: '1095',
         AUDIT_EXPORT_BUCKET: names.auditExportBucket,
+        DATA_KEY_ALIAS_PREFIX: names.dataKeyAliasPrefix,
       });
     }
   });

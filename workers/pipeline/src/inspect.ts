@@ -1,6 +1,7 @@
 // Gathers a JobInspection (inspection.ts) for `GET /v1/jobs/:id/inspect`: rows from Postgres,
 // the validator result from R2 and a fresh check of the evidence pack by the pipeline
 // service, which holds the evidence store and the signer's public key.
+import { sealed, type SealedBucket } from './objectkeys.ts';
 import { withTenant } from './db.ts';
 import type { Env } from './env.ts';
 import {
@@ -102,7 +103,7 @@ async function checkEvidence(
   const base = artifactPrefix(job.tenant_id, job.source_sha256, job.recipe);
   const artifacts = await Promise.all(
     pack.artifacts.map(async (entry) => {
-      const object = await env.ARTIFACTS.get(
+      const object = await sealed(env, env.ARTIFACTS).get(
         base + entry.path.replace(/^artifacts\//, '')
       );
       if (!object) return { ...entry, matches: false };
@@ -131,7 +132,7 @@ async function checkEvidence(
 }
 
 async function readJson(
-  bucket: R2Bucket,
+  bucket: SealedBucket,
   key: string | undefined
 ): Promise<Record<string, unknown> | null> {
   if (!key) return null;
@@ -185,7 +186,7 @@ export async function inspectJob(
   }));
   const summary = job.validation as Record<string, unknown> | null;
   const report = await readJson(
-    env.ARTIFACTS,
+    sealed(env, env.ARTIFACTS),
     summary?.['report_key'] as string | undefined
   );
 
