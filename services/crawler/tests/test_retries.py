@@ -7,7 +7,9 @@ import httpx
 from mpa_crawler.crawler import CrawlConfig, Crawler, FetchFailed, HostClock
 
 
-def crawler_for(answers: list[int | type[httpx.TransportError]]) -> tuple[Crawler, list[float]]:
+def crawler_for(
+    answers: list[int | type[httpx.TransportError]],
+) -> tuple[Crawler, list[float]]:
     """A crawler whose fetches get ``answers`` in turn, and the waits it slept."""
     slept: list[float] = []
     now = [0.0]
