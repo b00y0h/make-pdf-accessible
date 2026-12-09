@@ -122,7 +122,7 @@ describe('webhook event lists', () => {
     const read = (path: string) => readFileSync(`${root}${path}`, 'utf8');
     const dashboard = read('dashboard/src/lib/integrations.ts');
     const sql = read(
-      'services/db/src/mpa_db/migrations/sql/0011_inventory_drift.sql'
+      'services/db/src/mpa_db/migrations/sql/0017_job_queue.sql'
     );
     for (const event of WEBHOOK_EVENTS) {
       expect(dashboard).toContain(`'${event}'`);

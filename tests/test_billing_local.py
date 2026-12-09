@@ -48,6 +48,7 @@ PRICES = {
     "starter_overage": "price_starter_om",
     "starter_yearly": "price_starter_y",
     "starter_overage_yearly": "price_starter_oy",
+    "run_now_job": "price_run_now",
 }
 
 
@@ -447,3 +448,111 @@ def test_the_free_plan_stops_at_50_pages() -> None:
     status, refused = _job(auth, unique(forty), "fourth.pdf")
     assert status == 402, refused
     assert refused["error_code"] == "FREE_PAGES_USED"
+
+
+def _upload(auth: dict[str, str], pdf: bytes, name: str) -> tuple[int, dict[str, Any]]:
+    status, _, raw = _request(
+        "POST",
+        "/v1/jobs",
+        pdf,
+        {**auth, "content-type": "application/pdf", "x-filename": name},
+    )
+    return status, json.loads(raw)
+
+
+def _until_done(auth: dict[str, str], job_id: str) -> dict[str, Any]:
+    deadline = time.monotonic() + 240
+    while True:
+        _, _, raw = _request("GET", f"/v1/jobs/{job_id}", headers=auth)
+        body = json.loads(raw)
+        if body["status"] in TERMINAL or time.monotonic() > deadline:
+            return body
+        time.sleep(1)
+
+
+def test_jobs_past_the_limit_wait_and_can_be_paid_to_run_now(
+    stripe: FakeStripe,
+) -> None:
+    """The free plan runs one job at a time: the others wait, say where they are in
+    line and how to run now; a paid one starts at once, the rest when a slot frees."""
+    tenant_id = str(uuid.uuid4())
+    query(
+        tenant_id,
+        "INSERT INTO tenants (id, slug, name, kind, plan, status)"
+        " VALUES (:t, :s, 'Queue College', 'university', 'free', 'active')",
+        t=tenant_id,
+        s=f"queue-{tenant_id[:8]}",
+    )
+    key = f"mpa_e2e_{uuid.uuid4().hex}"
+    query(
+        tenant_id,
+        "INSERT INTO api_keys (tenant_id, name, key_hash, prefix, scopes)"
+        " VALUES (:t, 'e2e', encode(sha256(convert_to(:k, 'UTF8')), 'hex'), 'mpa_e2e',"
+        " ARRAY['jobs:read','jobs:write'])",
+        t=tenant_id,
+        k=key,
+    )
+    auth = {"authorization": f"Bearer {key}"}
+    scan = (FIXTURES / "scanned-3p.pdf").read_bytes()
+
+    def unique() -> bytes:
+        return scan + f"\n% queue e2e {uuid.uuid4()}\n".encode()
+
+    status, first = _upload(auth, unique(), "first.pdf")
+    assert status == 202 and first["status"] != "waiting", first
+    status, second = _upload(auth, unique(), "second.pdf")
+    assert (status, second["status"]) == (202, "waiting"), second
+    assert second["waiting"]["position"] == 1
+    assert second["waiting"]["concurrent_jobs"] == 1
+    assert second["waiting"]["run_now_url"].endswith(f"/v1/jobs/{second['id']}/run-now")
+    status, third = _upload(auth, unique(), "third.pdf")
+    assert (status, third["status"]) == (202, "waiting"), third
+    assert third["waiting"]["position"] == 2
+    _, _, raw = _request("GET", f"/v1/jobs/{third['id']}", headers=auth)
+    assert json.loads(raw)["waiting"]["position"] == 2
+
+    # Paying to run the third now: a one-time Checkout for that job.
+    status, _, raw = _request("POST", f"/v1/jobs/{third['id']}/run-now", headers=auth)
+    assert status == 200, raw
+    assert json.loads(raw)["checkout_url"].startswith("https://checkout.stripe.com/")
+    form = stripe.checkouts[-1]
+    assert form["mode"] == ["payment"]
+    assert form["line_items[0][price]"] == [PRICES["run_now_job"]]
+    assert form["metadata[job_id]"] == [third["id"]]
+    status, answer = signed_webhook(
+        {
+            "id": f"evt_{uuid.uuid4().hex[:14]}",
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "id": "cs_test_runnow",
+                    "object": "checkout.session",
+                    "mode": "payment",
+                    "payment_status": "paid",
+                    "payment_intent": "pi_test_runnow",
+                    "metadata": {
+                        "kind": "run_now",
+                        "tenant_id": tenant_id,
+                        "job_id": third["id"],
+                    },
+                }
+            },
+        }
+    )
+    assert (status, answer.get("started")) == (200, True), answer
+    _, _, raw = _request("GET", f"/v1/jobs/{third['id']}", headers=auth)
+    assert json.loads(raw)["status"] != "waiting"
+    # Paying again for a job that already runs starts nothing.
+    _, _, raw = _request("POST", f"/v1/jobs/{third['id']}/run-now", headers=auth)
+    assert json.loads(raw)["error_code"] == "NOT_WAITING"
+
+    # The second starts once a slot frees, without paying.
+    for job in (first, third, second):
+        done = _until_done(auth, job["id"])
+        assert done["status"] == "completed", done
+    [paid] = query(
+        tenant_id,
+        "SELECT run_now_payment FROM jobs WHERE id = :j",
+        j=third["id"],
+    )
+    assert paid.run_now_payment == "pi_test_runnow"

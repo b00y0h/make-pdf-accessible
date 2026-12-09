@@ -23,6 +23,16 @@
 // Every route needs an API key or a signed-in session (auth.ts): reads need jobs:read and an
 // upload needs jobs:write. The tenant always comes from the key or the person's membership.
 import { FREE_PAGES_USED, overAllowance, pagesUsed } from './allowance.ts';
+import { runNowCheckout } from './billing.ts';
+import {
+  holdIfBusy,
+  keepParams,
+  runNowPath,
+  startWaiting,
+  startWorkflow,
+  waitingDetail,
+  waitingPosition,
+} from './jobqueue.ts';
 import { planLimits, TIERS } from './limits.ts';
 import { Buffer } from 'node:buffer';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
@@ -59,7 +69,6 @@ import {
   listPageTasks,
   pageSummary,
   tenantPlan,
-  updateJob,
   upsertDocument,
 } from './store.ts';
 
@@ -218,7 +227,12 @@ export const outputFile = (profile: Profile): 'output.pdf' | 'output.html' =>
 export async function submitJob(
   env: Env,
   submission: Submission
-): Promise<{ job: JobRow; cacheHit: boolean }> {
+): Promise<{
+  job: JobRow;
+  cacheHit: boolean;
+  /** Set when the job waits for a free slot (jobqueue.ts). */
+  waiting?: { position: number; concurrentJobs: number };
+}> {
   const { tenantId, bytes, title, profile, fields, failPages } = submission;
   if (!isPdf(bytes))
     throw new HttpError(422, 'NOT_A_PDF', 'the upload is not a PDF');
@@ -256,7 +270,7 @@ export async function submitJob(
     });
   }
 
-  const { job, cacheHit, documentId, tier } = await withTenant(
+  const { job, cacheHit, documentId, tier, heldAt } = await withTenant(
     env,
     tenantId,
     async (tx) => {
@@ -279,7 +293,7 @@ export async function submitJob(
             pageCount: source?.page_count ?? null,
           }
         );
-        return { job, cacheHit: true, documentId, tier };
+        return { job, cacheHit: true, documentId, tier, heldAt: null };
       }
       // The free plan's pages (allowance.ts): a cache hit above is always free. The page
       // count is not known until split, which checks again with it.
@@ -290,7 +304,9 @@ export async function submitJob(
       );
       if (refused) throw new HttpError(402, FREE_PAGES_USED, refused);
       const job = await insertJob(tx, { ...newJob, documentId });
-      return { job, cacheHit: false, documentId, tier };
+      // Past the plan's concurrent-job limit the job waits its turn (jobqueue.ts).
+      const heldAt = await holdIfBusy(tx, tenantId, plan, jobId);
+      return { job, cacheHit: false, documentId, tier, heldAt };
     }
   );
 
@@ -328,25 +344,30 @@ export async function submitJob(
     lang: fields.get('lang'),
     ...(failPages ? { debugFailPages: failPages } : {}),
   };
-  try {
-    const instance = await env.REMEDIATE.create({ id: jobId, params });
-    await withTenant(env, tenantId, (tx) =>
-      updateJob(tx, jobId, { workflow_instance_id: instance.id })
-    );
-  } catch (error) {
-    await withTenant(env, tenantId, (tx) =>
-      updateJob(tx, jobId, {
-        status: 'failed',
-        error_code: 'WORKFLOW_START_FAILED',
-        error_message: String(error).slice(0, 1000),
-        completed: true,
-      })
-    );
-    throw error;
+  if (heldAt !== null) {
+    const position = await withTenant(env, tenantId, async (tx) => {
+      await keepParams(tx, params);
+      return waitingPosition(tx, jobId);
+    });
+    // A job that finished meanwhile may have freed a slot before the params were kept.
+    const started = await startWaiting(env, tenantId);
+    if (!started.includes(jobId)) {
+      const waiting = { position, concurrentJobs: heldAt };
+      const base = (env.PUBLIC_URL ?? '').replace(/\/$/, '');
+      await env.JOB_EVENTS.send(
+        jobEvent({
+          type: 'job.waiting',
+          job_id: jobId,
+          tenant_id: tenantId,
+          detail: waitingDetail(position, heldAt, base, jobId),
+        })
+      );
+      const held = await withTenant(env, tenantId, (tx) => getJob(tx, jobId));
+      return { job: held!, cacheHit: false, waiting };
+    }
+  } else {
+    await startWorkflow(env, params);
   }
-  await env.JOB_EVENTS.send(
-    jobEvent({ type: 'job.created', job_id: jobId, tenant_id: tenantId })
-  );
   const created = await withTenant(env, tenantId, (tx) => getJob(tx, jobId));
   return { job: created!, cacheHit: false };
 }
@@ -360,7 +381,7 @@ async function createJob(
   const upload = await readUpload(request, env);
   const profile = profileOf(upload.fields);
   const failPages = debugFailPages(upload.fields, env);
-  const { job, cacheHit } = await submitJob(env, {
+  const { job, cacheHit, waiting } = await submitJob(env, {
     tenantId: principal.tenantId,
     bytes: upload.bytes,
     title: titleFrom(upload.fields, upload.filename),
@@ -371,7 +392,17 @@ async function createJob(
     ...(failPages ? { failPages } : {}),
   });
   if (cacheHit) return json(present(job, request), 200);
-  return json(present(job, request), 202, {
+  const extra = waiting
+    ? {
+        waiting: waitingDetail(
+          waiting.position,
+          waiting.concurrentJobs,
+          new URL(request.url).origin,
+          job.id
+        ),
+      }
+    : {};
+  return json(present(job, request, extra), 202, {
     location: `/v1/jobs/${job.id}`,
   });
 }
@@ -512,6 +543,9 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   ) {
     throw new HttpError(404, 'NOT_FOUND', 'no such route');
   }
+  if (sub === 'run-now' && parts.length !== 4) {
+    throw new HttpError(404, 'NOT_FOUND', 'no such route');
+  }
 
   const principal = await authenticate(request, env);
   requirePermission(
@@ -528,17 +562,39 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
     }
     throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use GET or POST');
   }
+  if (sub === 'run-now') {
+    if (request.method !== 'POST')
+      throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use POST');
+    return runNowCheckout(request, env, tenantId, jobId);
+  }
   if (request.method !== 'GET')
     throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use GET');
 
   const job = await loadJob(env, tenantId, jobId);
   switch (sub) {
     case undefined: {
-      const [pages, evidence] = await withTenant(env, tenantId, async (tx) => [
-        await pageSummary(tx, job.id),
-        await getEvidencePack(tx, job.id),
-      ]);
-      return json(present(job, request, { pages, evidence: evidence ?? null }));
+      const [pages, evidence, position] = await withTenant(
+        env,
+        tenantId,
+        async (tx) =>
+          [
+            await pageSummary(tx, job.id),
+            await getEvidencePack(tx, job.id),
+            job.status === 'waiting' ? await waitingPosition(tx, job.id) : 0,
+          ] as const
+      );
+      const waiting =
+        job.status === 'waiting'
+          ? {
+              waiting: {
+                position,
+                run_now_url: `${new URL(request.url).origin}${runNowPath(job.id)}`,
+              },
+            }
+          : {};
+      return json(
+        present(job, request, { pages, evidence: evidence ?? null, ...waiting })
+      );
     }
     case 'pages':
       if (page)

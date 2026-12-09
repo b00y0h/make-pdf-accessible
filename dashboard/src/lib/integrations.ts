@@ -6,6 +6,7 @@
 import { call } from '@/lib/inventory';
 
 export const WEBHOOK_EVENTS = [
+  'job.waiting',
   'job.completed',
   'job.failed',
   'job.partial',
@@ -15,6 +16,7 @@ export const WEBHOOK_EVENTS = [
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
 export const WEBHOOK_EVENT_LABELS: Record<WebhookEvent, string> = {
+  'job.waiting': 'A document is waiting its turn (with a link to run it now)',
   'job.completed': 'A document finished',
   'job.failed': 'A document failed',
   'job.partial': 'A document finished with issues to review',

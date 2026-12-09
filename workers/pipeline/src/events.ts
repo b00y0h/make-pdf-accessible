@@ -18,6 +18,9 @@ import {
   isWebhookAttempt,
 } from './env.ts';
 import { verifyPublication } from './connectors.ts';
+import { startWaiting } from './jobqueue.ts';
+
+const FINISHED = new Set(['job.completed', 'job.partial', 'job.failed']);
 import { attemptDelivery, fanOut, sendAttempts } from './webhooks.ts';
 
 /** An event with a fresh id and timestamp, ready for `JOB_EVENTS.send`. */
@@ -122,6 +125,13 @@ export async function handleJobEvents(
         );
       }
       for (const message of messages) message.ack();
+      // A finished job frees a slot: start what waits (jobqueue.ts). A failure here is
+      // left to the hourly sweep rather than redelivering the events.
+      if (rows.some((e) => FINISHED.has(e.type))) {
+        await startWaiting(env, tenantId).catch((error) =>
+          console.error('waiting jobs: start failed', tenantId, error)
+        );
+      }
     } catch (error) {
       console.error('job_events insert failed', error);
       for (const message of messages) message.retry();

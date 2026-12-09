@@ -5,6 +5,8 @@
 //   POST /v1/billing/webhook                                  Stripe events (signed)
 //   GET  /v1/billing                                          the tenant's plan and usage
 //   POST /v1/billing/portal                                   a Stripe customer portal link
+//   GET  /v1/billing/run-now/done?job=...                     public: after paying to run a
+//                                                             waiting job now (jobqueue.ts)
 //
 // The marketing site's Starter button links to /start. Stripe Checkout takes the payment
 // before the buyer has an account, so the webhook creates the tenant (plan `starter`, no
@@ -19,6 +21,8 @@ import { HttpError, json } from './api.ts';
 import { authenticate, requirePermission } from './auth.ts';
 import { type Tx, withLookup, withTenant } from './db.ts';
 import type { Env, Tier } from './env.ts';
+import { runPaidJob, waitingJob } from './jobqueue.ts';
+import { isUuid } from './keys.ts';
 import { planLimits } from './limits.ts';
 import { linkAllowed } from './links.ts';
 import {
@@ -29,6 +33,9 @@ import {
 } from './stripe.ts';
 
 export const METER_EVENT = 'pages_processed';
+
+/** The one-time price of running a waiting job at once (stripe-sync.mjs mpa_run_now). */
+export const RUN_NOW_PRICE = 'run_now_job';
 
 export type Interval = 'month' | 'year';
 
@@ -418,6 +425,118 @@ async function provision(
   return tenantId;
 }
 
+/** The Checkout Session parameters for paying to run waiting job `jobId` now. */
+export function runNowParams(
+  tenantId: string,
+  jobId: string,
+  priceId: string,
+  base: string,
+  customer: string | null
+) {
+  const done = `${base}/v1/billing/run-now/done?job=${encodeURIComponent(jobId)}`;
+  return {
+    mode: 'payment',
+    line_items: [{ price: priceId, quantity: 1 }],
+    success_url: done,
+    cancel_url: `${done}&cancelled=1`,
+    ...(customer ? { customer } : { customer_creation: 'always' }),
+    metadata: { kind: 'run_now', tenant_id: tenantId, job_id: jobId },
+    payment_intent_data: {
+      metadata: { kind: 'run_now', tenant_id: tenantId, job_id: jobId },
+    },
+  };
+}
+
+/** POST /v1/jobs/:id/run-now: a Checkout link that, once paid, starts the waiting job. */
+export async function runNowCheckout(
+  request: Request,
+  env: Env,
+  tenantId: string,
+  jobId: string
+): Promise<Response> {
+  await waitingJob(env, tenantId, jobId);
+  const call = stripeApi(env);
+  try {
+    const prices = await priceIdsFor(call, [RUN_NOW_PRICE]);
+    const rows = await withTenant(env, tenantId, (tx) =>
+      tx.query<{ stripe_customer_id: string }>(
+        'SELECT stripe_customer_id FROM billing_accounts WHERE tenant_id = $1',
+        [tenantId]
+      )
+    );
+    const session = await call<{ id: string; url: string }>(
+      'POST',
+      '/v1/checkout/sessions',
+      runNowParams(
+        tenantId,
+        jobId,
+        prices[RUN_NOW_PRICE]!,
+        baseUrl(env, request),
+        rows[0]?.stripe_customer_id ?? null
+      )
+    );
+    return json({ checkout_url: session.url });
+  } catch (error) {
+    if (error instanceof StripeError) {
+      console.error('stripe error', error.status, error.code, error.message);
+      throw new HttpError(502, 'STRIPE_ERROR', 'the payment service failed');
+    }
+    throw error;
+  }
+}
+
+/** checkout.session.completed for a "run now" payment: start the job. */
+async function runNowPaid(
+  env: Env,
+  session: Record<string, unknown>
+): Promise<Response> {
+  const meta = (session.metadata ?? {}) as Record<string, string>;
+  const tenantId = meta.tenant_id ?? '';
+  const jobId = meta.job_id ?? '';
+  if (
+    !isUuid(tenantId) ||
+    !isUuid(jobId) ||
+    session.payment_status !== 'paid'
+  ) {
+    return json({ received: true, ignored: 'run_now' });
+  }
+  const payment =
+    typeof session.payment_intent === 'string'
+      ? session.payment_intent
+      : String(session.id);
+  const started = await runPaidJob(env, tenantId, jobId, payment);
+  return json({ received: true, job_id: jobId, started });
+}
+
+export function runNowDonePage(cancelled: boolean): string {
+  const title = cancelled ? 'Payment cancelled' : 'Your job is starting';
+  const body = cancelled
+    ? '<p>No payment was taken. The job keeps its place in line and starts when a running job finishes.</p>'
+    : '<p>Thank you. Your payment went through and the job is starting now. You can close this page.</p>';
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>${title} · Make PDF Accessible</title>
+<style>:root{color-scheme:light dark;font-family:system-ui,sans-serif}body{max-width:30rem;margin:4rem auto;padding:0 1rem;line-height:1.5}</style>
+</head><body><main>
+<h1>${title}</h1>
+${body}
+</main></body></html>`;
+}
+
+function runNowDone(request: Request): Response {
+  const cancelled = new URL(request.url).searchParams.has('cancelled');
+  return new Response(runNowDonePage(cancelled), {
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'content-security-policy':
+        "default-src 'none'; style-src 'unsafe-inline'",
+    },
+  });
+}
+
 async function webhook(request: Request, env: Env): Promise<Response> {
   const call = stripeApi(env);
   if (!env.STRIPE_WEBHOOK_SECRET) {
@@ -434,6 +553,12 @@ async function webhook(request: Request, env: Env): Promise<Response> {
   const object = event.data.object;
   switch (event.type) {
     case 'checkout.session.completed': {
+      if (
+        (object.metadata as Record<string, string> | undefined)?.kind ===
+        'run_now'
+      ) {
+        return runNowPaid(env, object);
+      }
       const tenantId = await provision(env, call, object);
       return json({ received: true, tenant_id: tenantId });
     }
@@ -552,6 +677,9 @@ export async function handleBilling(
     }
     if (pathname === '/v1/billing/welcome' && request.method === 'GET') {
       return welcome(request, env);
+    }
+    if (pathname === '/v1/billing/run-now/done' && request.method === 'GET') {
+      return runNowDone(request);
     }
     if (pathname === '/v1/billing/webhook' && request.method === 'POST') {
       return await webhook(request, env);
