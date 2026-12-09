@@ -75,7 +75,7 @@ need() { # name: refuse to store an empty required secret
 
 step "1/5 Deploy the $ENV_NAME platform stack"
 [[ -d node_modules ]] || pnpm install --ignore-workspace --frozen-lockfile
-pnpm alchemy deploy --config stacks/platform.ts --stage "$ENV_NAME" --profile "$ALCHEMY_PROFILE"
+pnpm alchemy deploy --config stacks/platform.ts --stage "$ENV_NAME" --profile "$ALCHEMY_PROFILE" --yes
 
 step "2/5 GitHub deploy and plan roles"
 for kind in deploy plan; do

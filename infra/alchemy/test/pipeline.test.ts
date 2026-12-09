@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { ENVIRONMENTS, rolesAnywhereRuntime } from '../src/config.ts';
+import {
+  ENVIRONMENTS,
+  ROLES_ANYWHERE_PROFILE_IDS,
+  rolesAnywhereRuntime,
+} from '../src/config.ts';
 import {
   databaseUrlsFromEnv,
   hyperdriveOrigin,
@@ -130,10 +134,27 @@ describe('pipeline AWS credentials (Roles Anywhere)', () => {
     });
   });
 
-  it('binds nothing where the profile ids are not recorded yet', () => {
+  it('binds staging to its own profile in the nonprod account', () => {
     expect(
       rolesAnywhereRuntime(ENVIRONMENTS.staging, 'pipeline')
-    ).toBeUndefined();
-    expect(pipelineAwsBindings(ENVIRONMENTS.staging)).toEqual({});
+    ).toMatchObject({
+      profileArn:
+        'arn:aws:rolesanywhere:us-east-1:403030570295:profile/a26b0101-a1bb-4000-bf9f-18676005ca8a',
+      roleArn:
+        'arn:aws:iam::403030570295:role/pdf-accessibility-staging-pipeline-workload',
+    });
+  });
+
+  it('binds nothing where the profile ids are not recorded yet', () => {
+    const recorded = ROLES_ANYWHERE_PROFILE_IDS.staging;
+    delete ROLES_ANYWHERE_PROFILE_IDS.staging;
+    try {
+      expect(
+        rolesAnywhereRuntime(ENVIRONMENTS.staging, 'pipeline')
+      ).toBeUndefined();
+      expect(pipelineAwsBindings(ENVIRONMENTS.staging)).toEqual({});
+    } finally {
+      ROLES_ANYWHERE_PROFILE_IDS.staging = recorded;
+    }
   });
 });
