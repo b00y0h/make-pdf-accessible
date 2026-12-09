@@ -35,6 +35,11 @@ so requests and responses carry bytes and small JSON only.
                                   ``mpa_pipeline.evidence`` module is installed
     POST /evidence/extend         {evidence_prefix, retain_until} -> raise the pack's
                                   Object Lock to that date (never lower it)
+    POST /audit/export/part       {tenant_id, month, part, jsonl, retain_until} -> one
+                                  gzipped part of a month's audit log, Object-Locked
+    POST /audit/export/finish     {tenant_id, month, parts, retain_until} -> the signed
+                                  manifest of the month's export
+    POST /audit/export/urls       {tenant_id, month} -> 15-minute download links
     POST /evidence/inspect        {evidence_prefix} -> the stored manifest and the
                                   result of checking its signature and files
     GET  /stats                   tag-page requests in flight now and at most
@@ -101,6 +106,13 @@ MAX_BODY_BYTES = 512 * 1024 * 1024
 EvidenceHandler = Callable[[dict[str, Any]], dict[str, Any]]
 EvidenceInspector = Callable[[str], dict[str, Any]]
 EvidenceExtender = Callable[[str, datetime], dict[str, Any]]
+# POST /audit/export/{part,finish,urls}: the monthly audit export (evidence/audit_export.py).
+AuditExportHandler = Callable[[str, dict[str, Any]], dict[str, Any]]
+AUDIT_EXPORT_ROUTES = (
+    "/audit/export/part",
+    "/audit/export/finish",
+    "/audit/export/urls",
+)
 
 
 class RequestError(Exception):
@@ -152,7 +164,13 @@ class Stats:
 
 
 def load_evidence() -> (
-    tuple[EvidenceHandler, EvidenceInspector, EvidenceExtender] | None
+    tuple[
+        EvidenceHandler,
+        EvidenceInspector,
+        EvidenceExtender,
+        AuditExportHandler | None,
+    ]
+    | None
 ):
     """The evidence step (Spec 4) and its pack inspector, built once, or None.
 
@@ -178,7 +196,23 @@ def load_evidence() -> (
         result: dict[str, Any] = service.extend(prefix, retain_until)
         return result
 
-    return handler, inspector, extender
+    from mpa_pipeline.evidence.audit_export import audit_exporter_from_env
+
+    exporter = audit_exporter_from_env(service.signer, service.store)
+    audit: AuditExportHandler | None = None
+    if exporter is not None:
+        routes = {
+            "/audit/export/part": exporter.put_part,
+            "/audit/export/finish": exporter.finish,
+            "/audit/export/urls": exporter.urls,
+        }
+
+        def audit_export(path: str, body: dict[str, Any]) -> dict[str, Any]:
+            return routes[path](body)
+
+        audit = audit_export
+
+    return handler, inspector, extender, audit
 
 
 class PipelineApp:
@@ -192,6 +226,7 @@ class PipelineApp:
         evidence: EvidenceHandler | None = None,
         evidence_inspector: EvidenceInspector | None = None,
         evidence_extender: EvidenceExtender | None = None,
+        audit_export: AuditExportHandler | None = None,
         describer: Describer | None = None,
         compare: list[EngineAdapter] | None = None,
     ) -> None:
@@ -202,6 +237,7 @@ class PipelineApp:
         self.evidence = evidence
         self.evidence_inspector = evidence_inspector
         self.evidence_extender = evidence_extender
+        self.audit_export = audit_export
         self.stats = Stats()
 
     def info(self) -> dict[str, Any]:
@@ -431,6 +467,13 @@ class PipelineApp:
             raise RequestError("INVALID_INPUT", "retain_until needs a time zone")
         return self.evidence_extender(prefix, retain_until)
 
+    def run_audit_export(self, path: str, body: bytes) -> dict[str, Any]:
+        if self.audit_export is None:
+            raise RequestError(
+                "AUDIT_EXPORT_NOT_CONFIGURED", "audit exports are not configured"
+            )
+        return self.audit_export(path, _json(body))
+
 
 def _json(body: bytes) -> dict[str, Any]:
     try:
@@ -554,6 +597,10 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, app.inspect_evidence(body))
                 elif parts.path == "/evidence/extend":
                     self._send_json(HTTPStatus.OK, app.extend_evidence(body))
+                elif parts.path in AUDIT_EXPORT_ROUTES:
+                    self._send_json(
+                        HTTPStatus.OK, app.run_audit_export(parts.path, body)
+                    )
                 elif parts.path == "/stats/reset":
                     app.stats.reset()
                     self._send_json(HTTPStatus.OK, app.stats.snapshot())
@@ -602,6 +649,7 @@ def build_app() -> PipelineApp:
         evidence=loaded[0] if loaded else None,
         evidence_inspector=loaded[1] if loaded else None,
         evidence_extender=loaded[2] if loaded else None,
+        audit_export=loaded[3] if loaded else None,
     )
 
 

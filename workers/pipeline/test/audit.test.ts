@@ -7,6 +7,10 @@ describe('audit log route', () => {
   it('matches only its path', () => {
     expect(isAuditPath('/v1/audit')).toBe(true);
     expect(isAuditPath('/v1/audit/x')).toBe(false);
+    expect(isAuditPath('/v1/audit/exports')).toBe(true);
+    expect(isAuditPath('/v1/audit/exports/2026-11')).toBe(true);
+    expect(isAuditPath('/v1/audit/exports/2026-13')).toBe(false);
+    expect(isAuditPath('/v1/audit/exports/2026-11/x')).toBe(false);
   });
 
   it('defaults to the newest 100', () => {

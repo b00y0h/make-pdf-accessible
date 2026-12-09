@@ -56,6 +56,8 @@ export interface Env {
   EVIDENCE_KMS_KEY_ID?: string;
   EVIDENCE_OBJECT_LOCK_MODE?: string;
   EVIDENCE_RETENTION_DAYS?: string;
+  /** The Object Lock bucket for monthly audit exports (auditexport.ts); unset: off. */
+  AUDIT_EXPORT_BUCKET?: string;
   /**
    * OCR for scanned pages (OCRmyPDF and Tesseract in the pipeline service), named in the
    * recipe, e.g. "ocrmypdf-17". Empty: scanned pages are tagged without OCR.

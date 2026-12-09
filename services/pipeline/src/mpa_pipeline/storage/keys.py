@@ -11,6 +11,7 @@ import re
 from uuid import UUID
 
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
+_MONTH = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")
 _COMPONENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
 
@@ -62,6 +63,13 @@ def evidence_prefix(tenant_id: UUID, sha256: str, recipe: str, job_id: UUID) -> 
         f"{_tenant(tenant_id)}/evidence/{_hash(sha256, 'sha256')}/"
         f"{_hash(recipe, 'recipe')}/{_uuid(job_id, 'job_id')}/"
     )
+
+
+def audit_export_prefix(tenant_id: UUID, month: str) -> str:
+    """Prefix of one tenant's audit log export for one calendar month (YYYY-MM)."""
+    if not _MONTH.fullmatch(month):
+        raise ValueError("month must be YYYY-MM")
+    return f"{_tenant(tenant_id)}/audit/{month}/"
 
 
 def _page(page_number: int) -> str:

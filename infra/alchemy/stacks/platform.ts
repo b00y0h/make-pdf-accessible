@@ -12,10 +12,10 @@
 // (stacks/marketing.ts). Deploy:
 //
 //   pnpm alchemy deploy --config stacks/platform.ts --stage dev --profile pdf-dev
-import * as AWS from "@alchemy.run/aws";
-import * as Alchemy from "alchemy";
-import { Stage } from "alchemy/Stage";
-import * as Effect from "effect/Effect";
+import * as AWS from '@alchemy.run/aws';
+import * as Alchemy from 'alchemy';
+import { Stage } from 'alchemy/Stage';
+import * as Effect from 'effect/Effect';
 import {
   accountOf,
   domainsFor,
@@ -23,26 +23,27 @@ import {
   environmentFor,
   namePrefix,
   PROJECT,
-} from "../src/config.ts";
-import { githubTrustPolicy, roleSubjects } from "../src/github.ts";
-import { EvidenceBucket } from "../src/platform/evidence.ts";
-import { EvidenceSigningKey } from "../src/platform/kms.ts";
-import { R2Buckets } from "../src/platform/r2.ts";
-import { RolesAnywhereWorkloads } from "../src/platform/roles-anywhere.ts";
-import { stateAccessPolicy } from "../src/state.ts";
+} from '../src/config.ts';
+import { githubTrustPolicy, roleSubjects } from '../src/github.ts';
+import { AuditExportBucket, EvidenceBucket } from '../src/platform/evidence.ts';
+import { EvidenceSigningKey } from '../src/platform/kms.ts';
+import { R2Buckets } from '../src/platform/r2.ts';
+import { RolesAnywhereWorkloads } from '../src/platform/roles-anywhere.ts';
+import { stateAccessPolicy } from '../src/state.ts';
 import {
   assertAccount,
   assertCloudflareAccount,
   cliStage,
   hybridStackOptions,
-} from "../src/runtime.ts";
-import { costTags } from "../src/tags.ts";
+} from '../src/runtime.ts';
+import { costTags } from '../src/tags.ts';
 
-const initialEnv = ENVIRONMENTS[cliStage() as keyof typeof ENVIRONMENTS] ?? ENVIRONMENTS.dev;
+const initialEnv =
+  ENVIRONMENTS[cliStage() as keyof typeof ENVIRONMENTS] ?? ENVIRONMENTS.dev;
 const initialAccount = accountOf(initialEnv);
 
 export default Alchemy.Stack(
-  "Platform",
+  'Platform',
   hybridStackOptions({
     stateName: initialEnv.name,
     accountId: initialAccount.accountId,
@@ -52,12 +53,19 @@ export default Alchemy.Stack(
     const env = environmentFor(yield* Stage);
     const account = accountOf(env);
     yield* assertAccount(account.accountId);
-    yield* assertCloudflareAccount(account.cloudflare.accountId, account.cloudflare.accountName);
+    yield* assertCloudflareAccount(
+      account.cloudflare.accountId,
+      account.cloudflare.accountName
+    );
 
     const prefix = namePrefix(env);
     const domains = domainsFor(env);
     const subjects = roleSubjects(env.name);
-    const tags = (service: string, component: string, extra: Record<string, string> = {}) =>
+    const tags = (
+      service: string,
+      component: string,
+      extra: Record<string, string> = {}
+    ) =>
       costTags(
         {
           environment: env.name,
@@ -66,7 +74,7 @@ export default Alchemy.Stack(
           component,
           dataSensitivity: env.dataSensitivity,
         },
-        { Project: PROJECT, ...extra },
+        { Project: PROJECT, ...extra }
       );
 
     // ---------------------------------------------------------------------------------------
@@ -76,54 +84,74 @@ export default Alchemy.Stack(
     // Deploy: creates and changes every resource this environment's stacks declare, so it is
     // broad. What keeps it safe is who can assume it: only jobs in the <env>-infrastructure
     // GitHub environment, which carries required reviewers and a main-only branch rule.
-    const deployRole = yield* AWS.IAM.Role("GithubDeployRole", {
+    const deployRole = yield* AWS.IAM.Role('GithubDeployRole', {
       roleName: `${prefix}-github-deploy-role`,
       description: `GitHub Actions role that runs alchemy deploy for ${env.name}`,
-      assumeRolePolicyDocument: githubTrustPolicy(account.accountId, subjects.deploy),
-      maxSessionDuration: "1 hour",
-      managedPolicyArns: ["arn:aws:iam::aws:policy/AdministratorAccess"],
-      tags: tags("iam", "security", { WorkflowType: "infrastructure-deploy" }),
+      assumeRolePolicyDocument: githubTrustPolicy(
+        account.accountId,
+        subjects.deploy
+      ),
+      maxSessionDuration: '1 hour',
+      managedPolicyArns: ['arn:aws:iam::aws:policy/AdministratorAccess'],
+      tags: tags('iam', 'security', { WorkflowType: 'infrastructure-deploy' }),
     });
 
     const stateAccess = stateAccessPolicy(env, account);
 
     // Plan: read-only everywhere, plus this environment's state.
-    const planRole = yield* AWS.IAM.Role("GithubPlanRole", {
+    const planRole = yield* AWS.IAM.Role('GithubPlanRole', {
       roleName: `${prefix}-github-plan-role`,
       description: `GitHub Actions role that runs alchemy plan for ${env.name}`,
-      assumeRolePolicyDocument: githubTrustPolicy(account.accountId, subjects.plan),
-      maxSessionDuration: "1 hour",
-      managedPolicyArns: ["arn:aws:iam::aws:policy/ReadOnlyAccess"],
-      inlinePolicies: { "alchemy-state": stateAccess },
-      tags: tags("iam", "security", { WorkflowType: "infrastructure-plan" }),
+      assumeRolePolicyDocument: githubTrustPolicy(
+        account.accountId,
+        subjects.plan
+      ),
+      maxSessionDuration: '1 hour',
+      managedPolicyArns: ['arn:aws:iam::aws:policy/ReadOnlyAccess'],
+      inlinePolicies: { 'alchemy-state': stateAccess },
+      tags: tags('iam', 'security', { WorkflowType: 'infrastructure-plan' }),
     });
 
     // Marketing deploy: marketing-site.yml deploys stacks/marketing.ts, whose resources are all on
     // Cloudflare (ADR-0013). AWS holds only the stack's state, so this role can do nothing but
     // read and write this environment's state. Only jobs in <env>-web may assume it.
-    const marketingDeployRole = yield* AWS.IAM.Role("GithubMarketingDeployRole", {
-      roleName: `${prefix}-github-marketing-deploy-role`,
-      description: `GitHub Actions role that deploys the ${env.name} marketing Worker (state only)`,
-      assumeRolePolicyDocument: githubTrustPolicy(account.accountId, subjects.webDeploy),
-      maxSessionDuration: "1 hour",
-      inlinePolicies: { "alchemy-state": stateAccess },
-      tags: tags("iam", "security", { WorkflowType: "marketing-deploy" }),
-    });
+    const marketingDeployRole = yield* AWS.IAM.Role(
+      'GithubMarketingDeployRole',
+      {
+        roleName: `${prefix}-github-marketing-deploy-role`,
+        description: `GitHub Actions role that deploys the ${env.name} marketing Worker (state only)`,
+        assumeRolePolicyDocument: githubTrustPolicy(
+          account.accountId,
+          subjects.webDeploy
+        ),
+        maxSessionDuration: '1 hour',
+        inlinePolicies: { 'alchemy-state': stateAccess },
+        tags: tags('iam', 'security', { WorkflowType: 'marketing-deploy' }),
+      }
+    );
 
     // ---------------------------------------------------------------------------------------
     // AWS slice: Roles Anywhere roles for the Cloudflare workloads (ADR-0013)
     // ---------------------------------------------------------------------------------------
 
-    const workloads = yield* RolesAnywhereWorkloads(env, tags("iam", "security"));
+    const workloads = yield* RolesAnywhereWorkloads(
+      env,
+      tags('iam', 'security')
+    );
 
     // ---------------------------------------------------------------------------------------
     // AWS slice: evidence packs (ADR-0004, Pipeline Spec 4)
     // ---------------------------------------------------------------------------------------
 
-    const evidenceKey = yield* EvidenceSigningKey(env, tags("kms", "evidence"));
+    const evidenceKey = yield* EvidenceSigningKey(env, tags('kms', 'evidence'));
     const evidenceBucket = yield* EvidenceBucket(
       env,
-      tags("s3", "evidence", { DataClassification: "compliance-record" }),
+      tags('s3', 'evidence', { DataClassification: 'compliance-record' })
+    );
+    // Monthly audit log exports (Enterprise Spec 4), locked like evidence.
+    const auditExportBucket = yield* AuditExportBucket(
+      env,
+      tags('s3', 'audit', { DataClassification: 'compliance-record' })
     );
 
     // ---------------------------------------------------------------------------------------
@@ -145,7 +173,10 @@ export default Alchemy.Stack(
           roleArn: workloads.pipeline.role.roleArn,
           profileArn: workloads.pipeline.profile.profileArn,
         },
-        api: { roleArn: workloads.api.role.roleArn, profileArn: workloads.api.profile.profileArn },
+        api: {
+          roleArn: workloads.api.role.roleArn,
+          profileArn: workloads.api.profile.profileArn,
+        },
         edge: {
           roleArn: workloads.edge.role.roleArn,
           profileArn: workloads.edge.profile.profileArn,
@@ -158,6 +189,7 @@ export default Alchemy.Stack(
         signingKeyAlias: evidenceKey.alias.aliasName,
         objectLockMode: env.evidenceObjectLockMode,
         retentionDays: env.evidenceRetentionDays,
+        auditExportBucket: auditExportBucket.bucketName,
       },
       r2Buckets: {
         incoming: buckets.incoming.bucketName,
@@ -171,5 +203,5 @@ export default Alchemy.Stack(
         api: `https://${domains.api}`,
       },
     };
-  }),
+  })
 );

@@ -86,6 +86,7 @@ describe('pipeline evidence', () => {
         EVIDENCE_KMS_KEY_ID: names.evidenceSigningKeyAlias,
         EVIDENCE_OBJECT_LOCK_MODE: 'GOVERNANCE',
         EVIDENCE_RETENTION_DAYS: '1095',
+        AUDIT_EXPORT_BUCKET: names.auditExportBucket,
       });
     }
   });

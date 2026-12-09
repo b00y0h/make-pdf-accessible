@@ -154,6 +154,9 @@ export const pipelineEvidenceVars = (
     EVIDENCE_KMS_KEY_ID: names.evidenceSigningKeyAlias,
     EVIDENCE_OBJECT_LOCK_MODE: env.evidenceObjectLockMode,
     EVIDENCE_RETENTION_DAYS: String(env.evidenceRetentionDays),
+    // Monthly audit log exports (workers/pipeline auditexport.ts); the platform stack
+    // creates the bucket, so deploy it first.
+    AUDIT_EXPORT_BUCKET: names.auditExportBucket,
   };
 };
 

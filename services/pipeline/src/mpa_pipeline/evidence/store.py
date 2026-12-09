@@ -50,6 +50,10 @@ class EvidenceStore(Protocol):
         """
         ...
 
+    def presign(self, key: str, seconds: int) -> str:
+        """A time-limited URL to download ``key`` (``file://`` for local files)."""
+        ...
+
 
 class S3EvidenceStore:
     def __init__(self, client: S3Client, bucket: str, lock_mode: str) -> None:
@@ -66,6 +70,10 @@ class S3EvidenceStore:
     @property
     def lock_mode(self) -> str:
         return self._lock_mode
+
+    @property
+    def client(self) -> S3Client:
+        return self._client
 
     def put(
         self, key: str, body: bytes, content_type: str, retain_until: datetime
@@ -127,6 +135,16 @@ class S3EvidenceStore:
             raise StoreError(f"extend {prefix} failed: {error}") from error
         return seen, extended
 
+    def presign(self, key: str, seconds: int) -> str:
+        try:
+            return self._client.generate_presigned_url(
+                "get_object",
+                Params={"Bucket": self._bucket, "Key": key},
+                ExpiresIn=seconds,
+            )
+        except Exception as error:
+            raise StoreError(f"presign {key} failed: {error}") from error
+
 
 class FilesystemEvidenceStore:
     """Plain files under ``root``; a key is never overwritten. Local use only."""
@@ -168,3 +186,6 @@ class FilesystemEvidenceStore:
         root = self._path(prefix)
         files = [p for p in root.rglob("*") if p.is_file()] if root.exists() else []
         return len(files), 0
+
+    def presign(self, key: str, seconds: int) -> str:
+        return self._path(key).as_uri()

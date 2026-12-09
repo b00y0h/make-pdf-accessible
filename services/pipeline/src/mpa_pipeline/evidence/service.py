@@ -14,7 +14,9 @@ Configuration (environment):
     EVIDENCE_KMS_KEY_ID         key id, ARN or alias (kms signer)
     EVIDENCE_KMS_RAW_MESSAGES   1 against moto, which ignores MessageType=DIGEST
     EVIDENCE_LOCAL_KEY_PATH     PEM private key, created if absent (local signer)
-    EVIDENCE_BOOTSTRAP_LOCAL    1 to create the bucket and key in a local emulator
+    EVIDENCE_BOOTSTRAP_LOCAL    1 to create the buckets and key in a local emulator
+    AUDIT_EXPORT_BUCKET         S3 bucket with Object Lock for monthly audit exports
+                                (audit_export.py; unset: exports are off)
     AWS_ENDPOINT_URL            the moto server, locally
 """
 
@@ -51,6 +53,7 @@ from mpa_pipeline.storage.keys import evidence_prefix
 DEFAULT_RETENTION_DAYS = 1095
 LOCAL_KEY_ALIAS = "alias/mpa-evidence-local"
 LOCAL_BUCKET = "mpa-evidence-local"
+LOCAL_AUDIT_BUCKET = "mpa-audit-exports-local"
 
 
 def _now() -> datetime:
@@ -284,8 +287,10 @@ def bootstrap_local(env: Mapping[str, str]) -> tuple[str, str]:
     bucket = env.get("EVIDENCE_BUCKET") or LOCAL_BUCKET
     s3 = session.client("s3")
     existing = {b["Name"] for b in s3.list_buckets().get("Buckets", [])}
-    if bucket not in existing:
-        s3.create_bucket(Bucket=bucket, ObjectLockEnabledForBucket=True)
+    audit_bucket = env.get("AUDIT_EXPORT_BUCKET") or LOCAL_AUDIT_BUCKET
+    for name in (bucket, audit_bucket):
+        if name not in existing:
+            s3.create_bucket(Bucket=name, ObjectLockEnabledForBucket=True)
     kms = session.client("kms")
     alias = env.get("EVIDENCE_KMS_KEY_ID") or LOCAL_KEY_ALIAS
     aliases = {a["AliasName"] for a in kms.list_aliases().get("Aliases", [])}

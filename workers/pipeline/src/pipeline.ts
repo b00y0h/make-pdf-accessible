@@ -27,6 +27,7 @@ export class PipelineContainer extends Container<Env> {
             'EVIDENCE_KMS_KEY_ID',
             'EVIDENCE_OBJECT_LOCK_MODE',
             'EVIDENCE_RETENTION_DAYS',
+            'AUDIT_EXPORT_BUCKET',
           ] as const
         ).flatMap((name) => (env[name] ? [[name, env[name]]] : []))
       ),

@@ -511,3 +511,74 @@ def test_a_submitted_job_is_in_the_audit_log_under_its_api_key() -> None:
     # Reading the log needs members:manage, which this key does not hold.
     status, body = _json("GET", f"{API}/v1/audit")
     assert status == 403, body
+
+
+MIGRATOR_URL = os.environ.get(
+    "DATABASE_MIGRATOR_URL", "postgresql://migrator:migrator_dev@localhost:5432/mpa"
+)
+
+
+def test_a_closed_month_of_audit_log_is_exported_and_signed() -> None:
+    """Migration 0022: the hourly cron exports a closed month to the Object Lock bucket
+    (workers/pipeline auditexport.ts, mpa_pipeline.evidence.audit_export)."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy import create_engine, text
+
+    _, job = submit(unique((FIXTURES / "born-digital-40p.pdf").read_bytes()))
+    job = wait_for(job["id"])
+    if job["evidence"] is None:
+        pytest.skip("evidence store not configured (needed for the export)")
+    tenant_id = job["evidence"]["evidence_prefix"].split("/")[0]
+    now = datetime.now(UTC)
+    year, month = (
+        (now.year, now.month - 2) if now.month > 2 else (now.year - 1, now.month + 10)
+    )
+    first = datetime(year, month, 1, tzinfo=UTC)
+    label = f"{year:04d}-{month:02d}"
+
+    # Only the trigger's owner may write audit rows: back-date three as the migrator.
+    owner = create_engine(
+        MIGRATOR_URL.replace("postgresql://", "postgresql+psycopg://")
+    )
+    with owner.begin() as conn:
+        # Row-level security is forced on the owner too: act as the tenant.
+        conn.execute(
+            text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant_id}
+        )
+        conn.execute(
+            text("DELETE FROM audit_exports WHERE tenant_id = :t AND month = :m"),
+            {"t": tenant_id, "m": first.date()},
+        )
+        for day in (3, 9, 20):
+            conn.execute(
+                text(
+                    "INSERT INTO audit_log (tenant_id, occurred_at, actor, action,"
+                    " target_table, target_id, after)"
+                    " VALUES (:t, :at, 'system', 'sites.insert', 'sites', :id,"
+                    " '{\"e2e\": true}'::jsonb)"
+                ),
+                {"t": tenant_id, "at": first.replace(day=day), "id": str(uuid.uuid4())},
+            )
+    owner.dispose()
+
+    deadline = time.monotonic() + 90
+    state: list[Any] = []
+    while time.monotonic() < deadline:
+        status, body = _request("GET", f"{API}/__scheduled?cron=0+*+*+*+*")
+        assert status == 200, body
+        time.sleep(2)
+        state = _tenant_sql(
+            tenant_id,
+            "SELECT status, row_count, part_count, manifest_sha256, retain_until,"
+            " last_error FROM audit_exports WHERE month = to_date(:m, 'YYYY-MM')",
+            m=label,
+        )
+        if state and state[0][0] == "done":
+            break
+    assert state and state[0][0] == "done", state
+    _, rows, parts, manifest, retain_until, _ = state[0]
+    assert rows >= 3 and parts == 1 and len(manifest) == 64
+    assert retain_until > now
+    # Reading exports needs members:manage, which this key does not hold.
+    assert _request("GET", f"{API}/v1/audit/exports")[0] == 403
