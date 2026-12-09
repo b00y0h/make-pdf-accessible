@@ -42,6 +42,14 @@ class EvidenceStore(Protocol):
         """The latest version's bytes, or ``None`` when the key does not exist."""
         ...
 
+    def extend(self, prefix: str, retain_until: datetime) -> tuple[int, int]:
+        """Raise the lock on every object under ``prefix`` to at least ``retain_until``.
+
+        Returns (objects seen, objects extended). A lock already later is left alone,
+        so running it again changes nothing.
+        """
+        ...
+
 
 class S3EvidenceStore:
     def __init__(self, client: S3Client, bucket: str, lock_mode: str) -> None:
@@ -87,6 +95,38 @@ class S3EvidenceStore:
             raise StoreError(f"get {key} failed: {error}") from error
         return response["Body"].read()
 
+    def extend(self, prefix: str, retain_until: datetime) -> tuple[int, int]:
+        # Current versions only: a pack's keys are written once, and the workload role
+        # holds ListBucket, GetObject and PutObjectRetention, not the version actions.
+        seen = extended = 0
+        try:
+            pages = self._client.get_paginator("list_objects_v2").paginate(
+                Bucket=self._bucket, Prefix=prefix
+            )
+            for page in pages:
+                for item in page.get("Contents", []):
+                    seen += 1
+                    key = item["Key"]
+                    head = self._client.head_object(Bucket=self._bucket, Key=key)
+                    until = head.get("ObjectLockRetainUntilDate")
+                    if until is not None and until >= retain_until:
+                        continue
+                    # Keep the object's own mode: COMPLIANCE can be extended but never
+                    # changed, and GOVERNANCE stays GOVERNANCE.
+                    mode = head.get("ObjectLockMode", self._lock_mode)
+                    self._client.put_object_retention(
+                        Bucket=self._bucket,
+                        Key=key,
+                        Retention={
+                            "Mode": mode,
+                            "RetainUntilDate": retain_until,
+                        },
+                    )
+                    extended += 1
+        except Exception as error:
+            raise StoreError(f"extend {prefix} failed: {error}") from error
+        return seen, extended
+
 
 class FilesystemEvidenceStore:
     """Plain files under ``root``; a key is never overwritten. Local use only."""
@@ -122,3 +162,9 @@ class FilesystemEvidenceStore:
     def get(self, key: str) -> bytes | None:
         path = self._path(key)
         return path.read_bytes() if path.exists() else None
+
+    def extend(self, prefix: str, retain_until: datetime) -> tuple[int, int]:
+        """Plain files carry no lock; count them so callers see the same shape."""
+        root = self._path(prefix)
+        files = [p for p in root.rglob("*") if p.is_file()] if root.exists() else []
+        return len(files), 0

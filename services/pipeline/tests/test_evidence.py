@@ -417,3 +417,49 @@ def test_filesystem_and_local_signer_from_env(tmp_path: Path) -> None:
     response = service.handle(request_body())
     pack = tmp_path / "evidence" / response["evidence_prefix"]
     assert verify_pack(pack, service.signer.public_key_pem()).ok
+
+
+def test_extend_raises_the_lock_and_never_lowers_it(aws_env: dict[str, str]) -> None:
+    """A tenant's raised retention reaches packs already in the bucket."""
+    bucket, _ = bootstrap_local(aws_env)
+    service = evidence_service_from_env(aws_env)
+    prefix = handle_evidence(request_body(), service)["evidence_prefix"]
+    s3 = boto3.client("s3", region_name="us-east-1")
+    keys = [
+        o["Key"] for o in s3.list_objects_v2(Bucket=bucket, Prefix=prefix)["Contents"]
+    ]
+
+    later = (datetime.now(UTC) + timedelta(days=5 * 365)).replace(microsecond=0)
+    result = service.extend(prefix, later)
+    assert result["objects"] == len(keys)
+    assert result["extended"] == len(keys)
+    for key in keys:
+        head = s3.head_object(Bucket=bucket, Key=key)
+        assert head["ObjectLockRetainUntilDate"] == later
+        assert head["ObjectLockMode"] == "GOVERNANCE"
+
+    # Repeating it, or asking for an earlier date, changes nothing.
+    assert service.extend(prefix, later)["extended"] == 0
+    sooner = later - timedelta(days=365)
+    assert service.extend(prefix, sooner)["extended"] == 0
+    head = s3.head_object(Bucket=bucket, Key=keys[0])
+    assert head["ObjectLockRetainUntilDate"] == later
+
+    with pytest.raises(EvidenceError) as missing:
+        service.extend(prefix.replace(str(TENANT), "nobody"), later)
+    assert missing.value.error_code == "NOT_FOUND"
+    with pytest.raises(EvidenceError) as naive:
+        service.extend(prefix, later.replace(tzinfo=None))
+    assert naive.value.error_code == "INVALID_REQUEST"
+
+
+def test_extend_on_plain_files_counts_and_changes_nothing(
+    signer: LocalKeySigner, tmp_path: Path
+) -> None:
+    service = EvidenceService(
+        signer, FilesystemEvidenceStore(tmp_path), clock=lambda: NOW
+    )
+    prefix = handle_evidence(request_body(), service)["evidence_prefix"]
+    result = service.extend(prefix, NOW + timedelta(days=3000))
+    assert result["objects"] > 0
+    assert result["extended"] == 0

@@ -408,3 +408,87 @@ def test_deleting_needs_the_scope_and_waits_for_running_jobs() -> None:
     )
     assert status == 401, body
     assert _request("GET", f"{API}/v1/deletions/{uuid.uuid4()}")[0] == 404
+
+
+DATABASE_URL = os.environ.get(
+    "DATABASE_URL", "postgresql://app_rw:app_rw_dev@localhost:5432/mpa"
+)
+
+
+def _tenant_sql(tenant_id: str, sql: str, **params: Any) -> list[Any]:
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(
+        DATABASE_URL.replace("postgresql://", "postgresql+psycopg://")
+    )
+    with engine.begin() as conn:
+        conn.execute(
+            text("SELECT set_config('app.tenant_id', :t, true)"), {"t": tenant_id}
+        )
+        result = conn.execute(text(sql), params)
+        rows = list(result) if result.returns_rows else []
+    engine.dispose()
+    return rows
+
+
+def test_raised_retention_reaches_new_and_stored_evidence_packs() -> None:
+    """ADR-0004: a pack is locked for the tenant's period; raising the period extends
+    packs already stored, through the hourly sweep (workers/pipeline retention.ts)."""
+    _, job = submit(unique((FIXTURES / "born-digital-40p.pdf").read_bytes()))
+    job = wait_for(job["id"])
+    assert job["status"] == "completed", job
+    if job["evidence"] is None:
+        pytest.skip("evidence store not configured")
+    # A pack prefix starts with its tenant id (storage key layout, ADR-0008).
+    tenant_id = job["evidence"]["evidence_prefix"].split("/")[0]
+    [(years,)] = _tenant_sql(
+        tenant_id,
+        "SELECT evidence_retention_years FROM tenants WHERE id = :t",
+        t=tenant_id,
+    )
+    if years >= 7:
+        pytest.skip("this tenant's retention is already at the 7-year maximum")
+    [(created, until)] = _tenant_sql(
+        tenant_id,
+        "SELECT created_at, retain_until FROM evidence_packs WHERE job_id = :j",
+        j=job["id"],
+    )
+    # Written for the tenant's own period, whatever the server's default.
+    assert (until - created).days >= 365 * years
+
+    # What the auth Worker does when an owner raises it (PATCH /v1/tenants/:t).
+    raised = years + 1
+    _tenant_sql(
+        tenant_id,
+        "UPDATE tenants SET evidence_retention_years = :y WHERE id = :t",
+        y=raised,
+        t=tenant_id,
+    )
+    _tenant_sql(
+        tenant_id,
+        "INSERT INTO retention_extensions (tenant_id, years) VALUES (:t, :y)"
+        " ON CONFLICT (tenant_id) WHERE status = 'pending'"
+        " DO UPDATE SET years = GREATEST(retention_extensions.years, EXCLUDED.years)",
+        t=tenant_id,
+        y=raised,
+    )
+    # Run the cron handler now (wrangler dev --test-scheduled).
+    status, body = _request("GET", f"{API}/__scheduled?cron=0+*+*+*+*")
+    assert status == 200, body
+    deadline = time.monotonic() + 60
+    state: list[Any] = []
+    while time.monotonic() < deadline:
+        state = _tenant_sql(
+            tenant_id,
+            "SELECT status FROM retention_extensions WHERE status = 'pending'",
+        )
+        if not state:
+            break
+        time.sleep(1)
+    assert not state, "the sweep did not finish the extension"
+    [(created, until)] = _tenant_sql(
+        tenant_id,
+        "SELECT created_at, retain_until FROM evidence_packs WHERE job_id = :j",
+        j=job["id"],
+    )
+    assert (until - created).days >= 365 * raised

@@ -4,7 +4,9 @@
 //
 //   POST   /v1/tenants                                  create a tenant (caller becomes owner)
 //   GET    /v1/tenants/:t                               the tenant and its sign-in settings
-//   PATCH  /v1/tenants/:t                               {ssoRequired}
+//   PATCH  /v1/tenants/:t                               {ssoRequired} and/or
+//                                                       {evidenceRetentionYears} (owner, 1-7,
+//                                                       increase-only)
 //   GET    /v1/tenants/:t/members                       members and roles
 //   PUT    /v1/tenants/:t/members                       {email, role}: add someone who has signed in, or change a role
 //   DELETE /v1/tenants/:t/members/:userId               remove, and end their sessions
@@ -198,7 +200,9 @@ async function getTenant(deps: Deps, tenantId: string): Promise<Response> {
   if (!role) throw new HttpError(404, 'TENANT_NOT_FOUND', 'no such tenant');
   const [tenant] = await tx(deps, tenantId, (q) =>
     q.query(
-      'SELECT id, slug, name, kind, plan, status, sso_required AS "ssoRequired" FROM tenants WHERE id = $1',
+      `SELECT id, slug, name, kind, plan, status, sso_required AS "ssoRequired",
+              evidence_retention_years AS "evidenceRetentionYears"
+         FROM tenants WHERE id = $1`,
       [tenantId]
     )
   );
@@ -206,8 +210,36 @@ async function getTenant(deps: Deps, tenantId: string): Promise<Response> {
 }
 
 async function patchTenant(deps: Deps, tenantId: string): Promise<Response> {
-  await requirePermission(deps, tenantId, 'sso:manage');
   const body = await readJson(deps.request);
+  const hasSso = 'ssoRequired' in body;
+  const hasRetention = 'evidenceRetentionYears' in body;
+  if (!hasSso && !hasRetention) {
+    throw new HttpError(
+      400,
+      'FIELD_REQUIRED',
+      'send {"ssoRequired": true|false} or {"evidenceRetentionYears": 1-7}'
+    );
+  }
+  const result: Record<string, unknown> = { tenantId };
+  // SSO first: a refused SSO change must not leave a retention raise behind, which cannot
+  // be taken back.
+  if (hasSso) result.ssoRequired = await setSsoRequired(deps, tenantId, body);
+  if (hasRetention) {
+    result.evidenceRetentionYears = await raiseRetention(
+      deps,
+      tenantId,
+      body.evidenceRetentionYears
+    );
+  }
+  return json(result);
+}
+
+async function setSsoRequired(
+  deps: Deps,
+  tenantId: string,
+  body: Record<string, unknown>
+): Promise<boolean> {
+  await requirePermission(deps, tenantId, 'sso:manage');
   if (typeof body.ssoRequired !== 'boolean') {
     throw new HttpError(
       400,
@@ -238,7 +270,73 @@ async function patchTenant(deps: Deps, tenantId: string): Promise<Response> {
       body.ssoRequired,
     ])
   );
-  return json({ tenantId, ssoRequired: body.ssoRequired });
+  return body.ssoRequired;
+}
+
+/**
+ * Raise how long evidence packs are kept (ADR-0004). Only an owner may, because it cannot be
+ * undone: a stored pack's Object Lock can be extended but never shortened, and the database
+ * refuses a lower value. New packs take the period when written; the pipeline Worker's hourly
+ * sweep extends the packs already stored (migration 0020, workers/pipeline retention.ts).
+ */
+export async function raiseRetention(
+  deps: Deps,
+  tenantId: string,
+  value: unknown
+): Promise<number> {
+  const role = await requirePermission(deps, tenantId, 'members:manage');
+  if (role !== 'owner') {
+    throw new HttpError(
+      403,
+      'FORBIDDEN',
+      'only an owner can change evidence retention'
+    );
+  }
+  const years = validRetentionYears(value);
+  return tx(deps, tenantId, async (q) => {
+    const [current] = await q.query<{ years: number }>(
+      'SELECT evidence_retention_years AS years FROM tenants WHERE id = $1 FOR UPDATE',
+      [tenantId]
+    );
+    if (!current)
+      throw new HttpError(404, 'TENANT_NOT_FOUND', 'no such tenant');
+    if (years < current.years) {
+      throw new HttpError(
+        409,
+        'RETENTION_DECREASE',
+        `evidence retention can only increase (now ${current.years} years)`
+      );
+    }
+    if (years === current.years) return years;
+    await q.query(
+      'UPDATE tenants SET evidence_retention_years = $2 WHERE id = $1',
+      [tenantId, years]
+    );
+    await q.query(
+      `INSERT INTO retention_extensions (tenant_id, years, requested_by)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (tenant_id) WHERE status = 'pending'
+       DO UPDATE SET years = GREATEST(retention_extensions.years, EXCLUDED.years)`,
+      [tenantId, years, deps.caller.userId]
+    );
+    return years;
+  });
+}
+
+export function validRetentionYears(value: unknown): number {
+  if (
+    typeof value !== 'number' ||
+    !Number.isInteger(value) ||
+    value < 1 ||
+    value > 7
+  ) {
+    throw new HttpError(
+      400,
+      'INVALID_RETENTION',
+      'evidenceRetentionYears must be a whole number of years from 1 to 7'
+    );
+  }
+  return value;
 }
 
 // --- members ---------------------------------------------------------------------------------

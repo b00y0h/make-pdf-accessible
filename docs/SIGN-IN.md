@@ -103,6 +103,7 @@ Other routes:
 - `PATCH /v1/tenants/:t/domains/:domain {"providerId": …}` routes a domain to a connection; `DELETE` removes a claim
 - `GET /v1/tenants/:t/members`; `PUT /v1/tenants/:t/members {"email","role"}` adds someone who has signed in once, or changes a role. `DELETE /v1/tenants/:t/members/:userId` removes them and ends their sessions. Only owners manage owners, and the last owner stays.
 - `POST /v1/tenants {"slug","name","kind"}` creates a tenant whose owner is the caller.
+- `PATCH /v1/tenants/:t {"evidenceRetentionYears": 5}` raises how long evidence packs are kept (1 to 7 years; the default is 3). Only an owner can do this, and it cannot be lowered again: the database refuses a decrease, and S3 Object Lock can extend a lock but never shorten it. New packs are locked for the new period. Packs already stored are extended by the pipeline Worker's hourly sweep (`workers/pipeline/src/retention.ts`), which raises each object's lock and then the pack's `retain_until`. The signed `evidence.json` inside a pack keeps the date it was written with.
 
 `workers/auth/scripts/seed-local-sso.mjs` makes exactly these calls for the two test campuses.
 

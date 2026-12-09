@@ -247,3 +247,44 @@ def test_app_role_cannot_escape(app: Engine, statement: str) -> None:
     with pytest.raises(DBAPIError):
         with app.begin() as conn:
             conn.execute(text(statement))
+
+
+def test_retention_extension_requests_stay_in_their_tenant(
+    app: Engine, tenants: tuple[TenantGraph, TenantGraph]
+) -> None:
+    """Migration 0020: one open request per tenant, visible across tenants only to the
+    hourly sweep's lookup, and only while pending."""
+    a, b = tenants
+    upsert = text(
+        "INSERT INTO retention_extensions (tenant_id, years) VALUES (:t, :y)"
+        " ON CONFLICT (tenant_id) WHERE status = 'pending'"
+        " DO UPDATE SET years = GREATEST(retention_extensions.years, EXCLUDED.years)"
+    )
+    with tenant_transaction(app, a.tenant_id) as conn:
+        conn.execute(upsert, {"t": a.tenant_id, "y": 5})
+        conn.execute(upsert, {"t": a.tenant_id, "y": 6})
+        assert conn.execute(
+            text("SELECT years FROM retention_extensions")
+        ).scalars().all() == [6]
+    with pytest.raises(DBAPIError, match="row-level security"):
+        with tenant_transaction(app, b.tenant_id) as conn:
+            conn.execute(upsert, {"t": a.tenant_id, "y": 7})
+    with tenant_transaction(app, b.tenant_id) as conn:
+        assert (
+            conn.execute(text("SELECT count(*) FROM retention_extensions")).scalar_one()
+            == 0
+        )
+
+    def pending() -> list[uuid.UUID]:
+        with app.begin() as conn:
+            conn.execute(text("SELECT set_config('app.pending_retention', 'on', true)"))
+            return list(
+                conn.execute(
+                    text("SELECT tenant_id FROM retention_extensions")
+                ).scalars()
+            )
+
+    assert pending() == [a.tenant_id]
+    with tenant_transaction(app, a.tenant_id) as conn:
+        conn.execute(text("UPDATE retention_extensions SET status = 'done'"))
+    assert pending() == []
