@@ -64,6 +64,7 @@ jobs:
       dashboard: ${{ steps.diff.outputs.dashboard }}
       build: ${{ steps.diff.outputs.build }}
       marketing: ${{ steps.diff.outputs.marketing }}
+      wordpress: ${{ steps.diff.outputs.wordpress }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -107,6 +108,9 @@ jobs:
             # built with services/ as the context.
             [build]="^(apps|web|dashboard|integrations|packages|services)/|$ROOT_JS"
             [marketing]="^apps/marketing/|\.github/workflows/marketing-site\.yml$|$ROOT_JS"
+            # wordpress-plugin: wordpress-plugin.yml (unit tests, e2e matrix, Plugin Check and the
+            # WordPress.org guideline checks) on the plugin as it ships.
+            [wordpress]='^integrations/wordpress/|\.github/workflows/wordpress-plugin\.yml$'
           )
           all() {
             echo "$1"
@@ -912,6 +916,13 @@ jobs:
           path: apps/marketing/playwright-report
           retention-days: 7
 
+  # WordPress plugin (integrations/wordpress): the whole wordpress-plugin.yml, including Plugin
+  # Check, so a plugin change can't merge with a guideline failure.
+  wordpress-plugin:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.wordpress == 'true' }}
+    uses: ./.github/workflows/wordpress-plugin.yml
+
   # Final status check - this is the one to use as required check
   all-checks-passed:
     name: All Required Checks
@@ -932,6 +943,7 @@ jobs:
       - build-verification
       - security-scan
       - marketing-checks
+      - wordpress-plugin
     if: always()
     steps:
       - name: Verify all checks passed
@@ -953,6 +965,7 @@ jobs:
             dashboard-auth-tests ${{ needs.dashboard-auth-tests.result }} ${{ needs.changes.outputs.dashboard }}
             build-verification ${{ needs.build-verification.result }} ${{ needs.changes.outputs.build }}
             marketing-checks ${{ needs.marketing-checks.result }} ${{ needs.changes.outputs.marketing }}
+            wordpress-plugin ${{ needs.wordpress-plugin.result }} ${{ needs.changes.outputs.wordpress }}
         run: |
           failed=0
           if [ "$CHANGES_RESULT" != "success" ]; then

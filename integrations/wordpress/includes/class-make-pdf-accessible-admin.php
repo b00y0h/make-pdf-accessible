@@ -17,6 +17,7 @@ class Make_PDF_Accessible_Admin {
     const SLUG = 'make-pdf-accessible-settings';
     const ACCOUNT_OPTION = 'make_pdf_accessible_account';
     const SNOOZE_META = 'make_pdf_accessible_setup_snoozed_until';
+    const DISMISS_META = 'make_pdf_accessible_setup_dismissed';
     const CONNECT_TTL = 1200;
 
     /** Pages each plan covers in a year (the free plan's are a one-off). */
@@ -39,6 +40,7 @@ class Make_PDF_Accessible_Admin {
         add_action('admin_post_make_pdf_accessible_setup', [$this, 'save_setup']);
         add_action('admin_post_make_pdf_accessible_disconnect', [$this, 'disconnect']);
         add_action('admin_post_make_pdf_accessible_snooze', [$this, 'snooze']);
+        add_action('admin_post_make_pdf_accessible_dismiss', [$this, 'dismiss']);
         add_action('admin_notices', [$this, 'plugins_notice']);
         add_action('admin_enqueue_scripts', [$this, 'enqueue']);
         add_filter('plugin_action_links_' . plugin_basename(MAKE_PDF_ACCESSIBLE_PLUGIN_FILE), [$this, 'action_links']);
@@ -232,6 +234,14 @@ class Make_PDF_Accessible_Admin {
         exit;
     }
 
+    /** "Don't show again": the setup notice never returns for this user (guideline 11). */
+    public function dismiss() {
+        check_admin_referer('make_pdf_accessible_dismiss');
+        update_user_meta(get_current_user_id(), self::DISMISS_META, 1);
+        wp_safe_redirect(admin_url('plugins.php'));
+        exit;
+    }
+
     // --- the Plugins screen -----------------------------------------------------------------
 
     public function action_links($links) {
@@ -248,7 +258,8 @@ class Make_PDF_Accessible_Admin {
         if (!$screen || $screen->id !== 'plugins' || !current_user_can('manage_options') || self::connected()) {
             return;
         }
-        if ((int) get_user_meta(get_current_user_id(), self::SNOOZE_META, true) > time()) {
+        if ((int) get_user_meta(get_current_user_id(), self::SNOOZE_META, true) > time()
+            || get_user_meta(get_current_user_id(), self::DISMISS_META, true)) {
             return;
         }
         $state = get_option(Make_PDF_Accessible_Inventory::STATE_OPTION);
@@ -269,6 +280,7 @@ class Make_PDF_Accessible_Admin {
             <p class="mpa-notice-actions">
                 <a class="button button-primary" href="<?php echo esc_url(self::url()); ?>"><?php esc_html_e('Finish setup', 'make-pdf-accessible'); ?></a>
                 <a class="button" href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=make_pdf_accessible_snooze'), 'make_pdf_accessible_snooze')); ?>"><?php esc_html_e('Remind me tomorrow', 'make-pdf-accessible'); ?></a>
+                <a href="<?php echo esc_url(wp_nonce_url(admin_url('admin-post.php?action=make_pdf_accessible_dismiss'), 'make_pdf_accessible_dismiss')); ?>"><?php esc_html_e("Don't show again", 'make-pdf-accessible'); ?></a>
             </p>
         </div>
         <?php

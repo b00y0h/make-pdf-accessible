@@ -5,17 +5,15 @@ name: WordPress Plugin
 #   - release metadata (versions, "Tested up to") is consistent,
 #   - end-to-end tests on each WordPress and PHP combination in
 #     integrations/wordpress/tests/e2e/matrix.json, using WordPress Playground,
-#   - WordPress.org Plugin Check on the plugin as it ships.
-# The weekly run catches breakage from new WordPress releases and nightly builds.
+#   - WordPress.org Plugin Check on the plugin as it ships, and bin/check-guidelines.sh for the
+#     directory guidelines Plugin Check doesn't cover (external services, credits, tags...).
+# Pull requests run it through required-checks.yml (the `wordpress` area), so a failure blocks
+# the merge. The weekly run catches breakage from new WordPress releases and nightly builds.
 # wordpress-plugin-release.yml reuses this workflow before deploying.
 
 on:
   push:
     branches: [main, develop]
-    paths:
-      - 'integrations/wordpress/**'
-      - '.github/workflows/wordpress-plugin.yml'
-  pull_request:
     paths:
       - 'integrations/wordpress/**'
       - '.github/workflows/wordpress-plugin.yml'
@@ -28,7 +26,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: wordpress-plugin-ci-${{ github.event_name }}-${{ github.ref }}
+  # github.workflow names the caller when this runs as a reusable workflow, so the required
+  # checks' copy and the release's copy don't cancel each other.
+  group: wordpress-plugin-ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -153,6 +153,11 @@ jobs:
         with:
           build-dir: integrations/wordpress/dist/make-pdf-accessible
           slug: make-pdf-accessible
+
+      # The guidelines Plugin Check doesn't test; --online also fetches the terms and privacy
+      # links the readme gives for the external service.
+      - name: WordPress.org guideline checks
+        run: integrations/wordpress/bin/check-guidelines.sh --online
 
   # One stable check name to require in branch protection, since the matrix job names
   # change whenever matrix.json does.

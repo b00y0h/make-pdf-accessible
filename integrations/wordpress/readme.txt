@@ -71,6 +71,10 @@ Some encrypted PDFs hide the parts the inventory reads. Open them in a PDF edito
 
 Markdown responses point search engines to the HTML page as the canonical version.
 
+= Where is the source code? =
+
+Everything the plugin runs is in this download, unminified. Its development repository, with the tests and build scripts, is at https://github.com/b00y0h/make-pdf-accessible/tree/main/integrations/wordpress.
+
 == External services ==
 
 This plugin connects to the Make PDF Accessible API (https://app.makepdfaccessible.com, or another address you enter under Settings → Make PDF Accessible) to make PDFs accessible. It connects only after you choose Connect on the plugin's settings page (or enter a connector key by hand). Until then, nothing is sent.
@@ -103,7 +107,7 @@ The PDF inventory and Markdown features don't use any external service.
 = 1.4.0 =
 * New: connect in one click. Create an account or sign in, approve the site, and the connector key and webhook are set up for you. Nothing to copy or paste.
 * New: a welcome screen that runs the free PDF scan on its own and shows the most-linked PDFs that need work, a short setup step (what happens when a PDF is ready, uploads, the first PDFs to fix), and a home screen with your plan, inventory and recent PDFs.
-* New: Disconnect this site revokes its key. A "Finish setup" reminder on the Plugins screen, which you can put off for a day.
+* New: Disconnect this site revokes its key. A "Finish setup" reminder on the Plugins screen, which you can put off for a day or turn off for good.
 
 = 1.3.0 =
 * New: "Make accessible" on any PDF in the Media Library, with a connector key from your dashboard: a button on the file's screen, and one that appears when you select files in the list or grid.
