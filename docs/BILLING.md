@@ -45,7 +45,13 @@ behind. A job running for more than a day stops holding a slot.
 The customer is told at once: the upload answers `202` with `status: "waiting"` and a
 `waiting` object (`position`, `concurrent_jobs`, a plain-language `message` and
 `run_now_url`); `GET /v1/jobs/:id` shows the current position; webhook endpoints get a
-`job.waiting` event (in the default event list for new endpoints).
+`job.waiting` event (in the default event list for new endpoints). The tenant's owners, admins
+and billing members (else the buyer) get an email, at most one an hour however many jobs wait
+(`workers/pipeline/src/notify.ts`, `tenant_notices`, migration 0018). Email goes through the
+Cloudflare Email Sending binding from `notices@mail.makepdfaccessible.com`, in prod only: the
+nonprod account has no sending domain, so dev and staging log the notice instead. The email's
+link is `GET /v1/jobs/:id/run-now`, which sends a signed-out reader to sign in first and then
+on to Checkout.
 
 `POST /v1/jobs/:id/run-now` answers a Stripe Checkout link for the one-time price
 `run_now_job` ($9, product `mpa_run_now` in `stripe-sync.mjs`). When

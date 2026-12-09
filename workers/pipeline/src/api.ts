@@ -23,7 +23,7 @@
 // Every route needs an API key or a signed-in session (auth.ts): reads need jobs:read and an
 // upload needs jobs:write. The tenant always comes from the key or the person's membership.
 import { FREE_PAGES_USED, overAllowance, pagesUsed } from './allowance.ts';
-import { runNowCheckout } from './billing.ts';
+import { runNowCheckout, runNowCheckoutUrl } from './billing.ts';
 import {
   holdIfBusy,
   keepParams,
@@ -34,6 +34,7 @@ import {
   waitingPosition,
 } from './jobqueue.ts';
 import { planLimits, TIERS } from './limits.ts';
+import { notifyWaiting } from './notify.ts';
 import { Buffer } from 'node:buffer';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { withTenant } from './db.ts';
@@ -362,6 +363,12 @@ export async function submitJob(
           detail: waitingDetail(position, heldAt, base, jobId),
         })
       );
+      await notifyWaiting(
+        env,
+        tenantId,
+        heldAt,
+        `${base || 'http://localhost:8787'}${runNowPath(jobId)}`
+      );
       const held = await withTenant(env, tenantId, (tx) => getJob(tx, jobId));
       return { job: held!, cacheHit: false, waiting };
     }
@@ -545,6 +552,27 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
   }
   if (sub === 'run-now' && parts.length !== 4) {
     throw new HttpError(404, 'NOT_FOUND', 'no such route');
+  }
+
+  // A "run now" link in an email is a GET: signed out, it goes to sign-in and back; signed
+  // in, straight to the Checkout page.
+  if (sub === 'run-now' && jobId && request.method === 'GET') {
+    let signedIn: Principal;
+    try {
+      signedIn = await authenticate(request, env);
+    } catch (error) {
+      if (error instanceof HttpError && error.status === 401) {
+        const back = new URL('/sign-in', url);
+        back.searchParams.set('redirect', url.toString());
+        return Response.redirect(back.toString(), 303);
+      }
+      throw error;
+    }
+    requirePermission(signedIn, 'jobs:write');
+    return Response.redirect(
+      await runNowCheckoutUrl(request, env, signedIn.tenantId, jobId),
+      303
+    );
   }
 
   const principal = await authenticate(request, env);

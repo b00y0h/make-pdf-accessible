@@ -510,6 +510,16 @@ def test_jobs_past_the_limit_wait_and_can_be_paid_to_run_now(
     assert third["waiting"]["position"] == 2
     _, _, raw = _request("GET", f"/v1/jobs/{third['id']}", headers=auth)
     assert json.loads(raw)["waiting"]["position"] == 2
+    # One email notice for the burst, not one per job (no sender locally: only logged).
+    [notice] = query(
+        tenant_id,
+        "SELECT count(*) AS n FROM tenant_notices WHERE kind = 'jobs_waiting'",
+    )
+    assert notice.n == 1
+    # The email's link is a GET: signed out, it goes to sign-in and comes back.
+    status, headers, _ = _request("GET", f"/v1/jobs/{third['id']}/run-now")
+    assert status == 303
+    assert "/sign-in?redirect=" in headers["location"]
 
     # Paying to run the third now: a one-time Checkout for that job.
     status, _, raw = _request("POST", f"/v1/jobs/{third['id']}/run-now", headers=auth)
