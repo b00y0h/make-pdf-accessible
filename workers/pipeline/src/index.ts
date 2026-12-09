@@ -3,6 +3,7 @@
 // Workflow and the `crawler` Container (Inventory Spec 2); sites, inventory and the triage
 // plan (inventory.ts).
 import { sweepWaiting } from './jobqueue.ts';
+import { sweepRetention } from './retention.ts';
 import { HttpError, handleApi, json } from './api.ts';
 import {
   handleDeletions,
@@ -105,6 +106,12 @@ export default {
     ctx.waitUntil(
       sweepDeletions(env).catch((error) =>
         console.error('deletions sweep failed', error)
+      )
+    );
+    // Raised evidence retention, applied to packs already stored (retention.ts).
+    ctx.waitUntil(
+      sweepRetention(env).catch((error) =>
+        console.error('retention sweep failed', error)
       )
     );
     ctx.waitUntil(

@@ -33,6 +33,8 @@ so requests and responses carry bytes and small JSON only.
                                   remediation plan as PDF/UA-1 (exports.plan_pdf)
     POST /evidence                evidence pack request (Pipeline Spec 4), when the
                                   ``mpa_pipeline.evidence`` module is installed
+    POST /evidence/extend         {evidence_prefix, retain_until} -> raise the pack's
+                                  Object Lock to that date (never lower it)
     POST /evidence/inspect        {evidence_prefix} -> the stored manifest and the
                                   result of checking its signature and files
     GET  /stats                   tag-page requests in flight now and at most
@@ -63,6 +65,7 @@ import os
 import threading
 from collections.abc import Callable
 from dataclasses import asdict
+from datetime import datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any
@@ -97,6 +100,7 @@ MAX_BODY_BYTES = 512 * 1024 * 1024
 
 EvidenceHandler = Callable[[dict[str, Any]], dict[str, Any]]
 EvidenceInspector = Callable[[str], dict[str, Any]]
+EvidenceExtender = Callable[[str, datetime], dict[str, Any]]
 
 
 class RequestError(Exception):
@@ -147,7 +151,9 @@ class Stats:
             }
 
 
-def load_evidence() -> tuple[EvidenceHandler, EvidenceInspector] | None:
+def load_evidence() -> (
+    tuple[EvidenceHandler, EvidenceInspector, EvidenceExtender] | None
+):
     """The evidence step (Spec 4) and its pack inspector, built once, or None.
 
     None when ``mpa_pipeline.evidence`` or its AWS extra is not installed. A
@@ -168,7 +174,11 @@ def load_evidence() -> tuple[EvidenceHandler, EvidenceInspector] | None:
         result: dict[str, Any] = service.inspect(prefix)
         return result
 
-    return handler, inspector
+    def extender(prefix: str, retain_until: datetime) -> dict[str, Any]:
+        result: dict[str, Any] = service.extend(prefix, retain_until)
+        return result
+
+    return handler, inspector, extender
 
 
 class PipelineApp:
@@ -181,6 +191,7 @@ class PipelineApp:
         debug_faults: bool = False,
         evidence: EvidenceHandler | None = None,
         evidence_inspector: EvidenceInspector | None = None,
+        evidence_extender: EvidenceExtender | None = None,
         describer: Describer | None = None,
         compare: list[EngineAdapter] | None = None,
     ) -> None:
@@ -190,6 +201,7 @@ class PipelineApp:
         self.debug_faults = debug_faults
         self.evidence = evidence
         self.evidence_inspector = evidence_inspector
+        self.evidence_extender = evidence_extender
         self.stats = Stats()
 
     def info(self) -> dict[str, Any]:
@@ -402,6 +414,23 @@ class PipelineApp:
             raise RequestError("INVALID_INPUT", "evidence_prefix must be a string")
         return self.evidence_inspector(prefix)
 
+    def extend_evidence(self, body: bytes) -> dict[str, Any]:
+        if self.evidence_extender is None:
+            raise RequestError("EVIDENCE_NOT_CONFIGURED", "evidence is not installed")
+        request = _json(body)
+        prefix, until = request.get("evidence_prefix"), request.get("retain_until")
+        if not isinstance(prefix, str) or not isinstance(until, str):
+            raise RequestError(
+                "INVALID_INPUT", "send evidence_prefix and retain_until (ISO 8601)"
+            )
+        try:
+            retain_until = datetime.fromisoformat(until.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise RequestError("INVALID_INPUT", "retain_until is not ISO 8601") from exc
+        if retain_until.tzinfo is None:
+            raise RequestError("INVALID_INPUT", "retain_until needs a time zone")
+        return self.evidence_extender(prefix, retain_until)
+
 
 def _json(body: bytes) -> dict[str, Any]:
     try:
@@ -523,6 +552,8 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, app.run_evidence(body))
                 elif parts.path == "/evidence/inspect":
                     self._send_json(HTTPStatus.OK, app.inspect_evidence(body))
+                elif parts.path == "/evidence/extend":
+                    self._send_json(HTTPStatus.OK, app.extend_evidence(body))
                 elif parts.path == "/stats/reset":
                     app.stats.reset()
                     self._send_json(HTTPStatus.OK, app.stats.snapshot())
@@ -570,6 +601,7 @@ def build_app() -> PipelineApp:
         debug_faults=os.environ.get("MPA_DEBUG_FAULTS") == "1",
         evidence=loaded[0] if loaded else None,
         evidence_inspector=loaded[1] if loaded else None,
+        evidence_extender=loaded[2] if loaded else None,
     )
 
 

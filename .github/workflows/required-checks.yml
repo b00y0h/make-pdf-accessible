@@ -544,7 +544,7 @@ jobs:
           MPA_CRAWLER_ALLOW_PRIVATE=1 nohup python -m mpa_crawler.server --host 127.0.0.1 --port 8081 \
             > "$RUNNER_TEMP/crawler.log" 2>&1 &
           cd workers/pipeline
-          nohup pnpm exec wrangler dev --enable-containers=false --port 8787 \
+          nohup pnpm exec wrangler dev --enable-containers=false --port 8787 --test-scheduled \
             --var VALIDATOR_URL:http://127.0.0.1:8090 --var EVIDENCE_ENABLED:1 \
             --var COMPARE_ENGINES:inhouse \
             > "$RUNNER_TEMP/wrangler.log" 2>&1 &

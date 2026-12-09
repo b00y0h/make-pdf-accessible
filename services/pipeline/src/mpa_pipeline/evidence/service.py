@@ -30,7 +30,7 @@ from typing import Any
 
 from pydantic import ValidationError as PydanticValidationError
 
-from mpa_pipeline.evidence.assemble import MANIFEST, SIGNATURE, assemble
+from mpa_pipeline.evidence.assemble import MANIFEST, SIGNATURE, _iso, assemble
 from mpa_pipeline.evidence.models import (
     EvidenceError,
     EvidenceRequest,
@@ -171,6 +171,29 @@ class EvidenceService:
             evidence_json=pack.evidence,
             files=tuple(stored),
         )
+
+    def extend(self, prefix: str, retain_until: datetime) -> dict[str, Any]:
+        """Raise the Object Lock on a stored pack to ``retain_until`` (never lower it).
+
+        The signed evidence.json keeps the date the pack was written with; the bucket's
+        lock and the database row carry the extension (ADR-0004).
+        """
+        if not prefix or not prefix.endswith("/") or ".." in prefix.split("/"):
+            raise EvidenceError("INVALID_REQUEST", "prefix must be a pack prefix")
+        if retain_until.tzinfo is None:
+            raise EvidenceError("INVALID_REQUEST", "retain_until needs a time zone")
+        try:
+            if self.store.get(prefix + MANIFEST) is None:
+                raise EvidenceError("NOT_FOUND", f"no pack at {prefix}")
+            seen, extended = self.store.extend(prefix, retain_until)
+        except StoreError as error:
+            raise EvidenceError("STORE_FAILED", str(error)) from error
+        return {
+            "evidence_prefix": prefix,
+            "retain_until": _iso(retain_until),
+            "objects": seen,
+            "extended": extended,
+        }
 
     def inspect(self, prefix: str) -> dict[str, Any]:
         """Read a stored pack back and check it, as a customer would offline.

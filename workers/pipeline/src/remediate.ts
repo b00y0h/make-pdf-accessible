@@ -52,6 +52,7 @@ import {
   permanent,
 } from './pipeline.ts';
 import type { Profile } from './recipe.ts';
+import { retentionDays, tenantRetentionYears } from './retention.ts';
 import { sha256Hex } from './recipe.ts';
 import {
   type EvidencePackRow,
@@ -1493,6 +1494,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     // The pack takes the validator's report or nothing: without one (no validator configured,
     // or html_first before the HTML validator exists) it records validation as not run.
     let validation: unknown = null;
+    // The tenant's retention period, read now: a raise after this pack is written reaches
+    // it through the retention sweep (retention.ts).
+    const years = await tenantRetentionYears(env, p.tenantId);
     if (run.validation.report_key) {
       const report = await env.ARTIFACTS.get(run.validation.report_key);
       if (report) validation = await report.json();
@@ -1516,6 +1520,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
           timeline: run.timeline,
           started_at: run.started,
           completed_at: now(),
+          retention_days: retentionDays(new Date(), years),
         }),
       }),
       'evidence'

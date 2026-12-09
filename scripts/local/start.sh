@@ -296,7 +296,7 @@ vars+=(--var "CRAWLER_URL:http://127.0.0.1:$CRAWLER_PORT")
 if [ "$use_containers" = 1 ]; then
   say "Python steps will run in the pipeline Container (first start builds the image)"
   vars+=(--var "PIPELINE_URL:")
-  (cd "$WORKER" && pnpm exec wrangler dev --port "$API_PORT" "${vars[@]}") &
+  (cd "$WORKER" && pnpm exec wrangler dev --test-scheduled --port "$API_PORT" "${vars[@]}") &
   pids+=($!)
 else
   say "Starting the pipeline service on :$PIPELINE_PORT"
@@ -304,7 +304,7 @@ else
     --host 127.0.0.1 --port "$PIPELINE_PORT" &
   pids+=($!)
   vars+=(--var "PIPELINE_URL:http://127.0.0.1:$PIPELINE_PORT")
-  (cd "$WORKER" && pnpm exec wrangler dev --enable-containers=false --port "$API_PORT" "${vars[@]}") &
+  (cd "$WORKER" && pnpm exec wrangler dev --enable-containers=false --test-scheduled --port "$API_PORT" "${vars[@]}") &
   pids+=($!)
 fi
 
