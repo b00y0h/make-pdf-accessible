@@ -47,13 +47,6 @@ updates:
       - '/'
       - '/services/api'
       - '/services/worker'
-      - '/services/timeout-monitor'
-      - '/services/functions/exporter'
-      - '/services/functions/notifier'
-      - '/services/functions/ocr'
-      - '/services/functions/structure'
-      - '/services/functions/tagger'
-      - '/services/functions/validator'
     schedule:
       interval: 'weekly'
       day: 'monday'

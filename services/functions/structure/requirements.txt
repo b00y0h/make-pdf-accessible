@@ -1,7 +1,0 @@
-boto3>=1.43.109
-botocore>=1.43.108
-aws-lambda-powertools[tracer,logger,metrics]>=3.35.0
-pydantic>=2.13.5
-pdfminer.six>=20260107
-pytest>=9.1.1
-pytest-asyncio>=1.4.0
