@@ -158,7 +158,7 @@ Rewritten 2026-12-10 against `main` (after #305 opened). Each ADR says in one li
 | 0002 | Built and running on staging; open: load test, alerts, the validator and engine Containers                                         |
 | 0003 | Furthest behind: only the `fake` and in-house engines exist; PDFix and Adobe wait on procurement                                   |
 | 0004 | Built; signed, locked packs on in dev and staging only; prod at launch                                                            |
-| 0005 | Built, with site override and inventory status; open: the ACR, MathML, WordPress.org account, `a11y.` domain                      |
+| 0005 | Built: triage with per-site override, `html_first`, HTML export and validation, publishing to WordPress and Drupal, inventory status; open: ACR, MathML, WordPress.org, `a11y.` domain |
 | 0006 | Done except the rollback action and Neon console settings                                                                         |
 | 0007 | Rewritten and accepted 2026-12-07 (BetterAuth on Workers); core built, a few SAML and invitation features open                    |
 | 0008 | Layers 1, 3 and 4 built; layer 2's prefix-scoped credentials no longer apply                                                      |
