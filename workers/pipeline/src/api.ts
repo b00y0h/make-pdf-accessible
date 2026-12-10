@@ -12,6 +12,7 @@
 //                                    step timings, pages with attempts, veraPDF rule
 //                                    failures and a fresh check of the evidence pack
 //   GET  /v1/jobs/:id/original       the uploaded PDF
+//   GET  /v1/jobs/:id/evidence       the signed evidence pack as a zip, with the public key
 //   GET  /v1/jobs/:id/pages/:n/source  one page as split
 //   GET  /v1/jobs/:id/pages/:n/tagged  one page after the tag step
 //   GET  /v1/jobs/:id/pages/:n/ocr     a scanned page after OCR (text layer added)
@@ -36,6 +37,7 @@ import {
 } from './jobqueue.ts';
 import { planLimits, TIERS } from './limits.ts';
 import { notifyWaiting } from './notify.ts';
+import { callPipeline } from './pipeline.ts';
 import { Buffer } from 'node:buffer';
 import { type Principal, authenticate, requirePermission } from './auth.ts';
 import { withTenant } from './db.ts';
@@ -691,6 +693,38 @@ export async function handleApi(request: Request, env: Env): Promise<Response> {
             `${prefix}verapdf.json`,
             `${page}-verapdf.json`
           );
+    }
+    case 'evidence': {
+      // The signed evidence pack as one zip, for the customer to keep and check offline.
+      const pack = await withTenant(env, tenantId, (tx) =>
+        getEvidencePack(tx, job.id)
+      );
+      const prefix = pack?.evidence_prefix;
+      if (typeof prefix !== 'string')
+        throw new HttpError(404, 'NOT_FOUND', 'this job has no evidence pack');
+      const response = await callPipeline(env, '/evidence/bundle', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ evidence_prefix: prefix }),
+      });
+      if (!response.ok) {
+        const body = (await response.json().catch(() => ({}))) as {
+          error_code?: string;
+          message?: string;
+        };
+        console.error('evidence bundle failed', response.status, body);
+        throw new HttpError(
+          503,
+          'EVIDENCE_UNAVAILABLE',
+          'the evidence pack could not be read right now; try again shortly'
+        );
+      }
+      return new Response(response.body, {
+        headers: {
+          'content-type': 'application/zip',
+          'content-disposition': `attachment; filename="evidence-${job.source_sha256.slice(0, 12)}.zip"`,
+        },
+      });
     }
     case 'validation': {
       const report = (job.validation as { report_key?: string } | null)

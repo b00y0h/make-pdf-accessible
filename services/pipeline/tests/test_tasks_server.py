@@ -121,6 +121,7 @@ def server() -> Iterator[str]:
         FakeEngine(),
         evidence=lambda body: {"echo": body},
         evidence_inspector=lambda prefix: {"prefix": prefix},
+        evidence_bundler=lambda prefix: b"PK" + prefix.encode(),
     )
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(app))
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -168,6 +169,15 @@ def test_http_routes(server: str, born_digital_pdf: bytes) -> None:
     status, _, body = _post(f"{server}/evidence", b'{"job_id": "x"}')
     assert status == 200
     assert json.loads(body) == {"echo": {"job_id": "x"}}
+
+    status, headers, body = _post(
+        f"{server}/evidence/bundle", b'{"evidence_prefix": "t/p/"}'
+    )
+    assert status == 200
+    assert headers["Content-Type"] == "application/zip"
+    assert body == b"PKt/p/"
+    status, _, body = _post(f"{server}/evidence/bundle", b"{}")
+    assert status == 422
 
     assert _post(f"{server}/nope", b"")[0] == 404
     assert _get(f"{server}/stats")["tagged"] == 1

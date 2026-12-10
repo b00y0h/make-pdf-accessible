@@ -45,6 +45,8 @@ so requests and responses carry bytes and small JSON only.
     POST /audit/export/urls       {tenant_id, month} -> 15-minute download links
     POST /evidence/inspect        {evidence_prefix} -> the stored manifest and the
                                   result of checking its signature and files
+    POST /evidence/bundle         {evidence_prefix} -> the pack as a zip with the
+                                  public key and a README, for offline checking
     GET  /stats                   tag-page requests in flight now and at most
     POST /stats/reset             reset the counters (local tests)
 
@@ -109,6 +111,7 @@ MAX_BODY_BYTES = 512 * 1024 * 1024
 EvidenceHandler = Callable[[dict[str, Any]], dict[str, Any]]
 EvidenceInspector = Callable[[str], dict[str, Any]]
 EvidenceExtender = Callable[[str, datetime], dict[str, Any]]
+EvidenceBundler = Callable[[str], bytes]
 # POST /audit/export/{part,finish,urls}: the monthly audit export (evidence/audit_export.py).
 AuditExportHandler = Callable[[str, dict[str, Any]], dict[str, Any]]
 # POST /keys/{generate,decrypt}: SSE-C data keys for R2 (mpa_pipeline.datakeys).
@@ -175,6 +178,7 @@ def load_evidence() -> (
         EvidenceInspector,
         EvidenceExtender,
         AuditExportHandler | None,
+        EvidenceBundler,
     ]
     | None
 ):
@@ -198,6 +202,10 @@ def load_evidence() -> (
         result: dict[str, Any] = service.inspect(prefix)
         return result
 
+    def bundler(prefix: str) -> bytes:
+        result: bytes = service.bundle(prefix)
+        return result
+
     def extender(prefix: str, retain_until: datetime) -> dict[str, Any]:
         result: dict[str, Any] = service.extend(prefix, retain_until)
         return result
@@ -218,7 +226,7 @@ def load_evidence() -> (
 
         audit = audit_export
 
-    return handler, inspector, extender, audit
+    return handler, inspector, extender, audit, bundler
 
 
 class PipelineApp:
@@ -232,6 +240,7 @@ class PipelineApp:
         evidence: EvidenceHandler | None = None,
         evidence_inspector: EvidenceInspector | None = None,
         evidence_extender: EvidenceExtender | None = None,
+        evidence_bundler: EvidenceBundler | None = None,
         audit_export: AuditExportHandler | None = None,
         data_keys: DataKeyHandler | None = None,
         describer: Describer | None = None,
@@ -244,6 +253,7 @@ class PipelineApp:
         self.evidence = evidence
         self.evidence_inspector = evidence_inspector
         self.evidence_extender = evidence_extender
+        self.evidence_bundler = evidence_bundler
         self.audit_export = audit_export
         self.data_keys = data_keys
         self.stats = Stats()
@@ -458,6 +468,14 @@ class PipelineApp:
             raise RequestError("INVALID_INPUT", "evidence_prefix must be a string")
         return self.evidence_inspector(prefix)
 
+    def bundle_evidence(self, body: bytes) -> bytes:
+        if self.evidence_bundler is None:
+            raise RequestError("EVIDENCE_NOT_CONFIGURED", "evidence is not installed")
+        prefix = _json(body).get("evidence_prefix")
+        if not isinstance(prefix, str):
+            raise RequestError("INVALID_INPUT", "evidence_prefix must be a string")
+        return self.evidence_bundler(prefix)
+
     def extend_evidence(self, body: bytes) -> dict[str, Any]:
         if self.evidence_extender is None:
             raise RequestError("EVIDENCE_NOT_CONFIGURED", "evidence is not installed")
@@ -615,6 +633,10 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, app.run_evidence(body))
                 elif parts.path == "/evidence/inspect":
                     self._send_json(HTTPStatus.OK, app.inspect_evidence(body))
+                elif parts.path == "/evidence/bundle":
+                    self._send(
+                        HTTPStatus.OK, app.bundle_evidence(body), "application/zip"
+                    )
                 elif parts.path == "/evidence/extend":
                     self._send_json(HTTPStatus.OK, app.extend_evidence(body))
                 elif parts.path in DATA_KEY_ROUTES:
@@ -674,6 +696,7 @@ def build_app() -> PipelineApp:
         evidence=loaded[0] if loaded else None,
         evidence_inspector=loaded[1] if loaded else None,
         evidence_extender=loaded[2] if loaded else None,
+        evidence_bundler=loaded[4] if loaded else None,
         audit_export=loaded[3] if loaded else None,
         data_keys=keys.handle if keys else None,
     )

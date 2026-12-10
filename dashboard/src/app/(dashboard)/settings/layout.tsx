@@ -12,6 +12,7 @@ const TABS = [
   { href: '/settings/billing', label: 'Plan and usage' },
   { href: '/settings/api-keys', label: 'API keys' },
   { href: '/settings/integrations', label: 'Integrations' },
+  { href: '/settings/audit', label: 'Audit log' },
 ];
 
 export default function SettingsLayout({

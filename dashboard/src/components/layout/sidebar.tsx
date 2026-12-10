@@ -59,8 +59,8 @@ const sidebarItems = [
     icon: ClipboardList,
   },
   {
-    title: 'Alt Text Review',
-    href: '/alt-text',
+    title: 'Review',
+    href: '/review',
     icon: ImageIcon,
   },
   {

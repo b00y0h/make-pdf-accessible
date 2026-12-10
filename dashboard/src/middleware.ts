@@ -12,6 +12,7 @@ const protectedRoutes = [
   '/admin',
   '/upload',
   '/alt-text',
+  '/review',
   '/inventory',
   '/triage',
   '/plan',

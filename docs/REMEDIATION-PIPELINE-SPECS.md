@@ -283,6 +283,8 @@ Nothing validates the produced file; nothing durable records the result. Target:
 
 ## Spec 6 — Bedrock alt text and semantic QA with confidence, review items and workbench API
 
+**Status:** Workbench built (2026-12-10). The review API is in the pipeline Worker (`workers/pipeline/src/review.ts`: `GET /v1/review`, `GET /v1/review/summary`, `POST /v1/review/{id}` with `approve`, `edit` or `reject`, which needs `review:write` and sets `documents.status = verified` once the current job has no open items); the screen is the dashboard's `/review`, and `/alt-text` redirects to it. An edited alt text is recorded in `review_items.resolution` only: writing it back into the PDF and the evidence pack is still to do, and the screen says so. The post-merge QA step is not built yet.
+
 ### Problem
 
 `services/functions/alt_text/main.py` is a mock; `services/worker/src/pdf_worker/aws/bedrock.py` has a real client but no confidence or structured output; no review model. Target: one Bedrock service used by the per-page describe step and the post-merge QA step, writing `qa/elements.jsonl` and `review_items`.

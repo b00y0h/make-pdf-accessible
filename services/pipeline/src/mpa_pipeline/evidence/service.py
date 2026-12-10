@@ -23,8 +23,10 @@ Configuration (environment):
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
+import zipfile
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -258,9 +260,68 @@ class EvidenceService:
             "ok": signature_valid and not mismatched and not missing,
         }
 
+    def bundle(self, prefix: str) -> bytes:
+        """The stored pack as one zip, for the customer to keep and check offline.
+
+        Holds the signed manifest, its signature, every pack file the store
+        holds, the signer's public key and a README saying how to check them.
+        Entries under ``artifacts/`` live in R2 and are not included: their
+        SHA-256 in the manifest matches the files the customer downloads.
+        Refuses a pack whose manifest or signature is missing.
+        """
+        if not prefix or not prefix.endswith("/") or ".." in prefix.split("/"):
+            raise EvidenceError("INVALID_REQUEST", "prefix must be a pack prefix")
+        try:
+            manifest_bytes = self.store.get(prefix + MANIFEST)
+            signature = self.store.get(prefix + SIGNATURE)
+        except StoreError as error:
+            raise EvidenceError("STORE_FAILED", str(error)) from error
+        if manifest_bytes is None or signature is None:
+            raise EvidenceError("NOT_FOUND", f"no complete pack at {prefix}")
+        manifest = EvidenceManifest.model_validate_json(manifest_bytes)
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr(MANIFEST, manifest_bytes)
+            archive.writestr(SIGNATURE, signature)
+            archive.writestr("public-key.pem", self.signer.public_key_pem())
+            for entry in manifest.entries:
+                if entry.path.startswith(ARTIFACTS) or ".." in entry.path.split("/"):
+                    continue
+                try:
+                    body = self.store.get(prefix + entry.path)
+                except StoreError as error:
+                    raise EvidenceError("STORE_FAILED", str(error)) from error
+                if body is not None:
+                    archive.writestr(entry.path, body)
+            archive.writestr(
+                "README.txt",
+                BUNDLE_README.format(
+                    algorithm=self.signer.algorithm,
+                    key=manifest.signing_key_arn or self.signer.key_id,
+                ),
+            )
+        return buffer.getvalue()
+
     def handle(self, body: Mapping[str, Any]) -> dict[str, Any]:
         result: dict[str, Any] = self.create(self.parse(body)).model_dump(mode="json")
         return result
+
+
+BUNDLE_README = """Evidence pack
+
+manifest.json   lists every file of the pack with its SHA-256 and size.
+manifest.sig    is the signature over manifest.json ({algorithm}, key {key}).
+public-key.pem  is the public half of that key.
+
+To check the pack:
+1. Verify manifest.sig over manifest.json with public-key.pem, for example
+   openssl dgst -sha256 -verify public-key.pem -signature manifest.sig manifest.json
+2. Compare the SHA-256 of each file here with its entry in manifest.json.
+3. Entries under artifacts/ are the documents themselves (the fixed PDF or web
+   page). Download them from your dashboard and compare their SHA-256 too.
+
+The stored copy is locked against change until its retention date.
+"""
 
 
 def _sha256(data: bytes) -> str:
