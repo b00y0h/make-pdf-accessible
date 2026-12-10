@@ -108,7 +108,7 @@ export function Header({ title }: HeaderProps) {
             <Button
               variant="ghost"
               className="relative h-8 w-8 rounded-full"
-              aria-label="Your account menu"
+              aria-label={`${getUserInitials()}, your account menu`}
             >
               <Avatar className="h-8 w-8">
                 <AvatarFallback>{getUserInitials()}</AvatarFallback>

@@ -64,7 +64,7 @@ function DomainRow({
   return (
     <li className="space-y-3 rounded-md border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold">{domain.domain}</h4>
+        <h3 className="font-semibold">{domain.domain}</h3>
         <span className="text-sm">
           {domain.verified ? 'Verified' : 'Not verified yet'}
         </span>
@@ -139,13 +139,13 @@ function ConnectionCard({
   return (
     <li className="space-y-3 rounded-md border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-semibold">
+        <h3 className="font-semibold">
           {connection.name}{' '}
           <span className="text-sm font-normal text-muted-foreground">
             {connection.protocol.toUpperCase()}, new people join as{' '}
             {connection.jitRole}
           </span>
-        </h4>
+        </h3>
         <span className="text-sm">{connection.enabled ? 'On' : 'Off'}</span>
       </div>
       <p className="text-sm">Give your identity team these details:</p>

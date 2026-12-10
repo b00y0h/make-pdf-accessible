@@ -37,23 +37,24 @@ export function AdminSidebar() {
   };
 
   return (
-    <div className="flex flex-col w-64 bg-gray-800">
+    <aside aria-label="Admin" className="flex flex-col w-64 bg-gray-800">
       {/* Logo */}
       <div className="flex items-center justify-center h-16 px-4 bg-gray-900">
-        <h1 className="text-white text-lg font-semibold">
+        <p className="text-white text-lg font-semibold">
           Make PDF Accessible admin
-        </h1>
+        </p>
       </div>
 
       {/* Navigation */}
       <div className="flex-1 flex flex-col pt-5 pb-4 overflow-y-auto">
-        <nav className="mt-5 flex-1 px-2 space-y-1">
+        <nav aria-label="Admin sections" className="mt-5 flex-1 px-2 space-y-1">
           {navigation.map((item) => {
             const isCurrent = pathname === item.href;
             return (
               <Link
                 key={item.name}
                 href={item.href}
+                aria-current={isCurrent ? 'page' : undefined}
                 className={classNames(
                   isCurrent
                     ? 'bg-gray-900 text-white'
@@ -101,6 +102,7 @@ export function AdminSidebar() {
           </div>
           <div className="mt-2">
             <button
+              type="button"
               onClick={logout}
               className="w-full text-left text-xs text-gray-400 hover:text-white"
             >
@@ -109,6 +111,6 @@ export function AdminSidebar() {
           </div>
         </div>
       </div>
-    </div>
+    </aside>
   );
 }

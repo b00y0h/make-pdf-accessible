@@ -36,8 +36,10 @@ function Stat({
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardDescription>{label}</CardDescription>
-        <CardTitle className="text-3xl">{value.toLocaleString()}</CardTitle>
+        <CardTitle className="text-sm font-normal tracking-normal text-muted-foreground">
+          {label}
+        </CardTitle>
+        <p className="text-3xl font-semibold">{value.toLocaleString()}</p>
       </CardHeader>
       <CardContent>
         <p className="text-sm text-muted-foreground">{help}</p>

@@ -117,7 +117,7 @@ export function ApiKeys() {
           create.mutate();
         }}
       >
-        <h3 className="font-semibold">Make a key</h3>
+        <h2 className="font-semibold">Make a key</h2>
         <div className="space-y-1">
           <Label htmlFor={nameId}>Name</Label>
           <Input

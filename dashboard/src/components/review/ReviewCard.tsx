@@ -65,14 +65,14 @@ export function ReviewCard({
       className="space-y-3 rounded-md border p-4 focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <h3 id={headingId} className="font-semibold">
+        <h2 id={headingId} className="font-semibold">
           {REVIEW_KINDS[item.kind] ?? item.kind}
           {item.page ? `, page ${item.page}` : ''}
           <span className="font-normal text-muted-foreground">
             {' '}
             in {item.document_title || 'Untitled document'}
           </span>
-        </h3>
+        </h2>
         <span className="text-sm text-muted-foreground">
           {STATUS_LABELS[item.status] ?? item.status}
           {open ? `, ${confidenceText(item.confidence)}` : ''}

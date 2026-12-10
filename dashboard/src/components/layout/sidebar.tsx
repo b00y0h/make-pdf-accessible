@@ -89,7 +89,8 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
   const pathname = usePathname();
 
   return (
-    <div
+    <aside
+      aria-label="Main"
       className={cn(
         'relative flex h-screen flex-col border-r bg-background transition-all duration-300',
         isCollapsed ? 'w-16' : 'w-64'
@@ -113,13 +114,20 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-2 p-4">
+      <nav aria-label="Sections" className="flex-1 space-y-2 p-4">
         {sidebarItems.map((item) => {
           const Icon = item.icon;
-          const isActive = pathname === item.href;
+          const isActive =
+            pathname === item.href || pathname.startsWith(`${item.href}/`);
 
           return (
-            <Link key={item.href} href={item.href}>
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={isActive ? 'page' : undefined}
+              aria-label={isCollapsed ? item.title : undefined}
+              className="block rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
               <div
                 className={cn(
                   'flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors hover:bg-accent hover:text-accent-foreground',
@@ -127,7 +135,7 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
                   isCollapsed && 'justify-center'
                 )}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4" aria-hidden="true" />
                 {!isCollapsed && <span>{item.title}</span>}
               </div>
             </Link>
@@ -140,14 +148,16 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
         variant="ghost"
         size="icon"
         onClick={onToggle}
+        aria-label={isCollapsed ? 'Expand the menu' : 'Collapse the menu'}
+        aria-expanded={!isCollapsed}
         className="absolute -right-3 top-6 h-6 w-6 rounded-full border bg-background shadow-md hover:bg-accent"
       >
         {isCollapsed ? (
-          <ChevronRight className="h-3 w-3" />
+          <ChevronRight className="h-3 w-3" aria-hidden="true" />
         ) : (
-          <ChevronLeft className="h-3 w-3" />
+          <ChevronLeft className="h-3 w-3" aria-hidden="true" />
         )}
       </Button>
-    </div>
+    </aside>
   );
 }
