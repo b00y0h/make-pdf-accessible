@@ -819,9 +819,6 @@ jobs:
           # Build dashboard
           pnpm --filter=accesspdf-dashboard run build
 
-          # Build web
-          pnpm --filter=web run build
-
       - name: Verify Docker builds
         run: |
           # Test that Docker images can be built

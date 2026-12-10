@@ -33,6 +33,8 @@ permissions:
 env:
   NODE_VERSION: '24'
   PYTHON_VERSION: '3.11'
+  # The marketing site's static export, as `pnpm --filter mpa-marketing start` serves it.
+  APP_URL: http://127.0.0.1:3100
   # pnpm/action-setup reads the pnpm version from packageManager in package.json.
 
 jobs:
@@ -55,26 +57,20 @@ jobs:
 
       - name: Install dependencies and build
         run: |
-          cd web
-          pnpm install --frozen-lockfile
-          pnpm build
-
-      - name: Install accessibility testing tools
-        run: |
-          cd web
-          pnpm add --save-dev @axe-core/cli pa11y lighthouse axe-playwright
+          pnpm install --frozen-lockfile --filter mpa-marketing...
+          pnpm --filter mpa-marketing build
 
       - name: Start application for testing
         run: |
-          cd web
-          pnpm start &
+          # Serves the static export (apps/marketing/out) on $APP_URL.
+          pnpm --filter mpa-marketing start &
           APP_PID=$!
           echo "APP_PID=$APP_PID" >> $GITHUB_ENV
 
           # Wait for application to start
           echo "Waiting for application to start..."
           for i in {1..30}; do
-            if curl -f http://localhost:3000 >/dev/null 2>&1; then
+            if curl -f "$APP_URL" >/dev/null 2>&1; then
               echo "Application is ready"
               break
             fi
@@ -85,12 +81,8 @@ jobs:
       - name: Run axe-core accessibility scan
         id: axe-scan
         run: |
-          cd web
-
           echo "Running axe-core accessibility scan..."
-          npx axe http://localhost:3000 --save ../axe-results.json --tags wcag2a,wcag2aa,wcag21aa || echo "axe_failed=true" >> $GITHUB_OUTPUT
-
-          cd ..
+          npx --yes @axe-core/cli "$APP_URL" --save axe-results.json --tags wcag2a,wcag2aa,wcag21aa || echo "axe_failed=true" >> $GITHUB_OUTPUT
 
           if [ -f axe-results.json ]; then
             AXE_VIOLATIONS=$(jq '.violations | length' axe-results.json 2>/dev/null || echo "0")
@@ -117,12 +109,8 @@ jobs:
       - name: Run pa11y accessibility scan
         id: pa11y-scan
         run: |
-          cd web
-
           echo "Running pa11y accessibility scan..."
-          npx pa11y http://localhost:3000 --reporter json --standard WCAG2AA > ../pa11y-results.json || echo "pa11y_failed=true" >> $GITHUB_OUTPUT
-
-          cd ..
+          npx --yes pa11y "$APP_URL" --reporter json --standard WCAG2AA > pa11y-results.json || echo "pa11y_failed=true" >> $GITHUB_OUTPUT
 
           if [ -f pa11y-results.json ]; then
             PA11Y_ISSUES=$(jq '. | length' pa11y-results.json 2>/dev/null || echo "0")
@@ -140,12 +128,8 @@ jobs:
       - name: Run Lighthouse accessibility audit
         id: lighthouse-scan
         run: |
-          cd web
-
           echo "Running Lighthouse accessibility audit..."
-          npx lighthouse http://localhost:3000 --only-categories=accessibility,best-practices --output=json --output-path=../lighthouse-results.json --chrome-flags="--headless --no-sandbox" || echo "lighthouse_failed=true" >> $GITHUB_OUTPUT
-
-          cd ..
+          npx --yes lighthouse "$APP_URL" --only-categories=accessibility,best-practices --output=json --output-path=lighthouse-results.json --chrome-flags="--headless --no-sandbox" || echo "lighthouse_failed=true" >> $GITHUB_OUTPUT
 
           if [ -f lighthouse-results.json ]; then
             LIGHTHOUSE_A11Y_SCORE=$(jq '.lhr.categories.accessibility.score * 100' lighthouse-results.json 2>/dev/null || echo "0")
@@ -449,21 +433,20 @@ jobs:
 
       - name: Build application
         run: |
-          cd web
-          pnpm install --frozen-lockfile
-          pnpm build
+          pnpm install --frozen-lockfile --filter mpa-marketing...
+          pnpm --filter mpa-marketing build
 
       - name: Start application for performance testing
         run: |
-          cd web
-          pnpm start &
+          # Serves the static export (apps/marketing/out) on $APP_URL.
+          pnpm --filter mpa-marketing start &
           APP_PID=$!
           echo "APP_PID=$APP_PID" >> $GITHUB_ENV
 
           # Wait for application to start
           echo "Waiting for application to start..."
           for i in {1..30}; do
-            if curl -f http://localhost:3000 >/dev/null 2>&1; then
+            if curl -f "$APP_URL" >/dev/null 2>&1; then
               echo "Application is ready"
               break
             fi
@@ -475,7 +458,7 @@ jobs:
         id: lighthouse-performance
         run: |
           echo "Running Lighthouse performance audit..."
-          npx lighthouse http://localhost:3000 --only-categories=performance --output=json --output-path=lighthouse-performance.json --chrome-flags="--headless --no-sandbox" || echo "lighthouse_failed=true" >> $GITHUB_OUTPUT
+          npx --yes lighthouse "$APP_URL" --only-categories=performance --output=json --output-path=lighthouse-performance.json --chrome-flags="--headless --no-sandbox" || echo "lighthouse_failed=true" >> $GITHUB_OUTPUT
 
           if [ -f lighthouse-performance.json ]; then
             PERFORMANCE_SCORE=$(jq '.lhr.categories.performance.score * 100' lighthouse-performance.json 2>/dev/null || echo "0")
@@ -505,16 +488,16 @@ jobs:
       - name: Analyze bundle size
         id: bundle-analysis
         run: |
-          cd web
+          cd apps/marketing
 
           echo "Analyzing bundle size..."
 
-          # Check if .next directory exists
-          if [ -d ".next" ]; then
+          # The static export's assets
+          if [ -d "out/_next/static" ]; then
             # Get bundle sizes
-            TOTAL_SIZE=$(du -sh .next/static 2>/dev/null | cut -f1 || echo "N/A")
-            JS_SIZE=$(find .next/static -name "*.js" -exec du -ch {} + 2>/dev/null | tail -1 | cut -f1 || echo "N/A")
-            CSS_SIZE=$(find .next/static -name "*.css" -exec du -ch {} + 2>/dev/null | tail -1 | cut -f1 || echo "N/A")
+            TOTAL_SIZE=$(du -sh out/_next/static 2>/dev/null | cut -f1 || echo "N/A")
+            JS_SIZE=$(find out/_next/static -name "*.js" -exec du -ch {} + 2>/dev/null | tail -1 | cut -f1 || echo "N/A")
+            CSS_SIZE=$(find out/_next/static -name "*.css" -exec du -ch {} + 2>/dev/null | tail -1 | cut -f1 || echo "N/A")
 
             echo "total_bundle_size=$TOTAL_SIZE" >> $GITHUB_OUTPUT
             echo "js_bundle_size=$JS_SIZE" >> $GITHUB_OUTPUT

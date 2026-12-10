@@ -154,7 +154,7 @@ commits can pass locally and then fail CI.
 - Existing checks:
   - Marketing: Playwright + axe on every route, `pnpm --filter mpa-marketing build && pnpm --filter mpa-marketing test:a11y` (`apps/marketing/tests/a11y.spec.ts`; required via `marketing-checks`); Lighthouse budgets in `marketing-site.yml` (`npx --yes @lhci/cli@0.14.x autorun --config=lighthouserc.json` in `apps/marketing`, on the built `out/`).
   - Pipeline output: the remediation plan PDF must pass veraPDF PDF/UA-1 (`services/pipeline/scripts/plan_pdf_check.py`, required via `pipeline-containers`); HTML exports are validated with axe-core + vnu (`services/pipeline/validator-html`).
-  - CI `compliance-check.yml` (PRs touching `apps/marketing/**` or `services/api/**`): still builds `web/`, which is gone, so it fails; don't treat it as a gate.
+  - CI `compliance-check.yml` (PRs touching `apps/marketing/**` or `services/api/**`, and weekly): axe-core CLI, pa11y and Lighthouse against the marketing site's static export on `http://127.0.0.1:3100`. Not a required check.
   - Lint: `eslint-config-next/core-web-vitals` (Next's `jsx-a11y` subset) in dashboard and marketing.
   - Dashboard: no committed axe test; PR #293 fixed an axe audit run by hand on every page. Sign-in pages in `workers/auth`: none.
 - Browser scan: yes. `@playwright/test` and `@axe-core/playwright` are in the root `node_modules`; `workers/auth` has its own `playwright`. Browsers may need `pnpm exec playwright install chromium`.
@@ -169,7 +169,7 @@ off — no `@sentry/*`, `sentry_sdk`, `Sentry.init`, `SENTRY_DSN`, `.sentryclirc
 ## Rules that bite
 
 - `workers/*` and `infra/alchemy` are not in the pnpm workspace: root `pnpm install`, `pnpm -r` and `pnpm --filter` never reach them. Install and test inside each folder with `--ignore-workspace`, and commit that folder's own `pnpm-lock.yaml` after a dependency change.
-- Filter by package name, not folder: `pnpm --filter web` (still in `required-checks.yml` build-verification) matches nothing and silently succeeds; root `dev:web` now runs the marketing site.
+- Filter by package name, not folder: `pnpm --filter <folder>` that matches no package silently succeeds. Root `dev:web` now runs the marketing site.
 - Workflow compatibility: never rename or drop a `remediate` or `crawl` Workflow step, and never add a required step parameter; running instances resume on new code by step name. Keep old names (or list them under `retired` in `workflow-contract.json`), make new parameters optional, read older step-result shapes too (`docs/LOCAL-PIPELINE.md` "Deploys never fail running work").
 - Constants mirrored across languages must change together: `workers/pipeline/src/keys.ts` ↔ `mpa_pipeline.storage.keys`, `src/recipe.ts` ↔ `mpa_pipeline.recipe`, `HTML_BUILDER_VERSION` in `wrangler.jsonc` ↔ `mpa_pipeline/exports/html.py`, and `wrangler.jsonc` vars (limits, crons, rate limits, page concurrency) ↔ `infra/alchemy/src/platform/pipeline.ts` / `src/config.ts`.
 - Every new table needs forced row-level security; `db-tests` fails on any table without it. Every Postgres transaction from a Worker sets `app.tenant_id` first (`workers/pipeline/src/db.ts`).
