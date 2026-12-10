@@ -7,6 +7,8 @@
 
 **Update 2026-12-06 (ADR-0013):** hosting moved to Cloudflare with a serverless AWS slice. Compute, orchestration, object storage, events, secrets and the web tier run on Cloudflare (Workers, Workflows, Containers, R2, Queues, Secrets Store); the database is a managed PostgreSQL service reached through Hyperdrive; AWS keeps KMS, the Object-Locked evidence and audit-export buckets, Bedrock, SES, IAM Roles Anywhere, CloudTrail and, if ADR-0007 is accepted, Cognito. There is no VPC or NAT. Sections 3, 4, 5 and 7 are rewritten for this. Sections 1 and 2 are the 2026-10-11 audit and still describe the AWS design they found; read Step Functions as the `remediate` Workflow, Lambda and Fargate as Containers, Aurora and DynamoDB as Postgres, S3 (except evidence) as R2, ABAC session tags as prefix-scoped R2 credentials, EventBridge and SQS as Queues, and Secrets Manager as Secrets Store.
 
+**Update 2026-12-10:** section 7 was rewritten against the code on `main`, after the remediation pipeline, the auth Worker (ADR-0007, accepted 2026-12-07 as BetterAuth on Workers), evidence packs, per-tenant keys and the marketing Worker landed in dev and staging. It opens with a one-line status per ADR. Sections 1 to 5 are kept as the plan was written; where they disagree with section 7, section 7 is current.
+
 ## How this plan was produced
 
 Each ADR, plus the ADR set as a document set, was audited against the repository: every clause of each Decision section, every follow-up, and every item in the spec that implements it was traced to code, Terraform, workflows or documents, and given a status. A second reviewer then tried to refute each status by re-reading the code, and a third looked for clauses the first had missed. The verified result is 618 items across the twelve subjects. This plan carries the substantive ones; the per-item evidence is not committed.
@@ -144,156 +146,167 @@ None of these waits on anything but a pull request.
 
 ## 6. Work already in flight elsewhere
 
-So that nobody repeats it:
-
-- **Merged on `main` during this audit:** the PR-plan skip until a plan role exists (82), the scoped roles in the rollback workflows (83), the secret-scope documentation (84), the pre-commit Black alignment (85, 90), the branch-permission test (86), Danger's pytest detection (87, 88), `develop` and pull-request trust limited to dev's OIDC roles (91), the rollback workflow inputs (93). Items 82, 84 and 91 close three ADR-0010 gaps; the plan role itself still has no Terraform.
-- **Open:** pull request 94 (health-check Lambda payload). A session titled "Stop prod CI roles trusting develop and PRs" is also open; pull request 91 already did this, so that session should confirm nothing remains rather than re-do it.
-- **Not in flight anywhere:** every item in sections 4 and 5 other than the CI clean-up. No session or branch is implementing the pipeline, database, identity, evidence or tenancy decisions.
+As of 2026-12-10, the only open pull request on this plan's work is #305 (`feature/us-jurisdiction`: a binding US jurisdiction for staging and prod R2, ADR-0013). Unmerged branches: `feature/google-tag-manager`, `feature/lead-email-alerts`, `feature/microsoft-oidc-prototype` (ADR-0007 Prototype 2, waiting on Entra tenants) and `fix/mount-alt-text-router`. Several open Dependabot pull requests target `services/worker` and `services/functions/*`, which are retired; close them. The 2026-10-11 list this section held is in git history.
 
 ## 7. Remaining work by ADR
 
-Each list names what is not done. Items marked **owner** need the owner; items marked **blocked** wait on another step.
+Rewritten 2026-12-10 against `main` (after #305 opened). Each ADR says in one line what has landed, then lists what is not done. Items marked **owner** need the owner; **blocked** waits on another step; **deploy** is built and tested locally but not switched on in deployed stages. The 2026-12-07 version of this section is in git history.
+
+| ADR  | Where it stands on 2026-12-10                                                                                                     |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 0001 | Mostly built: ingest, content-addressed keys, `artifact_index` and cache hits, `/v1/jobs`, Accessible Links, scheduled re-crawls  |
+| 0002 | Built and running on staging; open: load test, alerts, the validator and engine Containers                                         |
+| 0003 | Furthest behind: only the `fake` and in-house engines exist; PDFix and Adobe wait on procurement                                   |
+| 0004 | Built; signed, locked packs on in dev and staging only; prod at launch                                                            |
+| 0005 | Built: triage, `html_first`, HTML export and validation, publish-back for WordPress and Drupal                                     |
+| 0006 | Done except the rollback action and Neon console settings                                                                         |
+| 0007 | Rewritten and accepted 2026-12-07 (BetterAuth on Workers); core built, a few SAML and invitation features open                    |
+| 0008 | Layers 1, 3 and 4 built; layer 2's prefix-scoped credentials no longer apply                                                      |
+| 0009 | Marketing Worker live in production with the PDF check; lead-capture vendors, WAF managed rules and content slices open          |
+| 0010 | CI clean-up and `stacks/org.ts` done; cross-account roles and the ADR's record open                                               |
+| 0011 | Bedrock client, per-page alt text and review built; deployed stages still use stub alt text; QA, metering and eval open           |
+| 0012 | Done                                                                                                                              |
+| 0013 | Platform live in dev and staging, marketing in prod; the rest of prod, data residency (#305 in flight) and paperwork open         |
 
 ### ADR-0001: on-demand remediation, content-hash cache
 
-- Define the recipe fingerprint in Spec 5 (section 2.1) and amend the PRD lines that still say `profile_engine`.
-- Ingest in the API: streamed SHA-256, page count, text-layer and size detection, file-signature and ClamAV checks, encrypted-PDF rejection, quota check after the cache lookup. Decide whether `User.org_id` serves as the tenant until Enterprise Spec 1 lands.
-- Content-addressed storage: `originals/{tenant}/{sha256}.pdf` with an idempotent move on a cache miss; artifacts and evidence under the `{tenant}/{sha256}/{recipe}` prefixes; every writer updated.
-- `artifact_index` table (unique on tenant, sha256 and recipe, in Postgres) and the cache-hit path: a job with `cache_hit = true` that links the existing artifacts, references the original job's evidence pack, emits `job.completed` and never creates a Workflow instance; cache hits unmetered and unbilled.
-- `POST /v1/jobs` (source `s3` or `url`, `profile`, `idempotency_key`, `cache_hit` in the response), `GET /v1/jobs/{id}`, cancel; the API creates the Workflow instance with `profile` and `tenant_id`; connector uploads stop minting a fresh id per call.
-- Accessible Link (Spec 7): `GET /v1/links/{tenant}/{hash}`, the resolver (hash to source URL from inventory, hourly freshness check, index lookup, job start on miss), the accessible preparing page, the edge Worker's rate-limited route, the `a11y.` domain, `ACCESSIBLE_LINK_*` settings, streaming from R2, per-tenant hit analytics. **Blocked** on Inventory Spec 1.
-- Scheduled backlog runs with `auto_enqueue_policy` defaulting to none; SHA-256 as the change detector on re-crawl. **Blocked** on Inventory Specs 1, 2 and 6.
-- Tests: cache-key derivation; "cache hit returns without a Workflow instance"; Spec 5 acceptance 2 on the same bytes and recipe.
-- Document the key in a CI-generated `openapi.yaml` with a drift check.
-- Decide artifact delete semantics under shared keys (**owner**).
-- API access: `artifact_index` reads, R2 presigning and creating `remediate` Workflow instances.
+Landed: SHA-256, signature and encrypted-PDF checks at ingest with the quota checked after the cache lookup (`workers/pipeline/src/api.ts`); tenant-prefixed, content-addressed keys (`keys.ts`, `mpa_pipeline/storage/keys.py`); `artifact_index` and the cache-hit path, unmetered (`allowance.ts`); `POST`/`GET /v1/jobs` with `cache_hit`; the Accessible Link route, resolver, preparing page and `LINK_LIMITER` (`links.ts`); scheduled re-crawls with drift counts (`schedules.ts`); recipe golden tests and the same-bytes cache test (`tests/test_remediate_local.py`); document deletion with a certificate (`deletions.ts`).
+
+- Ingest: stream the hash instead of reading the whole body; ClamAV (or decide it is not needed); page count and text layer are detected at split, not ingest (record that as the decision or move it).
+- `/v1/jobs`: sources `s3`/`url`, `idempotency_key` (the table exists, the API does not use it), cancel.
+- Accessible Link: the `a11y.` domain, `ACCESSIBLE_LINK_*` settings, the hourly freshness check, per-tenant hit analytics.
+- Scheduled backlog runs: `auto_enqueue_policy` (default none) and starting jobs from a re-crawl; today re-crawls only count drift.
+- `openapi.yaml` still describes the legacy FastAPI only: generate it for the jobs API in CI with a drift check.
+- **Owner:** confirm the delete semantics `deletions.ts` implements (files and cache entry removed, certificate issued) and record them in the ADR.
 
 ### ADR-0002: page-parallel Cloudflare Workflows with Containers (amended by ADR-0013)
 
-- `services/pipeline` (Spec 2) first.
-- `containers.ts`: Container applications `engine-pdfix`, `validator-verapdf`, `pipeline` and `ocr` (instance types, max instances, `sleepAfter`).
-- `page_tasks` and `artifact_index` Postgres tables; `pageConcurrencyByTier` defaults; the batch size resolved per job from the tenant's `plan_limits.page_concurrency`.
-- Split: single-page PDFs under `{tenant_id}/pages/{job_id}/` in the R2 `pages` bucket.
-- `workers/pipeline/src/remediate.ts`: split, page batches (OCR when the page has no text layer, tag in `engine-pdfix`, describe in `pipeline`, a caught failure writing `page_tasks.status = failed`), then merge, validate, QA, exports, evidence, notify; retries twice with backoff; 120-second page timeout; `partial` when pages fail; steps pass R2 keys only. `html_first` skips tag, merge and veraPDF.
-- Merge step in the engine Container; the adapter's `merge` sets `/Lang`, `/Title` and XMP metadata.
-- The OCR Container (OCRmyPDF and Tesseract) on per-page input, writing `ocr_confidence`; Textract and `services/functions/ocr` retired.
-- R2 temporary credentials minted per job and scoped to the tenant prefix; the parent token held only by the Workflow.
-- The `job-events` Queue, its consumer Worker and the `job_events` table that feeds `timeline.jsonl`.
-- Entry points: dashboard upload, `/v1/jobs`, connectors, Accessible Link and the scheduler all create a `remediate` Workflow instance.
-- A local `alchemy dev` integration test with the fake engine on a 40-page fixture; a page that always fails yields `partial`.
-- Alerts on Workflow failures, Container errors and queue backlog; the orphan `state_machine_definition.json` removed.
-- Load test at 1,000 concurrent page steps in staging. **Blocked** on the staging deploy.
-- Decide whether to keep an engine Container warm for single-page on-demand requests once cold start is measured.
-- The 500-page fan-out spike before building on Workflows (ADR-0002 follow-up).
-- Retire the worker, Redis and v1 (Spec 9) last.
+Landed: `services/pipeline`; the `remediate` Workflow (split, OCR, tag, describe, merge, validate, evidence, finish; `partial`; failed pages in `page_tasks`; R2 keys only between steps); `page_tasks` and concurrency from `plan_limits.page_concurrency`; the `pages` bucket; OCRmyPDF per page inside the `pipeline` Container; the `job-events` Queue, consumer and `job_events` table; every entry point except the scheduler creates an instance (dashboard, API, connectors, links); the 40-page and `partial` tests; `stalled.ts`; a 1,500-page job on staging and the deploy survival gate (`docs/LOCAL-PIPELINE.md`), which stand in for the 500-page fan-out spike; Celery, Redis and `services/functions` retired (`2b615e1`, `c6f6b08`).
+
+- **Deploy:** the `validator-verapdf` and `validator-html` Containers are not in `infra/alchemy/src/platform/pipeline.ts`, so deployed jobs record validation as `not_run`. Fix the version drift at the same time: the Worker's `VALIDATOR_VERSION` is `1.28.1` (pipeline.ts, `wrangler.jsonc`), the image pins `1.30.4`.
+- Alerts on Workflow failures, Container errors and queue backlog (none yet).
+- Load test at 1,000 concurrent page steps in staging (no longer blocked: staging exists). Write up the 1,500-page run as the spike record.
+- `timeline.jsonl` is built from the Workflow's run record, not `job_events`: decide which is canonical.
+- The scheduler as an entry point (see ADR-0001's backlog runs).
+- Decide whether to keep an engine Container warm once PDFix cold start is measured (**blocked** on ADR-0003).
+- Retire the v1 FastAPI (`services/api`) once the public routes move, or record that it stays as the public `api` Container.
+- Rename `docs/adr/0002-page-parallel-step-functions.md` (the title already changed).
+- No longer applies: R2 temporary credentials per job (Containers hold no storage access), merge in the engine Container, "`html_first` skips tag and merge", the 120-second page timeout (steps use 5 and 10 minutes; record it in Spec 5).
 
 ### ADR-0003: pluggable engine, PDFix first, veraPDF, Adobe second
 
-- Spec 1 "Truth" and Spec 2 (`EngineAdapter`, `FakeEngine`, models, contract tests, `mypy --strict`, CI and Makefile wiring on Python 3.11; the root `pyproject.toml` targets 3.9 and is not strict today).
-- The profile registry (`pdf_ua1_standard`, `pdf_ua2_math`, `html_first`, `forms`) fixing engine, veraPDF flavour and XMP part; a tenant-level engine override for A/B evaluation.
-- PDFix adapter and `engine-pdfix` Container (licence from Secrets Store, never logged or baked into the image), entrypoints returning results to the Workflow, which updates `page_tasks` and sends `page.tagged`. **Blocked** on the licence.
-- veraPDF image with a pinned version and an MPL-2.0 notice (System-tier dedicated accounts redistribute it), `validate_task.py`, the Workflow's validate step.
-- Adobe Auto-Tag adapter (whole-document call, so `tag_page` batches) with credentials in Secrets Store. **Blocked** on an Adobe quote.
-- Container images (`engine-pdfix`, `validator-verapdf`, `validator-html`, `ocr`, `pipeline`, `crawler`) pushed to Cloudflare's registry; the build matrix, which today does not even build the existing processing Lambdas; the workflow rename in Spec 9.
-- `jobs.engine`, `engine_version` and `validator_version` persisted; engine name and version in the recipe and in `evidence.json.job`.
-- Per-engine, per-class accuracy on the eval set; merge-fidelity measurement before committing to single-page units.
-- **Owner:** the PDFix outreach, quote, addendum, evaluation licence and activation model for ephemeral containers; counsel's review; the cost-model licence line recomputed after the quote.
-- Retire or guard the in-house `tagger` service and the pikepdf tagging comments that contradict "no in-house tagger".
+Landed: the engine registry with `fake` and the in-house hybrid engine (`mpa_pipeline/engines/`, `docs/INHOUSE-ENGINE.md`), `mypy --strict` on 3.11 in `required-checks.yml`; the four profiles (`workers/pipeline/src/profiles.ts`); the veraPDF image and the Workflow's validate step; engine, engine version and validator version persisted and in the recipe and `evidence.json`; the tagging eval with a committed baseline in CI.
+
+- **Owner, in progress:** PDFix. The call on 2026-12-10 gave verbal quotes; the written pricing sheet and licence clause 4(e) are awaited, counsel has not reviewed, and PDFix starts a 30-day enterprise trial on 2026-12-27 (ADR-0003 *Procurement status*).
+- PDFix adapter and `engine-pdfix` Container, licence from Secrets Store (**blocked** on the licence; buildable against the trial from 2026-12-27); Adobe Auto-Tag adapter (**blocked** on the quote; free-tier credentials not yet in Secrets Store).
+- A tenant-level engine override for A/B evaluation (today `ENGINE_NAME` and `COMPARE_ENGINES` are per environment; deployed stages run `fake`).
+- veraPDF: deploy it (ADR-0002) and add the MPL-2.0 notice for redistribution.
+- Per-class accuracy on the eval set and merge-fidelity measurement, once PDFix runs.
+- Build `engine-pdfix` and `ocr` images if they stay separate; `ci.yml` builds only `api`.
+- Amend the ADR: the in-house engine contradicts "no in-house tagger"; record it as a prototype and fallback, or retire it.
+- Root `pyproject.toml` still targets py39, and `ci.yml` runs `mypy … || true`.
 
 ### ADR-0004: the signed, immutable evidence pack
 
-- The evidence assembler in the `pipeline` Container, with Roles Anywhere credentials: lists artifacts, reads validator and QA outputs, hashes every artifact, writes `evidence.json` and `timeline.jsonl`, signs `manifest.json` with `kms:Sign`, writes to the evidence bucket with per-tenant `ObjectLockRetainUntilDate`.
-- `evidence.v1.json`: `validators[]` (veraPDF, axe, Nu), `failed_pages`, per-page OCR confidence with pages under 0.80 flagged, `artifacts[]` with hashes, `document`, `job` with engine, validator, per-role model ids and prompt versions, `review`, `cost`; a changelog and golden-file regression rule.
-- `kms.ts`: the RSA-3072 `SIGN_VERIFY` key; `evidence.ts`: the `pdf_evidence` S3 bucket (the evidence stays on AWS, ADR-0013) with Object Lock enabled, `var.evidence_object_lock_mode`, `var.evidence_retention_days = 1095`, a named operator path holding `s3:BypassGovernanceRetention` in dev and staging and no pipeline role holding it; the `pdf_accessible` comments that claim to hold evidence corrected.
-- `verify.py` and the public key published for offline verification; unit tests with a local RSA key; acceptance 3 rewritten (section 2.1).
-- The evidence step in the Workflow; `document.evidence_written` on the `job-events` Queue; `evidence_packs` and `artifacts` rows; `evidence_url` on `/v1/jobs`; `GET /v1/documents/{id}/evidence` as JSON and as a tagged, validated PDF (which then falls under the ACR).
-- Status derived from the pack: `remediated` on a pack, `verified` on reviewer sign-off written as a new manifest version with the prior pack retained (**blocked** on ADR-0007 for a stable reviewer identity).
-- Cache hits reference the original job's pack; `partial` lists the failed pages.
-- Per-tenant retention through `PATCH /v1/tenants/me`, validated 1 to 7 years, increase-only; tombstoning on deletion; the `audit_exports` bucket and monthly export; cross-region replication of the evidence bucket; a tenant-wide conformance report from aggregated packs.
-- Spec 1's removal of every hand-set score, including the dashboard's client-side fallbacks and the `notify`, `tagger` and `validator` canned outputs.
-- The marketing sample that said "Retained for 7 years" is done: it now reads "Retained for the period you choose" (`apps/marketing/src/components/EvidenceRecord.tsx`, the ADR-0009 run's U9). **Owner:** counsel's confirmation of the retention default.
+Landed: the assembler, KMS signing and Object Lock writes (`mpa_pipeline/evidence/`), on in dev and staging (`3843605`); `verify.py` and the public key in the evidence zip; the evidence e2e job in CI; `evidence_packs` and `artifacts` rows; `remediated` and `verified` with reviewer sign-off as a new revision (`review.ts`, migration `0025`); per-tenant retention 1 to 7 years, increase-only, extended to stored packs (`retention.ts`); deletion certificates; the Object Lock audit-export bucket and monthly export (`auditexport.ts`); the conformance report as JSON and CSV (`reports.ts`).
+
+- **Deploy:** prod at launch (the bucket is in compliance mode, which cannot be undone; section 4 step 16).
+- `evidence.v1.json`: per-page OCR confidence with low pages flagged (today low-confidence pages go to the review queue at `OCR_REVIEW_CONFIDENCE` 0.85), a `cost` block, a schema changelog and golden-file tests.
+- A named operator path holding `s3:BypassGovernanceRetention` in dev and staging.
+- `document.evidence_written` on the Queue, `evidence_url` on jobs, `GET /v1/documents/{id}/evidence` as JSON and as a tagged PDF.
+- Cache hits do not reference the original job's pack (`getEvidencePack(job.id)` returns nothing on a hit).
+- Cross-region replication of the evidence bucket; the conformance report as a tagged PDF.
+- Remove the last score fields: `services/api/app/routes/client.py` (`overall_score`, `accessibility_score`) and the `scores` type in `dashboard/src/lib/api.ts`.
+- Publish the public key outside the zip (for example on the trust page).
+- **Owner:** counsel's confirmation of the retention default.
 
 ### ADR-0005: HTML first
 
-- The triage rules engine and its `pipeline` Container entrypoint (Inventory Specs 1 and 3): versioned `rules/v1.yaml`, `convert_html` for text-heavy web documents, `remediate_pdf` for forms, print-fidelity and long or complex documents, a new layout-heavy rule, `R-STEM-01` routing math to review, classification through `BEDROCK_MODEL_CLASSIFY` that supplies features but never the decision, degradation to `unknown` on a Bedrock failure, `estimated_cost_cents` from the price list, one test per rule. **Blocked** on the inventory schema.
-- Overrides: per document as an append-only decision row with history; per site as a default profile and publish policy applied ahead of `R-HTML-01` (the specs only define the per-document override today).
-- The `html_first` profile in the registry and its branch in the Workflow.
-- The HTML path: the builder moved to `services/pipeline/exports` and fed real structure (today the worker discards its output and feeds it a mock), unit tests, heading-level normalisation, captions, one canonical template; the `validator-html` Container (Playwright axe plus `vnu.jar`) called by the Workflow's validate step; `validator/axe.json` and `validator/html-validator.json` in the pack; a CI job over fixture HTML; `HTML_BUILDER_VERSION` as the recipe component.
-- Publish-back (Integrations): `connectors` and `publications` tables and routes, signed `job.completed` webhooks with one agreed signature format, the WordPress plugin creating jobs through `/v1/jobs`, a draft page from the HTML artifact, the 301 redirect through the plugin's rewrite rule or the Redirection API, the original kept as a download, the inventory row set to `remediated`, the HTTP redirect check from our side, the Drupal module, a Playground e2e suite.
-- The Accessible Link serving the HTML artifact for `html_first`; the public pdf-check estimate for both paths; the `/triage` and `/plan` views; `plan.pdf` through the HTML-first exporter passing veraPDF.
+Landed: the triage rules engine (`services/triage`, `rules/v1.yaml`) run after each crawl; per-document append-only `triage_decisions`; the `html_first` profile and Workflow branch; the HTML builder with `HTML_BUILDER_VERSION` in the recipe and `validator-html` (axe and Nu) results in the pack; connectors, publications, signed webhooks, the WordPress plugin (draft page, 301, Playground e2e) and the Drupal module; the Accessible Link serving HTML; the public check page; the dashboard `/triage` and `/plan` views; `plan.pdf` checked by veraPDF in CI.
+
+- A per-site default profile and publish policy applied ahead of `R-HTML-01` (connectors' `config.publish` does not feed triage).
+- Set the inventory row to `remediated` on publish (not found).
+- Confirm the public check gives the estimate for both paths.
 - The HTML template's ACR and MathML with the STEM slice (**owner** for the QA lead).
 - **Owner:** the WordPress.org account and SVN secrets.
 
 ### ADR-0006: managed PostgreSQL system of record (amended by ADR-0013)
 
-- Provider chosen: Neon (6 December 2026), recorded in ADR-0006 and ADR-0013.
-- Enterprise Spec 1 (step 5) and Spec 2 (step 6) in full (Spec 1 is rewritten for Hyperdrive and connection pools; the Data API is gone), with a dev seed instead of a Mongo migration script, `audit_log` created once, `opensearch.tf` instead of the deleted `vpc.tf`, and `postgres-auth` kept until Spec 3 removes BetterAuth.
-- Removal scope wider than Spec 2 names: `client_registrations`, `ai_feedback`, `ai_calibration`, the `quota_*` collections and the dashboard's Mongo users; the grep in acceptance 1 extended to `packages/`, `scripts/`, `docker-compose.yml` and `*.env.example`; every DynamoDB caller removed; `DOCUMENTDB_SETUP.md` deleted; the DocumentDB layers and OpenSearch alarm removed; the `db-migration-rollback` action, which runs Alembic in a directory that has none, made real.
-- A pooled engine with per-transaction tenant context for the API and pipeline Containers; Hyperdrive for Workers.
-- Migrations run per environment at deploy time; 35-day PITR in prod, deletion protection and `pgvector` from the provider.
-- The retired resources (DocumentDB, OpenSearch, the old tables) are gone from the code: the Terraform platform root was removed unapplied (ADR-0012), so nothing needs destroying.
+Landed: Neon; `services/db` migrations `0001` to `0026` run at deploy (`infra-ci.yml`); Hyperdrive with per-transaction tenant context; Mongo, DynamoDB and DocumentDB code removed.
 
-### ADR-0007: Cognito identity (on hold)
+- `.github/actions/db-migration-rollback` still runs Alembic in `services/api`: point it at `services/db` or delete it.
+- **Owner:** 35-day PITR and deletion protection in prod on Neon; decide whether `pgvector` is needed (no migration enables it).
 
-- Prototype 1's remaining tests: signed `AuthnRequest`s, IdP-initiated sign-in, certificate rollover, single logout; `RESULTS.md` updated.
-- Prototype 2: a pull request for `feature/microsoft-oidc-prototype` under the owner's rules; tests T1 to T6 once the Entra tenants exist (**owner**).
-- Prototypes 3 (domain verification and enforced SSO) and 4 (WorkOS Directory Sync into `memberships`) when their tables exist.
-- The ADR revision per the research's twelve changes: title; Essentials tier (the current pool's `advanced_security_mode = ENFORCED` needs Plus); tenant and role resolved from `memberships` on every request, never from claims; `user_identities` instead of `users.cognito_sub`; DNS-verified domains and Microsoft `tid` binding; enforced SSO through a pre-sign-up denial and an `idp` claim; the SAML profile (self-hosted SP metadata, persistent NameID, AES-CBC, InCommon presets, signed requests); one-day refresh tokens for SSO tenants and revocation on membership removal; small-office and K-12 providers; SCIM bought per deal; quotas (1,000 identity providers per pool, four custom domains per region) and exit; an issuer allow-list for reversibility. Correct the stale Context: Prisma is gone, HS256 is validated in shared code, the worker and three functions rather than the API, the pool is unused by anything, five login paths exist (BetterAuth, the dashboard's Mongo login, the in-memory `/v1/auth`, API keys, the dashboard shared secret), and Prototype 2 is scaffolded rather than in progress.
-- Then Enterprise Spec 3 (step 13): `cognito.tf` rewrite, hosted-UI PKCE client (the current client allows direct password flows), the custom `auth.` domain, the two triggers, the JWKS validator everywhere including the worker, `tenants`, members and SSO routes with the `cognito_sso` service, TOTP for `owner`, `admin` and `billing`, the role matrix, BetterAuth, HS256 and `DASHBOARD_INTERNAL_SECRET` removed, the dashboard's direct database reads removed, `openapi.yaml`'s `BetterAuthJWTBearer` replaced, e2e rewritten for the hosted UI with a mock OIDC provider in CI, an SSO operations runbook, the LTI tool's separate OIDC flow (LTI launches never create Cognito users).
-- **Owner:** the identity direction; Entra tenants and the production app registration; WorkOS, Google, Clever, ClassLink and InCommon decisions; the identity-provider quota at launch; destroying the prototype pool afterwards.
+### ADR-0007: sign-in on BetterAuth in a Cloudflare Worker (accepted 2026-12-07)
+
+The Cognito plan this section used to carry is superseded. Landed: `workers/auth` with BetterAuth, per-tenant SAML and OIDC, identifier-first sign-in, DNS-verified domains, just-in-time membership, enforced SSO, roles, IdP-initiated sign-in off and signed assertions required, 24-hour sessions, sessions ended on member removal, TOTP for privileged password users, `GET /v1/session` over a service binding, the platform admin screen; the dashboard signing in through it with Members, SSO, API keys and Billing pages; the Keycloak browser e2e in required checks; the Alchemy resource.
+
+- Invitations for people who have not signed in yet.
+- Encrypted SAML assertions; scheduled IdP metadata refresh; SP key rotation with both certificates published; passkeys.
+- Remove HS256 and `DASHBOARD_INTERNAL_SECRET` from `services/api` and `services/shared/auth.py`, the shared secret in `dashboard/src/lib/dashboard-api-proxy.ts`, and `BetterAuthJWTBearer` from `openapi.yaml`.
+- Pin samlify directly (it arrives through `@better-auth/sso`).
+- Fix the stale header comment in `infra/alchemy/src/platform/auth.ts`.
+- **Owner:** Entra test tenants (Prototype 2); SCIM or WorkOS bought per deal.
 
 ### ADR-0008: pooled multi-tenancy
 
-- Layer 1 lands with Enterprise Spec 1: RLS with `force` on every tenant-scoped table (including the inventory tables), `app_rw` on its own secret, per-transaction `SET LOCAL` from the shared transaction helper, the CI policy check, `test_rls.py` run as a non-superuser and covering signed URLs, search and exports; tenant resolution from memberships and API keys until ADR-0007 lands; a `tenant_id` that exists at all (the services carry only an optional `org_id` today).
-- Layer 2: the canonical key layout and shared key-builder; R2 temporary credentials scoped to the tenant prefix for every Container, the crawler included; a test that fails on any R2 call building a key by hand.
-- Layer 3: tier keys and per-System-tenant keys with `kms:EncryptionContext:tenant_id` conditions, `tenants.kms_key_arn`, SSE-C with per-object data keys wrapped by those keys and stored on the object's row, rotation.
-- Layer 4: `plan_limits` and `usage_meters` on the product tiers replacing the `free`/`basic`/`pro`/`enterprise` tiers in `quota_enforcement.py`; HTTP 402 with `upgrade_url` at the page cap; the crawler stopping at its page cap; the Workflow's page batch size from the tenant tier.
-- RLS on the pipeline-state tables (`page_tasks`, `artifact_index`, `crawl_frontier`), which now live in Postgres and fall under layer 1.
-- The dedicated-deployment runbook (a Cloudflare account and an AWS account), and the decision whether a System tenant's accounts are ours or the customer's, when the first such deal arrives.
-- The marketing security page's present-tense claims about per-tier keys and enforced isolation are done: they are qualified as design commitments to confirm in security review (the ADR-0009 run's U9). The layers above stay open.
+Landed: layer 1, forced RLS on every tenant table including `page_tasks`, `artifact_index` and `crawl_frontier`, `mpa-db check-rls` in CI and isolation tests as `app_rw`; layer 2's shared key-builders; layer 3, per-tier KMS keys with the `tenant_id` context condition and SSE-C with wrapped per-object keys (`objectkeys.ts`, migration `0023`); layer 4, `plan_limits`, the 402 at the free cap, wait-or-pay queuing, the crawler cap and concurrency by tier.
+
+- A test that fails on any R2 key built by hand.
+- Confirm the isolation tests cover signed URLs, search and exports.
+- `upgrade_url` in the 402 body.
+- Provision a per-System-tenant key when the first deal arrives; the dedicated-deployment runbook (**owner**: whose accounts).
+- No longer applies: prefix-scoped R2 credentials (Containers hold no storage access); tenant resolution "until ADR-0007 lands".
 
 ### ADR-0009: marketing site (amended by ADR-0013: served by a Cloudflare Worker)
 
-- **Owner:** the zone move to Cloudflare, the Cloudflare tokens in `prod-web` and `staging-web`, `prod-web` required reviewers and main-only branches.
-- The marketing Worker with static assets, `_headers`, WAF managed rules and custom domains (Deployment Spec 11), then retire the CloudFront preview, its bucket, the web-deploy role and the `StaticSite` construct.
-- The `/v1/public/{site-report,leads,pdf-check}` routes and the pilot and contact forms are done: the routes are scaffolded and off by default (#115, #119; `PUBLIC_*_ENABLED` off, a `CAPTCHA_PROVIDER` stub, in-memory rate limits), and both forms announce their submitting state (this run's U6). Still open: a durable rate limiter before the routes are enabled in production, and which proxy hop to trust before `PUBLIC_LEADS_ENABLED` goes on (both from `services/api/app/routes/public.py`); CAPTCHA and CRM forwarding (**owner** for vendors); email templates; which bucket takes the public PDF-check upload, and where its CORS lives after ADR-0013.
-- Spec 6: retire `web/`, `web-ci.yml`, the `web_assets` bucket and `aws_cloudfront_distribution.web`, and remove or repoint `/v1/demo/*`, once `/check` is live.
-- Testing gaps are done by this run except one. The post-deploy smoke test asserts CSP, `X-Frame-Options`, the `www` 301 and the 404 (U3); Lighthouse runs the mobile preset on all 14 routes with error-level thresholds and a 150 KiB home-page script budget (U5, re-scoped with the owner), and gates deploys for prod builds only (U11); unit tests cover the forms, the calculator and the banned-phrase checker (U7). Still open: the header assertions pass against the Worker only once Spec 11 adds `apps/marketing/public/_headers`.
-- Content slices M2 to M5: lead capture, resources and SEO (MDX pipeline; a scheduled rebuild if a CMS is adopted), the trust centre's legal pages, status page and ACR as a tagged PDF validated in CI, the accuracy page from monthly eval publication, case studies; the IA routes the redesign dropped or the PRD updated to the 13 routes shipped.
-- Environment-scoped values, `noindex` and required checks are done by this run: each `NEXT_PUBLIC_*` value comes from a per-environment `MARKETING_<NAME>_<ENV>` variable (U3), non-production hosts are `noindex` (U4), and `marketing-checks` is in `required-checks.yml` (U8).
-- The present-tense claims the site made about capabilities that do not exist yet (veraPDF validation, the Accessible Link, publish-back with redirects, SSO on Campus and System, enforced RLS and per-tenant keys, signed packs, 7-year retention, US-only residency, per-path prices) are qualified (this run's U9): features read as planned or at launch; security, residency, SSO and retention read as design commitments to confirm in security review; the evidence sample reads "Retained for the period you choose"; a managed database provider is listed among subprocessors; the FERPA addendum and HECVAT Full stay planned per `docs/LEGAL-REVIEW.md` L3 and L4. Still open: counsel's items in `docs/LEGAL-REVIEW.md` L1, L2, L7, L10, L13 and L19 (**owner**).
-- The `marketing-preview` root is recorded in the ADR's Follow-ups (its own role, no WAF, no custom domain, `workflow_dispatch` from any branch), with a pointer in Spec 5 (done by this run's U10). ADR-0013 settles whether it is destroyed: it retires once the Workers site serves dev (Spec 11).
+Landed: the marketing Worker with static assets and per-environment headers generated by infra; prod custom domain and `www` redirect; scanner-blocking WAF rules (`stacks/zone.ts`); CloudFront, the preview and `StaticSite` retired; the edge Worker's trusted client IP; the public-check upload bucket and CORS in R2; `web/` and `web-ci.yml` retired (`049906d`, #300), with the site and its PDF check live in production; `/pilot` and four resource articles; 24 routes.
+
+- **Owner:** confirm required reviewers and main-only branches on `prod-web`.
+- WAF managed rules (only custom rules exist).
+- Lead capture: a durable rate limiter before more than one `api` Container runs; CAPTCHA (stub) and CRM forwarding (**owner** for vendors); email templates.
+- Remove or repoint `/v1/demo/*` (`services/api/app/main.py`).
+- Content slices: status page, ACR as a tagged PDF validated in CI, `/accuracy` (blocked on ADR-0011's eval), case studies; an MDX pipeline if a CMS is adopted.
+- **Owner:** counsel's items in `docs/LEGAL-REVIEW.md` (L1, L2, L7, L10, L13, L19).
 
 ### ADR-0010: accounts, state and CI roles
 
-- **Owner:** the Cloudflare `nonprod` and `prod` accounts and scoped tokens; the first root applies (no network since ADR-0013), the prod bootstrap and account layer, the GitHub environments and secrets, the plan role ARN, the management-account work for SCPs and the organisation trail, Identity Center confirmation.
-- Infrastructure (Alchemy since ADR-0012; the plan role, per-environment state access and the legacy role clean-up are done): `infra/alchemy/stacks/org.ts` with OUs, the three SCPs and an organisation trail; cross-account support and observability roles; a security account when SOC 2 starts.
-- Workflows: delete the static-key `deploy-staging` and `deploy-production` jobs in `ci.yml` and `release.yml`; fix the `infra-ci.yml` needs/if chain; drop `release/*` from `staging.yml` (staging's roles do not trust tags); retire `policies/infrastructure-policy.json`.
-- Spec 4 acceptance 2 end to end: a pull request plans against dev, a push to `main` applies to prod behind `prod-infrastructure`.
-- Documentation: `README.md`'s static-key example; `SECRETS.md`'s old secret names (the Terraform README and OIDC guide were replaced by `infra/alchemy/README.md` and `GITHUB_OIDC_SETUP.md` in ADR-0012); `workflows/README.md`'s "no long-lived credentials" line, false until the jobs above are deleted.
-- Record in the ADR: the OIDC-only partial account-layer apply, the quota case outcomes, the per-environment role sets, the `ci.yml`/`release.yml` deletion, and the amendment rule the owner chooses.
+Landed: static-key deploy jobs removed from `ci.yml` and `release.yml`; `staging.yml` and `policies/infrastructure-policy.json` gone; the `infra-ci.yml` chain fixed (`1792e04`, `#303`); `stacks/org.ts` with SCPs and an organisation trail; the Roles Anywhere CA and staging setup.
+
+- Cross-account support and observability roles; OUs (`org.ts` adopts the root and moves no accounts); a security account when SOC 2 starts.
+- Delete the leftover `.github/workflows/policies/*.json`.
+- Docs: the static AWS keys in `README.md`'s `.env` example; old secret names (`S3_BUCKET_WEB_*`, `CLOUDFRONT_DISTRIBUTION_ID_*`) in `.github/workflows/SECRETS.md`.
+- Record in the ADR: the partial applies, quota outcomes, per-environment role sets, the `ci.yml`/`release.yml` deletion and the amendment rule.
+- Replace Spec 4 acceptance 2 ("a push to `main` applies to prod"): deploys are manual dispatch from `main` behind `<env>-infrastructure`.
+- **Owner:** prod account setup, GitHub environments and secrets, Identity Center.
 
 ### ADR-0011: Claude on Bedrock
 
-- The client wrapper over `AnthropicBedrock` with Roles Anywhere credentials, `BEDROCK_REGION`, per-role `BEDROCK_MODEL_*` settings in the infrastructure config (`infra/alchemy/src/config.ts`), Container environments and local config, optional AI Gateway routing with payload logging off, a US-profile assertion, structured outputs, per-role effort and thinking, retries bounded for throughput quotas, token metering including thinking tokens, usage written to `jobs.cost_breakdown` and later `usage_meters`.
-- Versioned prompts: `alt_text.v1`, `qa.v1`, `classify.v1`, `structure.v1`.
-- The `alt_text` rewrite (per-page figure crops, `confidence`, `decorative`, `long_description`, `qa/elements.jsonl`), the new `qa` entrypoint with the sampling caps, `review_items` under `QA_CONFIDENCE_THRESHOLD`, the `/v1/review` routes and workbench, the `alt-text` page redirect.
-- Replace the three hard-coded Claude 3.5 ids (`structure/services.py`, the worker's `bedrock.py` and config, `search.py`), fix the `total_tokens` bug, remove the single `BEDROCK_MODEL_ID` from the worker docs; a CI grep guard against model-id literals.
-- IAM: on the Roles Anywhere `pipeline` role (the old `model/` ARNs and `Resource = "*"` grant were in Terraform that was never ported), inference-profile ARNs plus foundation-model ARNs in every US-profile region; `bedrock:ApplyGuardrail`; the Guardrail resource and version variable.
-- The `pipeline` Container image with the `describe`, `qa`, `triage` and `evidence` entrypoints, and its build-matrix entry.
-- Model id and prompt version in the recipe and in `evidence.json.job`.
-- The eval set by P1, a nightly regression run, monthly publication to `/accuracy`, a non-inferiority margin, a model-changes log, the Sonnet step-down decided per role.
-- Decide the `structure` Lambda's role and the Titan embeddings scope (the inference-profile-only IAM would cut them off).
-- **Owner:** the dev and prod Bedrock access cases; the Mantle re-check.
-- No network path to build: Containers reach bedrock-runtime over the public endpoint with SigV4 credentials from Roles Anywhere.
+Landed: the `AnthropicBedrock` client with Roles Anywhere credentials, `BEDROCK_REGION`, optional AI Gateway with payload logging off, the US-profile assertion, structured output, effort and refusal fallback (`mpa_pipeline/describe/`); per-page alt text with confidence, decorative and long description; `review_items`, the `/v1/review` routes, the workbench and alt text written back into the PDF; IAM for inference profiles, US foundation models and `ApplyGuardrail`; model ids and prompt versions in the recipe and evidence.
+
+- **Deploy:** `ALT_TEXT_MODE` is `stub` in every deployed stage.
+- Token metering including thinking tokens into `jobs.cost_breakdown` and `billing_usage`.
+- Prompts `qa.v1`, `classify.v1` and `structure.v1` as files (only `alt_text.v1.md` exists); the `qa` entrypoint, sampling caps and `QA_CONFIDENCE_THRESHOLD`; a triage entrypoint in the image.
+- The Guardrail resource and version variable.
+- Remove the Claude 3.5 id and the `total_tokens` bug in `services/api/app/routes/search.py`; add the CI grep guard; decide the Titan embeddings call in `routes/embeddings.py` (profile-only IAM does not cover it).
+- Move the per-role `BEDROCK_MODEL_*` values from `platform/pipeline.ts` to `src/config.ts`.
+- The alt-text and QA eval set, nightly regression, monthly `/accuracy`, the non-inferiority margin, the model-changes log, the Sonnet step-down per role.
+- AI Gateway signing (open in `describers.py`).
+- **Owner:** dev and prod Bedrock access; the Mantle re-check.
+
+### ADR-0012: Alchemy
+
+Done. `infra/step-functions/` is pre-ADR-0013 leftover and can be deleted.
 
 ### ADR-0013: hybrid Cloudflare and AWS hosting
 
-- Deployment Spec 11: `@alchemy.run/cloudflare` at the pinned version, the Cloudflare provider layer, the account stack without a network, Roles Anywhere, the R2 buckets, the marketing Worker, CI tokens, local development with `alchemy dev`.
-- The four spikes (section 5): Workflow fan-out, Roles Anywhere from a Worker and a Container, `AnthropicBedrock` through AI Gateway, PDFix activation in a sleeping Container.
-- The data-residency check: which placement controls keep Workers, Containers and R2 processing and storage in the US; the HECVAT and security-whitepaper answer written from it.
-- Subprocessors list, DPA and whitepaper updated for Cloudflare and the database provider.
-- **Owner:** the Cloudflare accounts and tokens; the zone move from DNSimple; the Roles Anywhere CA; the database provider account; closing the Lambda and Fargate quota requests.
+Landed: Deployment Spec 11 (`@alchemy.run/cloudflare` pinned, account stack without a network, Roles Anywhere, R2 with a location hint, Workers for marketing, API, pipeline, auth and dashboard, `alchemy dev`); Roles Anywhere from a Container proven by KMS sealing in dev and staging; the zone on Cloudflare; Cloudflare and Neon on the subprocessors page.
+
+- Data residency: a binding R2 jurisdiction for staging and prod is in flight (#305); then Container placement, and the HECVAT and whitepaper answer (legal item L13).
+- The spikes still open: AI Gateway signing; PDFix activation in a sleeping Container (**blocked** on the licence).
+- DPA and security whitepaper for Cloudflare and Neon.
+- Production deploy of the platform, API, pipeline and auth stacks (section 4 step 16); the marketing site is already live.
+- **Owner:** the Neon account and plan for prod; closing the old Lambda and Fargate quota requests.
 
 ## 8. Documentation changes
 

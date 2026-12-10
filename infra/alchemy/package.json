@@ -27,5 +27,10 @@
     "@types/node": "^24.19.0",
     "typescript": "5.9.3",
     "vitest": "^5.0.2"
+  },
+  "pnpm": {
+    "patchedDependencies": {
+      "@alchemy.run/cloudflare@2.0.0-beta.88": "patches/@alchemy.run__cloudflare@2.0.0-beta.88.patch"
+    }
   }
 }

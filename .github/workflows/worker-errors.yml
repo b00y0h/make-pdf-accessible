@@ -1,0 +1,67 @@
+name: Recent Worker errors (nonprod)
+
+# Prints the error-level log lines a dev or staging Worker wrote recently, from Workers Logs
+# (the sandbox where changes are built cannot reach workers.dev or the dashboard). Each line is
+# cut to 400 characters. Never prod: this repository is public, and so are its Actions logs.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment (nonprod only)'
+        required: true
+        type: choice
+        options:
+          - dev
+          - staging
+      worker:
+        description: 'Worker, without the prefix: pipeline, auth, api, edge'
+        required: true
+        type: choice
+        options:
+          - pipeline
+          - auth
+          - api
+          - edge
+      minutes:
+        description: 'How far back to look, in minutes (at most 1440)'
+        required: true
+        default: '60'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  errors:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}-infrastructure
+    steps:
+      - name: Query Workers Logs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SERVICE: pdf-accessibility-${{ inputs.environment }}-${{ inputs.worker }}
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          case "$MINUTES" in ''|*[!0-9]*) echo "::error::minutes must be a number"; exit 1 ;; esac
+          [ "$MINUTES" -le 1440 ] || MINUTES=1440
+          to=$(( $(date +%s) * 1000 )); from=$(( to - MINUTES * 60000 ))
+          body=$(jq -n --arg s "$SERVICE" --argjson from "$from" --argjson to "$to" '{
+            queryId: "worker-errors", view: "events", limit: 100,
+            timeframe: { from: $from, to: $to },
+            parameters: { filters: [
+              { key: "$metadata.service", operation: "eq", type: "string", value: $s },
+              { key: "$metadata.level", operation: "eq", type: "string", value: "error" }
+            ] }
+          }')
+          curl -sS -X POST \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/observability/telemetry/query" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
+            --data "$body" > out.json
+          if [ "$(jq -r .success out.json)" != true ]; then jq -c '.errors' out.json; exit 1; fi
+          jq -r '(.result.events.events // [])[]
+            | [(.timestamp / 1000 | todate),
+               ((.["$metadata"].error // .["$metadata"].message // (.source | tostring)) | tostring | .[0:400])]
+            | @tsv' out.json
+          echo "events: $(jq '(.result.events.events // []) | length' out.json)"

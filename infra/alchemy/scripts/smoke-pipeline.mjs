@@ -184,7 +184,13 @@ const waitFor = async (path, pick, done, minutes) => {
     // A crawl from an earlier smoke test is still running; follow it.
     status = 202;
   }
-  if (check(status === 202, "POST /v1/sites/:id/crawls", `HTTP ${status}`)) {
+  if (
+    check(
+      status === 202,
+      "POST /v1/sites/:id/crawls",
+      status === 202 ? `HTTP ${status}` : `HTTP ${status} ${JSON.stringify(json).slice(0, 300)}`,
+    )
+  ) {
     const crawl = await waitFor(
       `/v1/crawls/${json.crawl.id}`,
       (body) => body.crawl,
@@ -211,7 +217,14 @@ const waitFor = async (path, pick, done, minutes) => {
     "content-type": "application/pdf",
     "x-filename": "smoke.pdf",
   });
-  if (check(status === 202 || status === 200, "POST /v1/jobs", `HTTP ${status}`)) {
+  let detail = `HTTP ${status}`;
+  if (status !== 202 && status !== 200) {
+    // A job whose Workflow did not start keeps the cause in its error; the newest job is it.
+    const recent = await call("GET", "/v1/jobs");
+    const newest = (recent.json.jobs ?? recent.json.items ?? [])[0];
+    detail += ` ${JSON.stringify(json).slice(0, 200)} newest job error: ${JSON.stringify(newest?.error ?? null).slice(0, 600)}`;
+  }
+  if (check(status === 202 || status === 200, "POST /v1/jobs", detail)) {
     const job = await waitFor(
       `/v1/jobs/${json.id ?? json.job?.id}`,
       (body) => body,

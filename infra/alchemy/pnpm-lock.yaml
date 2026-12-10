@@ -4,13 +4,18 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@alchemy.run/cloudflare@2.0.0-beta.88':
+    hash: arukfloz32fskdtrr34suhbmcy
+    path: patches/@alchemy.run__cloudflare@2.0.0-beta.88.patch
+
 dependencies:
   '@alchemy.run/aws':
     specifier: 2.0.0-beta.88
     version: 2.0.0-beta.88(@effect/platform-node@4.2.0)(alchemy@2.0.0-beta.88)(effect@4.2.0)
   '@alchemy.run/cloudflare':
     specifier: 2.0.0-beta.88
-    version: 2.0.0-beta.88(@cloudflare/workers-types@5.20261203.1)(@effect/platform-node@4.2.0)(@types/node@24.19.4)(alchemy@2.0.0-beta.88)(effect@4.2.0)(typescript@5.9.3)(vite@8.4.1)
+    version: 2.0.0-beta.88(patch_hash=arukfloz32fskdtrr34suhbmcy)(@cloudflare/workers-types@5.20261203.1)(@effect/platform-node@4.2.0)(@types/node@24.19.4)(alchemy@2.0.0-beta.88)(effect@4.2.0)(typescript@5.9.3)(vite@8.4.1)
   '@effect/platform-node':
     specifier: 4.2.0
     version: 4.2.0(effect@4.2.0)(redis@6.4.0)
@@ -125,7 +130,7 @@ packages:
       - typescript
     dev: false
 
-  /@alchemy.run/cloudflare@2.0.0-beta.88(@cloudflare/workers-types@5.20261203.1)(@effect/platform-node@4.2.0)(@types/node@24.19.4)(alchemy@2.0.0-beta.88)(effect@4.2.0)(typescript@5.9.3)(vite@8.4.1):
+  /@alchemy.run/cloudflare@2.0.0-beta.88(patch_hash=arukfloz32fskdtrr34suhbmcy)(@cloudflare/workers-types@5.20261203.1)(@effect/platform-node@4.2.0)(@types/node@24.19.4)(alchemy@2.0.0-beta.88)(effect@4.2.0)(typescript@5.9.3)(vite@8.4.1):
     resolution: {integrity: sha512-YR+0G8gTVP0+EzOhCFvztT71CRb/IQacrKhlFBuyFT+/z52R2lSNqK5BxKQQwubKuFHxw1tI4wnAno1ekRkKsA==}
     peerDependencies:
       '@alchemy.run/frontend-frameworks': 2.0.0-beta.88
@@ -175,6 +180,7 @@ packages:
       - proxy-agent
       - typescript
     dev: false
+    patched: true
 
   /@alchemy.run/docker@2.0.0-beta.88(alchemy@2.0.0-beta.88)(effect@4.2.0):
     resolution: {integrity: sha512-VeqIrlSOIberjzFm0ZvOMYXr2XO+aVDkKDDBjN5JLOLD2U8nkHYg5Mm0Ks9QFU8a0mFiHNFrnhhcJJgvYSS8Pw==}

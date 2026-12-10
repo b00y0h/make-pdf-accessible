@@ -226,8 +226,19 @@ export const PipelineWorker = (
     // redeploys keep it; replacing it would make every stored secret unreadable.
     const webhookKek = yield* Random('WebhookKek', { bytes: 32 });
 
+    // Customer data stays in env.jurisdiction where one is set (config.ts).
+    const where = env.jurisdiction
+      ? { jurisdiction: env.jurisdiction }
+      : ({} as const);
+    // Not the Workflows yet: a Workflow in a jurisdiction is only found through a binding that
+    // names it, and Alchemy beta.88 (and the Cloudflare SDK under it) can't put `jurisdiction`
+    // on a Worker's workflow binding. Bound without it, create() answers workflow.not_found,
+    // so every crawl and job failed to start on staging. The Workflows hold step results and
+    // job parameters (file names, page counts); PDFs and outputs stay in R2 in the jurisdiction.
+    // Add `...where` back once the binding carries the jurisdiction.
     const jobEvents = yield* Cloudflare.Queues.Queue('JobEvents', {
       name: `${prefix}-job-events`,
+      ...where,
     });
 
     const worker = yield* Cloudflare.Worker('Pipeline', {
@@ -235,10 +246,19 @@ export const PipelineWorker = (
       main: repoPath('workers/pipeline/src/index.ts'),
       compatibility: { date: COMPATIBILITY_DATE, flags: ['nodejs_compat'] },
       env: {
-        INCOMING: Cloudflare.R2.Bucket.lookup({ name: buckets.incoming }),
-        ORIGINALS: Cloudflare.R2.Bucket.lookup({ name: buckets.originals }),
-        ARTIFACTS: Cloudflare.R2.Bucket.lookup({ name: buckets.artifacts }),
-        PAGES: Cloudflare.R2.Bucket.lookup({ name: buckets.pages }),
+        INCOMING: Cloudflare.R2.Bucket.lookup({
+          name: buckets.incoming,
+          ...where,
+        }),
+        ORIGINALS: Cloudflare.R2.Bucket.lookup({
+          name: buckets.originals,
+          ...where,
+        }),
+        ARTIFACTS: Cloudflare.R2.Bucket.lookup({
+          name: buckets.artifacts,
+          ...where,
+        }),
+        PAGES: Cloudflare.R2.Bucket.lookup({ name: buckets.pages, ...where }),
         JOB_EVENTS: jobEvents,
         HYPERDRIVE: hyperdrive,
         LINK_LIMITER: Cloudflare.RateLimit('LINK_LIMITER', LINK_RATE_LIMIT),
@@ -258,6 +278,9 @@ export const PipelineWorker = (
           instanceType: env.containers.pipeline.instanceType,
           maxInstances: env.containers.pipeline.maxInstances,
           rollout: env.containerRollout,
+          ...(env.jurisdiction
+            ? { constraints: { jurisdiction: env.jurisdiction } }
+            : {}),
         }),
         CRAWLER: Cloudflare.Container('CrawlerContainer', {
           name: `${prefix}-crawler`,
@@ -267,6 +290,9 @@ export const PipelineWorker = (
           instanceType: env.containers.crawler.instanceType,
           maxInstances: env.containers.crawler.maxInstances,
           rollout: env.containerRollout,
+          ...(env.jurisdiction
+            ? { constraints: { jurisdiction: env.jurisdiction } }
+            : {}),
         }),
         // The crawler Container connects to Postgres itself (pooled endpoint, app_rw).
         CRAWLER_DATABASE_URL: Redacted.make(database.pooled),
