@@ -127,7 +127,7 @@ function item(
 }
 
 async function run() {
-  const workflow = new RemediateWorkflow();
+  const workflow = new RemediateWorkflow({} as never, {} as never);
   (workflow as unknown as { env: unknown }).env = {
     EVIDENCE_ENABLED: '1',
     JOB_EVENTS: { send: async () => {} },
