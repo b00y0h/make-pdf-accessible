@@ -36,7 +36,7 @@ jobs:
           filters: |
             # Test files belong to the area they test, so a test under infra/alchemy or
             # apps/marketing doesn't start the Python and web suites here (those areas have
-            # their own workflows). Root tests/ and e2e/ are the backend and web suites' own.
+            # their own workflows). Root tests/ and e2e/ are the backend and dashboard suites' own.
             backend:
               - 'services/**'
               - 'packages/schemas/**'
@@ -47,7 +47,6 @@ jobs:
               - 'docker-compose.yml'
               - '.github/workflows/ci.yml'
             frontend:
-              - 'web/**'
               - 'dashboard/**'
               - 'packages/**'
               - 'e2e/**'
@@ -345,60 +344,6 @@ jobs:
           source venv/bin/activate
           # Run API integration tests
           pytest services/api/tests/integration/ -v --tb=short
-
-  # E2E tests with Playwright
-  test-e2e:
-    # Pinned: playwright install --with-deps fails on ubuntu-26.04 (missing font packages).
-    runs-on: ubuntu-24.04
-    needs: [changes, setup]
-    if: always() && (needs.changes.outputs.frontend == 'true')
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v6
-
-      - name: Restore pnpm cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.pnpm-store
-          key: ${{ runner.os }}-pnpm-${{ hashFiles('pnpm-lock.yaml') }}
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Install Playwright browsers
-        run: pnpm exec playwright install --with-deps
-
-      - name: Start services for E2E tests
-        run: |
-          # Start test services in background
-          docker compose -f docker-compose.yml up -d postgres localstack
-          # Wait for services
-          sleep 30
-
-      - name: Run Playwright tests
-        env:
-          AUTH_DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
-          BETTER_AUTH_SECRET: test-secret-for-ci-minimum-32-characters
-          BETTER_AUTH_URL: http://localhost:3001
-        run: |
-          # Run E2E tests for web only (dashboard E2E is handled by dashboard-ci.yml)
-          pnpm exec playwright test --project=web-chromium || true
-
-      - name: Upload Playwright report
-        uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: playwright-report
-          path: test-results/playwright-report/
-          retention-days: 30
 
   # Security scanning
   security:

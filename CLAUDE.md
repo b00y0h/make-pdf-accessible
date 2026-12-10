@@ -8,7 +8,7 @@ This is a microservices monorepo for PDF accessibility processing. The system co
 
 - **API Gateway** (`services/api/`) - Main entry point at port 8000
 - **Remediation pipeline** - `workers/pipeline` (jobs API and the `remediate` Workflow) with its Python Containers in `services/pipeline`; the old per-step functions are retired
-- **Web Application** (`web/`) - Next.js frontend at port 3000
+- **Dashboard** (`dashboard/`) - Next.js app for signed-in customers; **Marketing site** (`apps/marketing/`) - public site and PDF check
 - **Shared Infrastructure** - PostgreSQL database
 
 Every upload starts the `remediate` Workflow through the pipeline Worker's `POST /v1/jobs`; the Celery worker and Redis are retired.
@@ -44,7 +44,7 @@ docker-compose logs -f [service-name]  # View service logs
 make test          # Run all tests
 docker-compose run --rm api pytest            # Run API tests only
 pnpm -r test                                   # Run all workspace tests
-pnpm --filter web test                         # Run web tests only
+pnpm --filter accesspdf-dashboard test         # Run dashboard tests only
 ```
 
 ### Code Quality

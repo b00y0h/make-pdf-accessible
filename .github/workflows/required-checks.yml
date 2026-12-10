@@ -35,7 +35,7 @@ jobs:
       - name: Check for debug code
         run: |
           # Check for console.log in production code (excluding tests)
-          if grep -rn "console\.log\|console\.error" --include="*.ts" --include="*.tsx" --exclude-dir="tests" --exclude-dir="__tests__" dashboard/src web/src; then
+          if grep -rn "console\.log\|console\.error" --include="*.ts" --include="*.tsx" --exclude-dir="tests" --exclude-dir="__tests__" dashboard/src; then
             echo "⚠️  Warning: Debug console statements found in production code"
           fi
 

@@ -28,18 +28,6 @@ export default defineConfig({
     },
 
     projects: [
-      // Web app (Next.js with React)
-      {
-        test: {
-          name: 'web-jsdom',
-          root: './web',
-          environment: 'jsdom',
-          // web's *.test.* files run under Jest (web/jest.config.js)
-          include: ['__tests__/**/*.spec.{ts,tsx}'],
-          setupFiles: ['./__tests__/setupTests.ts'],
-        },
-      },
-
       // Dashboard app (Next.js with React)
       {
         test: {

@@ -118,7 +118,7 @@ make clean
 ## 🏗️ Monorepo Structure
 
 ```
-├── web/                 # Public Next.js app
+├── apps/marketing/      # Marketing site (Next.js, Cloudflare Worker)
 ├── dashboard/           # Admin Next.js app
 ├── services/
 │   ├── functions/       # Lambda functions
@@ -186,10 +186,10 @@ pnpm dev
 
 ```bash
 # Dashboard
-pnpm --filter dashboard add <package>
+pnpm --filter accesspdf-dashboard add <package>
 
 # Web
-pnpm --filter web add <package>
+pnpm --filter accesspdf-dashboard add <package>
 
 # Root (shared tooling)
 pnpm add -w <package>

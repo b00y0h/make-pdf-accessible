@@ -38,7 +38,6 @@ This directory contains comprehensive documentation and configuration for secure
 | Policy                                                                  | Purpose                        |
 | ----------------------------------------------------------------------- | ------------------------------ |
 | [lambda-deployment-policy.json](policies/lambda-deployment-policy.json) | Lambda function deployment     |
-| [web-deployment-policy.json](policies/web-deployment-policy.json)       | Web application deployment     |
 | [api-deployment-policy.json](policies/api-deployment-policy.json)       | API deployment with blue/green |
 
 ## 🔧 Setup

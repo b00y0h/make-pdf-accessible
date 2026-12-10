@@ -59,37 +59,6 @@ export default defineConfig({
       testMatch: /.*\.teardown\.ts/,
     },
 
-    // Web Application Tests
-    {
-      name: 'web-chromium',
-      use: {
-        ...devices['Desktop Chrome'],
-        baseURL: 'http://localhost:3000',
-      },
-      dependencies: ['setup'],
-      testDir: './e2e/web',
-    },
-
-    {
-      name: 'web-firefox',
-      use: {
-        ...devices['Desktop Firefox'],
-        baseURL: 'http://localhost:3000',
-      },
-      dependencies: ['setup'],
-      testDir: './e2e/web',
-    },
-
-    {
-      name: 'web-webkit',
-      use: {
-        ...devices['Desktop Safari'],
-        baseURL: 'http://localhost:3000',
-      },
-      dependencies: ['setup'],
-      testDir: './e2e/web',
-    },
-
     // Dashboard Application Tests
     {
       name: 'dashboard-chromium',
@@ -121,29 +90,6 @@ export default defineConfig({
       testDir: './e2e/dashboard',
     },
 
-    // Mobile Tests
-    {
-      name: 'web-mobile-chrome',
-      use: {
-        ...devices['Pixel 5'],
-        baseURL: 'http://localhost:3000',
-      },
-      dependencies: ['setup'],
-      testDir: './e2e/web',
-      testMatch: '**/mobile/**/*.spec.ts',
-    },
-
-    {
-      name: 'web-mobile-safari',
-      use: {
-        ...devices['iPhone 12'],
-        baseURL: 'http://localhost:3000',
-      },
-      dependencies: ['setup'],
-      testDir: './e2e/web',
-      testMatch: '**/mobile/**/*.spec.ts',
-    },
-
     // API Tests
     {
       name: 'api-tests',
@@ -157,12 +103,6 @@ export default defineConfig({
 
   /* Run your local dev server before starting the tests */
   webServer: [
-    {
-      command: 'pnpm --filter web dev',
-      url: 'http://localhost:3000',
-      reuseExistingServer: !process.env.CI,
-      timeout: 120 * 1000,
-    },
     {
       command: 'pnpm --filter accesspdf-dashboard dev',
       url: 'http://localhost:3001',

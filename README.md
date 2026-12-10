@@ -39,7 +39,7 @@ What the decisions require and how far each has got: [`docs/ADR-COMPLETION-PLAN.
 │       ├── exporter/        # Export to various formats
 │       ├── validator/       # Accessibility validation
 │       └── notifier/        # Notification service
-├── web/                     # Frontend web application
+├── apps/marketing/           # Marketing site and public PDF check
 ├── integrations/            # Third-party integrations
 │   └── wordpress/           # WordPress plugin
 ├── packages/
@@ -86,7 +86,7 @@ What the decisions require and how far each has got: [`docs/ADR-COMPLETION-PLAN.
 
 - **API Service** (`services/api/`): Main API gateway handling authentication, request routing, and business logic
 - **Worker Service** (`services/worker/`): Background job processor using Celery for heavy tasks
-- **Web Application** (`web/`): Next.js frontend providing user interface
+- **Marketing site** (`apps/marketing/`): public site, pricing and the free PDF check
 
 ### Microservices Functions
 
@@ -150,7 +150,7 @@ docker-compose run --rm api pytest
 docker-compose run --rm worker pytest
 
 # Run frontend tests
-pnpm --filter web test
+pnpm --filter mpa-marketing test
 ```
 
 ## 🔧 Configuration
