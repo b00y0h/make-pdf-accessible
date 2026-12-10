@@ -317,3 +317,14 @@ export const STAGES = [
     text: 'New uploads are handled automatically, sites are re-crawled on a schedule, and drift is reported before anyone complains.',
   },
 ] as const;
+
+// The link preview card (og:image and twitter:image) for every page. Regenerate the PNG with
+// `node scripts/og-image/render.mjs` after editing scripts/og-image/og.html. A page that sets
+// its own `openGraph` replaces the root one, so it must list this image again.
+export const SHARE_IMAGE = {
+  url: '/social/share-card.png',
+  width: 1200,
+  height: 630,
+  type: 'image/png',
+  alt: 'Make PDF Accessible: every PDF on your site, made accessible, with proof. A tagged document with headings, alt text and a table, marked PDF/UA passed and veraPDF validated.',
+} as const;

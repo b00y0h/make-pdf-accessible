@@ -10,7 +10,7 @@ import {
   GOOGLE_SITE_VERIFICATION,
   verificationMetadata,
 } from '@/lib/analytics';
-import { SITE } from '@/content/site';
+import { SHARE_IMAGE, SITE } from '@/content/site';
 import './globals.css';
 
 // Self-hosted at build time by next/font, so the static export makes no third-party font
@@ -43,11 +43,12 @@ export const metadata: Metadata = {
     title: SITE.name,
     description: SITE.description,
     url: SITE.url,
+    images: [SHARE_IMAGE],
   },
+  // No twitter:title or twitter:description, so X reads each page's og:title and og:description.
   twitter: {
-    card: 'summary',
-    title: SITE.name,
-    description: SITE.description,
+    card: 'summary_large_image',
+    images: [SHARE_IMAGE],
   },
   robots: SITE.indexable
     ? { index: true, follow: true }
