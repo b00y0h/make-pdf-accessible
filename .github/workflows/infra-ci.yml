@@ -152,6 +152,8 @@ jobs:
           REPO: ${{ github.repository }}
           HEAD: ${{ github.sha }}
         run: bash infra/alchemy/scripts/staging-gate.sh
+
+      - name: Resolve stage and role
         id: target
         env:
           ENVIRONMENT: ${{ inputs.environment }}
