@@ -435,6 +435,7 @@ export function presentJob(
   return {
     id: job.id,
     document_id: job.document_id,
+    title: job.title ?? null,
     status: job.status,
     profile: job.profile,
     cache_hit: job.cache_hit,

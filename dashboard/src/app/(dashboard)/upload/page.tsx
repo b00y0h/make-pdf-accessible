@@ -1,8 +1,10 @@
-/* eslint-disable no-console */
 'use client';
 
-import React, { useState, useCallback } from 'react';
+import React, { useId, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
+import { Upload as UploadIcon } from 'lucide-react';
 import {
   Card,
   CardContent,
@@ -11,326 +13,169 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  CheckCircle,
-  AlertCircle,
-  Clock,
-  Settings,
-  ArrowRight,
-  Upload as UploadIcon,
-} from 'lucide-react';
-import {
-  FileUpload,
-  FileUploadFile,
-  useFileUpload,
-} from '@/components/FileUpload';
-import { useS3Upload } from '@/hooks/useS3Upload';
-import toast from 'react-hot-toast';
+import { JobStatusBadge } from '@/components/jobs/JobStatusBadge';
+import { type Job, PROFILES, type ProfileId, jobsApi } from '@/lib/jobs';
 
-interface UploadSettings {
-  priority: boolean;
-  webhookUrl: string;
-  metadata: Record<string, any>;
-}
+/** The jobs API refuses larger uploads (workers/pipeline MAX_UPLOAD_BYTES). */
+const MAX_BYTES = 100 * 1024 * 1024;
+
+type Row = {
+  key: string;
+  name: string;
+  state: 'waiting' | 'sending' | 'sent' | 'error';
+  job?: Job;
+  error?: string;
+};
 
 export default function UploadPage() {
   const router = useRouter();
-  const { files, updateFile, removeFile, addFiles, clearAll } = useFileUpload();
-  const { uploadToS3, uploadMultiple, isUploading } = useS3Upload();
+  const queryClient = useQueryClient();
+  const fileId = useId();
+  const profileId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [files, setFiles] = useState<File[]>([]);
+  const [profile, setProfile] = useState<ProfileId>('pdf_ua1_standard');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [busy, setBusy] = useState(false);
 
-  const [settings, setSettings] = useState<UploadSettings>({
-    priority: false,
-    webhookUrl: '',
-    metadata: {},
-  });
-  const [showSettings, setShowSettings] = useState(false);
-  const [metadataText, setMetadataText] = useState('');
+  const pick = (list: FileList | null) => {
+    setRows([]);
+    setFiles(Array.from(list ?? []));
+  };
 
-  // Handle files selected from dropzone
-  const handleFilesSelected = useCallback(
-    (newFiles: FileUploadFile[]) => {
-      addFiles(newFiles);
-    },
-    [addFiles]
-  );
-
-  // Start upload process
-  const handleUpload = useCallback(async () => {
-    const filesToUpload = files.filter((f) => f.status === 'idle');
-
-    if (filesToUpload.length === 0) {
-      toast.error('No files ready for upload');
-      return;
-    }
-
-    // Parse metadata
-    let parsedMetadata = settings.metadata;
-    if (metadataText.trim()) {
+  const send = async () => {
+    setBusy(true);
+    const next: Row[] = files.map((f, i) => ({
+      key: `${i}-${f.name}`,
+      name: f.name,
+      state: 'waiting',
+    }));
+    setRows(next);
+    const update = (i: number, row: Partial<Row>) =>
+      setRows((r) => r.map((x, j) => (j === i ? { ...x, ...row } : x)));
+    const jobs: Job[] = [];
+    for (const [i, file] of files.entries()) {
+      if (file.type && file.type !== 'application/pdf') {
+        update(i, { state: 'error', error: 'Not a PDF' });
+        continue;
+      }
+      if (file.size > MAX_BYTES) {
+        update(i, { state: 'error', error: 'Larger than 100 MB' });
+        continue;
+      }
+      update(i, { state: 'sending' });
       try {
-        parsedMetadata = { ...parsedMetadata, ...JSON.parse(metadataText) };
+        const job = await jobsApi.upload(file, { profile });
+        jobs.push(job);
+        update(i, { state: 'sent', job });
       } catch (e) {
-        toast.error('Invalid metadata JSON format');
-        return;
+        update(i, { state: 'error', error: (e as Error).message });
       }
     }
-
-    try {
-      // Upload files sequentially to avoid overwhelming the server
-      for (const file of filesToUpload) {
-        updateFile(file.id, { status: 'uploading', progress: 0 });
-
-        try {
-          const result = await uploadToS3(file, {
-            onProgress: (progress) => {
-              updateFile(file.id, {
-                status: 'uploading',
-                progress: progress.percentage,
-              });
-            },
-            onSuccess: (result) => {
-              updateFile(file.id, {
-                status: 'success',
-                progress: 100,
-                docId: result.docId,
-              });
-              toast.success(`${file.name} uploaded successfully!`);
-            },
-            onError: (error) => {
-              updateFile(file.id, {
-                status: 'error',
-                error: error.message,
-              });
-              toast.error(`Failed to upload ${file.name}: ${error.message}`);
-            },
-          });
-        } catch (error) {
-          console.error(`Upload failed for ${file.name}:`, error);
-        }
-      }
-
-      // Show success message for completed uploads
-      const successCount = files.filter((f) => f.status === 'success').length;
-      if (successCount > 0) {
-        toast.success(
-          `Successfully uploaded ${successCount} file${successCount > 1 ? 's' : ''}!`
-        );
-      }
-    } catch (error) {
-      console.error('Upload process failed:', error);
-      toast.error('Upload process failed');
+    await queryClient.invalidateQueries({ queryKey: ['jobs'] });
+    setBusy(false);
+    if (files.length === 1 && jobs.length === 1) {
+      router.push(`/documents/${jobs[0]!.id}`);
     }
-  }, [files, uploadToS3, updateFile, settings, metadataText]);
-
-  // Navigate to document detail
-  const handleViewDocument = useCallback(
-    (docId: string) => {
-      router.push(`/documents/${docId}`);
-    },
-    [router]
-  );
-
-  // Stats
-  const completedCount = files.filter((f) => f.status === 'success').length;
-  const errorCount = files.filter((f) => f.status === 'error').length;
-  const uploadingCount = files.filter((f) => f.status === 'uploading').length;
-  const readyCount = files.filter((f) => f.status === 'idle').length;
+  };
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">
-            Upload Documents
-          </h1>
-          <p className="text-muted-foreground">
-            Upload PDF documents to make them accessible
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setShowSettings(!showSettings)}
-            className="flex items-center gap-2"
-          >
-            <Settings className="h-4 w-4" />
-            Settings
-          </Button>
-
-          {readyCount > 0 && (
-            <Button
-              onClick={handleUpload}
-              disabled={isUploading || readyCount === 0}
-              className="flex items-center gap-2"
-            >
-              <UploadIcon className="h-4 w-4" />
-              Upload {readyCount} File{readyCount !== 1 ? 's' : ''}
-              {isUploading && <Clock className="h-4 w-4 animate-spin" />}
-            </Button>
-          )}
-        </div>
+      <div>
+        <h1 className="text-3xl font-bold tracking-tight">Upload PDFs</h1>
+        <p className="text-muted-foreground">
+          Each PDF is fixed page by page, checked against PDF/UA and given a
+          signed evidence record.
+        </p>
       </div>
 
-      {/* Stats */}
-      {files.length > 0 && (
-        <div className="grid gap-4 md:grid-cols-4">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Ready</CardTitle>
-              <UploadIcon className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{readyCount}</div>
-            </CardContent>
-          </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Choose files</CardTitle>
+          <CardDescription>PDF files up to 100 MB each.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="space-y-1">
+            <Label htmlFor={fileId}>PDF files</Label>
+            <input
+              id={fileId}
+              ref={input}
+              type="file"
+              accept="application/pdf,.pdf"
+              multiple
+              disabled={busy}
+              onChange={(e) => pick(e.target.files)}
+              className="block w-full text-sm file:mr-4 file:rounded-md file:border-0 file:bg-primary file:px-4 file:py-2 file:text-primary-foreground"
+            />
+          </div>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Uploading</CardTitle>
-              <Clock className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{uploadingCount}</div>
-            </CardContent>
-          </Card>
+          <div className="max-w-sm space-y-1">
+            <Label htmlFor={profileId}>What to make</Label>
+            <select
+              id={profileId}
+              value={profile}
+              disabled={busy}
+              onChange={(e) => setProfile(e.target.value as ProfileId)}
+              className="block w-full rounded-md border bg-background px-3 py-2 text-sm"
+            >
+              {Object.entries(PROFILES).map(([id, label]) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Completed</CardTitle>
-              <CheckCircle className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{completedCount}</div>
-            </CardContent>
-          </Card>
+          <Button onClick={send} disabled={busy || files.length === 0}>
+            <UploadIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+            {busy
+              ? 'Uploading…'
+              : `Start remediation${files.length > 1 ? ` (${files.length} files)` : ''}`}
+          </Button>
+        </CardContent>
+      </Card>
 
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Errors</CardTitle>
-              <AlertCircle className="h-4 w-4 text-muted-foreground" />
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">{errorCount}</div>
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* Upload Settings */}
-      {showSettings && (
+      {rows.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle>Upload Settings</CardTitle>
-            <CardDescription>Configure advanced upload options</CardDescription>
+            <CardTitle>Uploads</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="flex items-center space-x-2">
-              <Switch
-                id="priority"
-                checked={settings.priority}
-                onCheckedChange={(checked) =>
-                  setSettings((prev) => ({ ...prev, priority: checked }))
-                }
-              />
-              <Label htmlFor="priority">Priority processing</Label>
-            </div>
-
-            <div>
-              <Label htmlFor="webhook">Webhook URL (optional)</Label>
-              <Input
-                className="mt-2"
-                id="webhook"
-                type="url"
-                placeholder="https://your-site.com/webhook"
-                value={settings.webhookUrl}
-                onChange={(e) =>
-                  setSettings((prev) => ({
-                    ...prev,
-                    webhookUrl: e.target.value,
-                  }))
-                }
-              />
-            </div>
-
-            <div>
-              <Label htmlFor="metadata">Additional Metadata (JSON)</Label>
-              <Textarea
-                className="mt-2"
-                id="metadata"
-                placeholder='{"project": "test", "department": "legal"}'
-                value={metadataText}
-                onChange={(e) => setMetadataText(e.target.value)}
-                rows={3}
-              />
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* File Upload Area */}
-      <FileUpload
-        onFilesSelected={handleFilesSelected}
-        maxFiles={10}
-        maxSize={50 * 1024 * 1024} // 50MB
-        accept={{
-          'application/pdf': ['.pdf'],
-        }}
-        showFileList={true}
-      />
-
-      {/* Success Actions */}
-      {completedCount > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Upload Complete!</CardTitle>
-            <CardDescription>
-              Your documents are now being processed for accessibility
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-2">
-              {files
-                .filter((f) => f.status === 'success' && f.docId)
-                .map((file) => (
-                  <div
-                    key={file.id}
-                    className="flex items-center justify-between p-3 border rounded-lg"
-                  >
-                    <div className="flex items-center gap-3">
-                      <CheckCircle className="h-5 w-5 text-green-500" />
-                      <div>
-                        <p className="font-medium">{file.name}</p>
-                        <p className="text-sm text-muted-foreground">
-                          Document ID: {file.docId?.slice(0, 8)}...
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => handleViewDocument(file.docId!)}
-                      className="flex items-center gap-2"
-                    >
-                      View Details
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </div>
-                ))}
-            </div>
-
-            <div className="flex justify-between">
-              <Button variant="outline" onClick={clearAll}>
-                Clear All
-              </Button>
-              <Button onClick={() => router.push('/queue')}>
-                View All Documents
-              </Button>
-            </div>
+          <CardContent>
+            <ul className="space-y-2" aria-live="polite">
+              {rows.map((row) => (
+                <li
+                  key={row.key}
+                  className="flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span className="font-medium">{row.name}</span>
+                  {row.state === 'waiting' && (
+                    <span className="text-sm text-muted-foreground">
+                      Waiting
+                    </span>
+                  )}
+                  {row.state === 'sending' && (
+                    <span className="text-sm">Uploading…</span>
+                  )}
+                  {row.state === 'error' && (
+                    <span className="text-sm text-destructive">
+                      {row.error}
+                    </span>
+                  )}
+                  {row.state === 'sent' && row.job && (
+                    <span className="flex items-center gap-2">
+                      <JobStatusBadge status={row.job.status} />
+                      <Link
+                        href={`/documents/${row.job.id}`}
+                        className="text-sm underline underline-offset-4"
+                      >
+                        View
+                      </Link>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
       )}

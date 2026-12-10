@@ -56,8 +56,26 @@ describe('pipeline proxy', () => {
     );
   });
 
+  it('passes the jobs routes the document screens use', () => {
+    expect(isAllowedPipelinePath('GET', 'v1/jobs')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/jobs')).toBe(true);
+    expect(isAllowedPipelinePath('GET', `v1/jobs/${SITE}`)).toBe(true);
+    for (const file of ['output', 'original', 'validation', 'pages']) {
+      expect(isAllowedPipelinePath('GET', `v1/jobs/${SITE}/${file}`)).toBe(
+        true
+      );
+    }
+    expect(isAllowedPipelinePath('POST', `v1/jobs/${SITE}/run-now`)).toBe(true);
+    expect(isAllowedPipelinePath('GET', `v1/jobs/${SITE}/inspect`)).toBe(false);
+    expect(isAllowedPipelinePath('GET', `v1/jobs/${SITE}/pages/1/source`)).toBe(
+      false
+    );
+    expect(isAllowedPipelinePath('DELETE', `v1/jobs/${SITE}`)).toBe(false);
+    expect(isAllowedPipelinePath('GET', 'v1/jobs/not-a-uuid')).toBe(false);
+  });
+
   it('refuses everything else', () => {
-    expect(isAllowedPipelinePath('GET', 'v1/jobs')).toBe(false);
+    expect(isAllowedPipelinePath('GET', 'v1/audit/exports')).toBe(false);
     expect(isAllowedPipelinePath('DELETE', `v1/sites/${SITE}`)).toBe(false);
     expect(isAllowedPipelinePath('PATCH', `v1/sites/${SITE}`)).toBe(true);
     expect(isAllowedPipelinePath('PATCH', `v1/sites/${SITE}/crawls`)).toBe(
