@@ -398,6 +398,8 @@ def test_exclusions_win_over_every_preference(
     changes, rule_id = EXCLUSIONS[kind]
     baseline = with_preference(None, **changes)
     result = with_preference(preference, **changes)
+    # the preference was read, and the exclusion still decided
+    assert result.features["site_output_preference"] == preference
     assert result.rule_id == rule_id
     assert (result.decision, result.proposal, result.rule_id) == (
         baseline.decision,
