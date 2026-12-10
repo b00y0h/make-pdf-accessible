@@ -13,6 +13,7 @@ import pytest
 from anthropic import AnthropicBedrock
 from pikepdf import Array, Dictionary, Name, Pdf, Stream, String
 
+from mpa_pipeline.describe.apply import AltChange, apply_alt_changes, figure_refs
 from mpa_pipeline.describe.describers import (
     PROMPT_VERSION,
     BedrockDescriber,
@@ -24,7 +25,9 @@ from mpa_pipeline.describe.describers import (
 )
 from mpa_pipeline.describe.models import AltTextProposal, DescribeSource
 from mpa_pipeline.describe.page import describe_page, figure_elements
+from mpa_pipeline.engines.base import EngineError
 from mpa_pipeline.engines.fake import SCANNED_PAGE_ALT, FakeEngine
+from mpa_pipeline.engines.inhouse import InhouseEngine
 from mpa_pipeline.models import DocMeta, Profile, TaggedPage, TagOptions
 
 
@@ -327,3 +330,62 @@ def test_bedrock_needs_us_inference_profile() -> None:
         BedrockDescriber(
             _bedrock(lambda r: httpx2.Response(500)), "anthropic.claude-opus-5-5"
         )
+
+
+def _merged(pages: list[bytes], engine: Any = None) -> bytes:
+    engine = engine or FakeEngine()
+    return engine.merge(
+        [
+            TaggedPage(
+                page_number=n,
+                pdf=pdf,
+                struct_elements=1,
+                ocr_required=False,
+                engine=engine.name,
+                engine_version=engine.version,
+            )
+            for n, pdf in enumerate(pages, start=1)
+        ],
+        DocMeta(title="Doc", lang="en", profile=Profile.PDF_UA1_STANDARD),
+    )
+
+
+@pytest.mark.parametrize("engine", [FakeEngine, InhouseEngine])
+def test_review_answers_reach_the_merged_pdf(engine: Any) -> None:
+    pages = [
+        describe_page(
+            tagged_page([None, None]), page_number=1, lang="en", describer=Recording()
+        ),
+        describe_page(
+            tagged_page([None]), page_number=2, lang="en", describer=Recording()
+        ),
+    ]
+    refs = [f.element_ref for p in pages for f in p.figures]
+    assert refs == ["page:1/figure:1", "page:1/figure:2", "page:2/figure:1"]
+    merged = _merged([p.pdf for p in pages], engine())
+    with pikepdf.open(io.BytesIO(merged)) as pdf:
+        assert list(figure_refs(pdf)) == refs
+
+    result = apply_alt_changes(
+        merged,
+        [
+            AltChange(element_ref="page:1/figure:2", alt=" Enrollment chart. "),
+            AltChange(element_ref="page:2/figure:1", decorative=True),
+            AltChange(element_ref="page:3/figure:1", alt="Not there."),
+        ],
+    )
+    assert result.applied == ["page:1/figure:2", "page:2/figure:1"]
+    assert result.missing == ["page:3/figure:1"]
+    assert alts_of(result.pdf) == ["A grey box, number 1.", "Enrollment chart.", ""]
+
+
+def test_review_answers_are_checked() -> None:
+    merged = _merged([tagged_page(["Kept."])])
+    with pytest.raises(EngineError):
+        apply_alt_changes(merged, [AltChange(element_ref="figure:1", alt="x")])
+    with pytest.raises(EngineError):
+        apply_alt_changes(merged, [AltChange(element_ref="page:1/figure:1")])
+    unchanged = apply_alt_changes(
+        merged, [AltChange(element_ref="page:2/figure:1", alt="x")]
+    )
+    assert unchanged.pdf == merged and unchanged.missing == ["page:2/figure:1"]

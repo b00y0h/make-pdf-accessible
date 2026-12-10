@@ -183,6 +183,24 @@ def test_http_routes(server: str, born_digital_pdf: bytes) -> None:
     assert _get(f"{server}/stats")["tagged"] == 1
 
 
+def test_apply_review_route(server: str) -> None:
+    from tests.test_describe import alts_of, tagged_page
+
+    page = tagged_page(["Old words."])
+    body = json.dumps(
+        {
+            "pdf_b64": base64.b64encode(page).decode(),
+            "changes": [{"element_ref": "page:1/figure:1", "alt": "New words."}],
+        }
+    ).encode()
+    status, _, answer = _post(f"{server}/apply-review", body)
+    assert status == 200
+    result = json.loads(answer)
+    assert result["applied"] == ["page:1/figure:1"] and result["missing"] == []
+    assert alts_of(base64.b64decode(result["pdf_b64"])) == ["New words."]
+    assert _post(f"{server}/apply-review", b'{"changes": 1}')[0] == 422
+
+
 def test_evidence_inspect_route(server: str) -> None:
     status, _, body = _post(
         f"{server}/evidence/inspect", json.dumps({"evidence_prefix": "t/e/"}).encode()
