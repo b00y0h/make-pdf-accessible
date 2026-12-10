@@ -230,6 +230,12 @@ export const PipelineWorker = (
     const where = env.jurisdiction
       ? { jurisdiction: env.jurisdiction }
       : ({} as const);
+    // Not the Workflows yet: a Workflow in a jurisdiction is only found through a binding that
+    // names it, and Alchemy beta.88 (and the Cloudflare SDK under it) can't put `jurisdiction`
+    // on a Worker's workflow binding. Bound without it, create() answers workflow.not_found,
+    // so every crawl and job failed to start on staging. The Workflows hold step results and
+    // job parameters (file names, page counts); PDFs and outputs stay in R2 in the jurisdiction.
+    // Add `...where` back once the binding carries the jurisdiction.
     const jobEvents = yield* Cloudflare.Queues.Queue('JobEvents', {
       name: `${prefix}-job-events`,
       ...where,
@@ -259,12 +265,10 @@ export const PipelineWorker = (
         REMEDIATE: Cloudflare.Workflow('Remediate', {
           workflowName: `${prefix}-remediate`,
           className: 'RemediateWorkflow',
-          ...where,
         }),
         CRAWL: Cloudflare.Workflow('Crawl', {
           workflowName: `${prefix}-crawl`,
           className: 'CrawlWorkflow',
-          ...where,
         }),
         PIPELINE: Cloudflare.Container('PipelineContainer', {
           name: `${prefix}-pipeline`,
