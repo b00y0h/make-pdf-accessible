@@ -100,3 +100,119 @@ def test_run_triage_decides_and_keeps_history(tenants, triage) -> None:  # type:
 
     with use_tenant(beta.tenant_id):
         assert triage.run_triage(site_id=site["id"])["items"] == 0
+
+
+# -- the site's output preference (sites.output_preference, migration 0027) ----
+
+
+def _set_preference(site_id: str, value: str) -> None:
+    from sqlalchemy import text
+
+    from services.shared.tenancy import tenant_tx
+
+    with tenant_tx() as conn:
+        conn.execute(
+            text("UPDATE sites SET output_preference = :v WHERE id = :s"),
+            {"v": value, "s": site_id},
+        )
+
+
+def _report_site() -> tuple[dict, dict]:  # type: ignore[type-arg]
+    site = inv.create_site(base_url=f"https://www.p{uuid.uuid4().hex[:6]}.edu")
+    base = site["base_url"]
+    inv.upsert_items(
+        site["id"],
+        [
+            {
+                "url": f"{base}/research/annual-report.pdf",
+                "has_text_layer": True,
+                "page_count": 60,
+                "document_class": "report",
+                "views_90d": 4,
+            },
+            {
+                "url": f"{base}/hr/leave.pdf",
+                "has_text_layer": True,
+                "page_count": 2,
+                "is_form": True,
+                "views_90d": 4,
+            },
+        ],
+        source="crawler",
+    )
+    items = {
+        i["url"].rsplit("/", 1)[1]: i
+        for i in inv.list_items(site_id=site["id"])["items"]
+    }
+    return site, items
+
+
+def test_items_for_triage_carry_the_site_preference(tenants) -> None:  # type: ignore[no-untyped-def]
+    alpha, _ = tenants
+    with use_tenant(alpha.tenant_id):
+        site, _items = _report_site()
+        assert {
+            i["site_output_preference"]
+            for i in inv.items_for_triage(site_id=site["id"])
+        } == {"rules"}
+        _set_preference(site["id"], "remediate_pdf")
+        assert {
+            i["site_output_preference"]
+            for i in inv.items_for_triage(site_id=site["id"])
+        } == {"remediate_pdf"}
+
+
+def test_run_triage_follows_the_site_preference(tenants, triage) -> None:  # type: ignore[no-untyped-def]
+    alpha, _ = tenants
+    with use_tenant(alpha.tenant_id):
+        site, items = _report_site()
+        triage.run_triage(site_id=site["id"], today=date(2026, 12, 7))
+        assert inv.list_decisions(items["annual-report.pdf"]["id"])[0]["rule_id"] == (
+            "R-PDF-01"
+        )
+
+        _set_preference(site["id"], "convert_html")
+        triage.run_triage(site_id=site["id"], today=date(2026, 12, 7))
+        report = inv.list_decisions(items["annual-report.pdf"]["id"])[0]
+        assert (report["decision"], report["rule_id"]) == (
+            "convert_html",
+            "R-SITE-HTML-01",
+        )
+        assert report["features"]["site_output_preference"] == "convert_html"
+        # an exclusion rule still wins
+        assert inv.list_decisions(items["leave.pdf"]["id"])[0]["rule_id"] == (
+            "R-FORM-01"
+        )
+
+
+def test_triage_site_follows_the_preference_and_keeps_staff(tenants, app) -> None:  # type: ignore[no-untyped-def]
+    pytest.importorskip("mpa_triage")
+    from mpa_db import tenant_transaction
+    from mpa_triage.store import triage_site
+
+    alpha, _ = tenants
+    with use_tenant(alpha.tenant_id):
+        site, items = _report_site()
+        inv.override_decision(
+            items["leave.pdf"]["id"],
+            decision="keep_as_is",
+            note="Owner wants it",
+            user_id=alpha.user_id,
+        )
+        _set_preference(site["id"], "convert_html")
+
+    with tenant_transaction(app, alpha.tenant_id) as conn:
+        page = triage_site(conn, uuid.UUID(site["id"]), today=date(2026, 12, 7))
+    assert (page["decided"], page["kept_staff"]) == (1, 1)
+
+    with use_tenant(alpha.tenant_id):
+        report = inv.list_decisions(items["annual-report.pdf"]["id"])[0]
+        assert (report["decision"], report["rule_id"]) == (
+            "convert_html",
+            "R-SITE-HTML-01",
+        )
+        leave = inv.list_decisions(items["leave.pdf"]["id"])
+        assert [(d["decided_by"], d["decision"]) for d in leave] == [
+            ("staff", "keep_as_is")
+        ]
+        assert inv.get_item(items["leave.pdf"]["id"])["decision"] == "keep_as_is"

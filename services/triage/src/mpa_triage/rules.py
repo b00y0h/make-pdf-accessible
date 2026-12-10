@@ -30,7 +30,8 @@ DEFAULT_PRIORITY = 3
 class Rule(BaseModel):
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
-    id: str = Field(pattern=r"^R-[A-Z0-9]+-\d{2}$")
+    # R-<area>-NN, where the area may have parts (R-SITE-PDF-01)
+    id: str = Field(pattern=r"^R-[A-Z0-9]+(-[A-Z0-9]+)*-\d{2}$")
     when: Expression
     decision: Decision | None = None
     proposal: Decision | None = None

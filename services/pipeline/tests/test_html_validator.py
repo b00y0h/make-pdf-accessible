@@ -8,12 +8,17 @@ import threading
 import urllib.request
 from collections.abc import Iterator
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from mpa_pipeline.exports.html import Element, render_body
-from mpa_pipeline.models import Profile
+from mpa_pipeline.engines.inhouse import InhouseEngine
+from mpa_pipeline.engines.inhouse.advisor import NoAdvisor
+from mpa_pipeline.engines.inhouse.layout import HeuristicLayout
+from mpa_pipeline.exports.html import Element, export_html, render_body
+from mpa_pipeline.models import DocMeta, Profile, TagOptions
+from mpa_pipeline.tasks.split import split_pdf
 from mpa_pipeline.validation.html import HtmlValidator, parse_report
 from mpa_pipeline.validation.models import ValidationError
 from mpa_pipeline.validation.server import make_handler
@@ -114,6 +119,53 @@ def test_the_builders_page_passes_and_a_broken_page_fails() -> None:
     clauses = {f.clause for f in bad.failures}
     assert {"image-alt", "link-name", "html-has-lang"} <= clauses
     assert "error" in clauses  # Nu: no doctype, no title
+
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+FIXTURE_PDFS = sorted(p.name for p in FIXTURES.glob("*.pdf"))
+
+
+def _tagged_fixture(name: str) -> bytes:
+    """The fixture as the pipeline tags it: split, tag each page, merge.
+
+    The fixtures carry no structure tree of their own, and ``export_html`` of an
+    untagged file is an empty ``<main>``, which proves nothing."""
+    engine = InhouseEngine(layout=HeuristicLayout(), advisor=NoAdvisor())
+    pages = split_pdf((FIXTURES / name).read_bytes()).pages
+    tagged = [
+        engine.tag_page(
+            page, None, TagOptions(profile=Profile.HTML_FIRST, page_number=n)
+        )
+        for n, page in enumerate(pages, start=1)
+    ]
+    return engine.merge(
+        tagged, DocMeta(title=name, lang="en", profile=Profile.HTML_FIRST)
+    )
+
+
+def test_both_fixtures_are_checked() -> None:
+    assert {"born-digital-40p.pdf", "scanned-3p.pdf"} <= set(FIXTURE_PDFS)
+
+
+@needs_tools
+@pytest.mark.parametrize("name", FIXTURE_PDFS)
+def test_html_built_from_each_fixture_passes_axe_and_nu(name: str) -> None:
+    """Pipeline Spec 8 AC-1: zero axe violations and zero Nu errors."""
+    built = export_html(_tagged_fixture(name))
+    page = built.html
+    if name == "born-digital-40p.pdf":
+        # Not a vacuous pass: every page's heading and paragraphs come through.
+        assert built.headings == 40
+        assert "<h1>Section 1</h1>" in page and "<h1>Section 40</h1>" in page
+        assert page.count("<p>Paragraph ") == 120
+    elif name == "scanned-3p.pdf":
+        # Image-only pages with no text operators and no OCR here: there is no
+        # text to build from, so the page is one figure per scanned page.
+        assert "<h1>" not in page and "<p>" not in page
+        assert built.figures == 3
+    result = HtmlValidator().validate_bytes(page.encode(), Profile.HTML_FIRST)
+    assert result.compliant, result.failures
+    assert result.failed_rules == 0
 
 
 class _NoVeraPdf:

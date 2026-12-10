@@ -8,20 +8,32 @@
 //   GET  /v1/sites/:id                          one site with its last crawl inventory:read
 //   PATCH /v1/sites/:id                         {name?, schedule?: daily|weekly|monthly|null,
 //                                               status?: active|paused,     inventory:write
-//                                               owned_hosts?, excluded_hosts?}
+//                                               owned_hosts?, excluded_hosts?,
+//                                               output_preference?: rules|convert_html|
+//                                               remediate_pdf}
+//        output_preference: the per-site override of the HTML-first default (ADR-0005), read
+//        by triage after every exclusion rule and ahead of R-HTML-01 (R-SITE-PDF-01,
+//        R-SITE-HTML-01); `rules` lets the rules decide. A change re-triages the site
+//        through the crawler's /triage-batch after the update commits, as an import does,
+//        and answers {site, triage}; staff decisions are kept.
 //        owned_hosts: hosts whose PDFs are the institution's own (fetched and counted);
 //        excluded_hosts: hosts never counted as its own, even a SharePoint or CDN host the
 //        crawler would otherwise treat as owned (mpa_crawler HOSTING_SERVICES). GET
 //        /v1/sites/:id lists other hosts the site links PDFs on as owned_host_suggestions.
 //   GET  /v1/sites/:id/inventory                items, priority first       inventory:read
-//        ?decision=<d>|none&q=<text>&cursor=<c>&limit=<1..500>
+//        ?decision=<d>|none&remediation=published|remediated|in_progress|none
+//        &q=<text>&cursor=<c>&limit=<1..500>
+//        Every item carries `remediation` (ADR-0005 U2): {status, document_id, job_id,
+//        publication_url, verified_at} or null, derived at read time from the tenant's
+//        document with the item's document_id, else its sha256, and that document's newest
+//        verified publication (remediationOf).
 //   GET  /v1/sites/:id/triage                   totals and cost by decision  inventory:read
 //   GET  /v1/sites/:id/plan.csv                 the plan as CSV             inventory:read
 //   GET  /v1/sites/:id/plan.pdf                 the plan as PDF/UA-1, from  inventory:read
 //                                               the pipeline Container
 //   POST /v1/sites/:id/imports?kind=..          a scanner or analytics file inventory:write
 //        (imports.ts), then triage again
-//   GET  /v1/inventory/items/:id                one item                    inventory:read
+//   GET  /v1/inventory/items/:id                one item, with remediation  inventory:read
 //   GET  /v1/inventory/items/:id/decisions      its decision history        inventory:read
 //   POST /v1/inventory/items/:id/decisions      a staff override            triage:write
 //        {decision, note?, priority?}
@@ -59,9 +71,21 @@ export const MAX_PAGE = 500;
 const CSV_PAGE = 2_000;
 
 const SITE_COLUMNS = `id, kind, name, base_url, schedule, next_crawl_at, owner, status,
-  last_crawl_id, last_crawled_at, created_at, updated_at,
+  output_preference, last_crawl_id, last_crawled_at, created_at, updated_at,
   coalesce(crawl_config->'owned_hosts', '[]'::jsonb) AS owned_hosts,
   coalesce(crawl_config->'excluded_hosts', '[]'::jsonb) AS excluded_hosts`;
+
+/** A site's output preference (sites.output_preference, migration 0027). */
+export const OUTPUT_PREFERENCES = [
+  'rules',
+  'convert_html',
+  'remediate_pdf',
+] as const;
+export type OutputPreference = (typeof OUTPUT_PREFERENCES)[number];
+
+const isOutputPreference = (value: unknown): value is OutputPreference =>
+  typeof value === 'string' &&
+  (OUTPUT_PREFERENCES as readonly string[]).includes(value);
 
 /** Hosts a site may list as its own or not: plain host names, at most 50 each. */
 export const MAX_HOSTS = 50;
@@ -99,6 +123,131 @@ const ITEM_COLUMNS = `id, site_id, url, sha256, title, language, page_count, byt
   has_text_layer, is_tagged, is_form, is_encrypted, claims_pdfua, document_class,
   last_modified, first_seen_at, last_seen_at, removed_at, owner, views_90d,
   inbound_page_count, source_flags, external_issue_count, decision, priority, document_id`;
+/**
+ * The item's document and that document's newest verified publication, beside each
+ * inventory_items row (ADR-0005 U2). The document is the tenant's own with the item's
+ * document_id, else with its sha256 (unique per tenant); the publication is the same
+ * tenant's. The tenant predicates repeat what row-level security already enforces, so the
+ * rule is visible here. Only uniquely named columns come out, so the item columns, the
+ * keyset and ORDER BY stay unqualified and keep their meaning.
+ */
+const REMEDIATION_JOIN = `LEFT JOIN LATERAL (
+    SELECT d.id AS doc_id, d.status AS doc_status, d.current_job_id AS doc_job_id,
+           p.job_id AS pub_job_id, p.target_url AS pub_url,
+           p.verified_at AS pub_verified_at
+      FROM documents d
+      LEFT JOIN LATERAL (
+        SELECT p.job_id, p.target_url, p.verified_at
+          FROM publications p
+         WHERE p.tenant_id = d.tenant_id AND p.document_id = d.id
+           AND p.verified_at IS NOT NULL
+         ORDER BY p.verified_at DESC, p.id DESC LIMIT 1
+      ) p ON true
+     WHERE d.tenant_id = inventory_items.tenant_id
+       AND (d.id = inventory_items.document_id
+            OR (inventory_items.document_id IS NULL AND d.sha256 = inventory_items.sha256))
+     LIMIT 1
+  ) r ON true`;
+const REMEDIATION_COLUMNS = `r.doc_id, r.doc_status, r.doc_job_id, r.pub_job_id,
+  r.pub_url, r.pub_verified_at`;
+
+/** The document statuses behind each remediation status short of `published`. */
+const REMEDIATION_STATES = {
+  remediated: ['remediated', 'verified'],
+  in_progress: ['queued', 'processing'],
+} as const;
+
+/** The values of ?remediation= on the items list. */
+export const REMEDIATION_FILTERS = [
+  'published',
+  'remediated',
+  'in_progress',
+  'none',
+] as const;
+export type RemediationStatus = Exclude<
+  (typeof REMEDIATION_FILTERS)[number],
+  'none'
+>;
+
+/** The joined columns REMEDIATION_JOIN adds to an item row (a type, so it is a Record). */
+export type RemediationColumns = {
+  doc_id: string | null;
+  doc_status: string | null;
+  doc_job_id: string | null;
+  pub_job_id: string | null;
+  pub_url: string | null;
+  pub_verified_at: Date | string | null;
+};
+
+const REMEDIATION_KEYS: readonly (keyof RemediationColumns)[] = [
+  'doc_id',
+  'doc_status',
+  'doc_job_id',
+  'pub_job_id',
+  'pub_url',
+  'pub_verified_at',
+];
+
+export interface Remediation {
+  status: RemediationStatus;
+  document_id: string;
+  job_id: string | null;
+  publication_url: string | null;
+  verified_at: Date | string | null;
+}
+
+const statusOf = (row: RemediationColumns): RemediationStatus | null => {
+  if (row.pub_verified_at !== null) return 'published';
+  for (const status of ['remediated', 'in_progress'] as const)
+    if (
+      (REMEDIATION_STATES[status] as readonly string[]).includes(
+        row.doc_status ?? ''
+      )
+    )
+      return status;
+  return null;
+};
+
+/**
+ * An item's remediation: `published` once a publication of its document is verified, else
+ * `remediated` or `in_progress` from the document's status, else null (no document, or one
+ * that is partial, failed, exempt or only inventoried). A verified publication's job is the
+ * one shown; otherwise the document's current job.
+ */
+export function remediationOf(row: RemediationColumns): Remediation | null {
+  // A status needs a document: the publication is looked up inside the document's lateral.
+  const status = statusOf(row);
+  if (status === null) return null;
+  const published = status === 'published';
+  return {
+    status,
+    document_id: row.doc_id as string,
+    job_id: published ? row.pub_job_id : row.doc_job_id,
+    publication_url: published ? row.pub_url : null,
+    verified_at: published ? row.pub_verified_at : null,
+  };
+}
+
+/** An item row as the API answers it: the joined columns become `remediation`. */
+export function withRemediation<T extends RemediationColumns>(
+  row: T
+): Omit<T, keyof RemediationColumns> & { remediation: Remediation | null } {
+  const item: Record<string, unknown> = { ...row };
+  for (const key of REMEDIATION_KEYS) delete item[key];
+  item.remediation = remediationOf(row);
+  return item as Omit<T, keyof RemediationColumns> & {
+    remediation: Remediation | null;
+  };
+}
+
+/** One item with its remediation, for GET /v1/inventory/items/:id. */
+export const itemQuery = (itemId: string) => ({
+  text: `SELECT ${ITEM_COLUMNS}, ${REMEDIATION_COLUMNS}
+      FROM inventory_items ${REMEDIATION_JOIN}
+     WHERE inventory_items.id = $1`,
+  values: [itemId],
+});
+
 const DECISION_COLUMNS = `id, inventory_item_id, decision, proposal, rule_id, rules_version,
   rationale, citation, features, estimated_cost_cents, estimated_manual_cost_cents, priority,
   decided_by, decided_by_user, decided_by_api_key, note, decided_at`;
@@ -222,6 +371,7 @@ export function decodeCursor(cursor: string): [number, number, string] {
 export interface ItemQuery {
   siteId: string;
   decision?: string | null;
+  remediation?: string | null;
   q?: string | null;
   cursor?: string | null;
   limit: number;
@@ -248,6 +398,26 @@ export function itemsQuery(query: ItemQuery): {
     const like = add(`%${query.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`);
     where.push(`(url ILIKE ${like} OR title ILIKE ${like})`);
   }
+  if (query.remediation) {
+    const filter = query.remediation;
+    if (filter === 'published') where.push('r.pub_verified_at IS NOT NULL');
+    else if (filter === 'remediated' || filter === 'in_progress')
+      where.push(
+        `r.pub_verified_at IS NULL AND r.doc_status = ANY(${add([...REMEDIATION_STATES[filter]])})`
+      );
+    else if (filter === 'none')
+      where.push(
+        `r.pub_verified_at IS NULL AND (r.doc_status IS NULL OR NOT (r.doc_status = ANY(${add(
+          [...REMEDIATION_STATES.remediated, ...REMEDIATION_STATES.in_progress]
+        )})))`
+      );
+    else
+      throw new HttpError(
+        400,
+        'INVALID_REMEDIATION',
+        `remediation is one of ${REMEDIATION_FILTERS.join(', ')}`
+      );
+  }
   const p = 'coalesce(priority, 6)';
   const pc = 'coalesce(page_count, -1)';
   if (query.cursor) {
@@ -261,7 +431,9 @@ export function itemsQuery(query: ItemQuery): {
   }
   const limit = add(query.limit + 1);
   return {
-    text: `SELECT ${ITEM_COLUMNS} FROM inventory_items WHERE ${where.join(' AND ')}
+    text: `SELECT ${ITEM_COLUMNS}, ${REMEDIATION_COLUMNS}
+      FROM inventory_items ${REMEDIATION_JOIN}
+     WHERE ${where.join(' AND ')}
       ORDER BY ${p}, ${pc} DESC, id LIMIT ${limit}`,
     values,
   };
@@ -505,20 +677,53 @@ async function updateSite(
       `crawl_config = coalesce(crawl_config, '{}'::jsonb) || $${values.length}::jsonb`
     );
   }
+  let preference: OutputPreference | null = null;
+  if ('output_preference' in body) {
+    if (!isOutputPreference(body.output_preference))
+      throw new HttpError(
+        400,
+        'INVALID_OUTPUT_PREFERENCE',
+        'output_preference is rules, convert_html or remediate_pdf'
+      );
+    preference = body.output_preference;
+    set('output_preference', preference);
+  }
   if (!sets.length)
     throw new HttpError(
       400,
       'NOTHING_TO_CHANGE',
-      'send name, schedule, status, owned_hosts or excluded_hosts'
+      'send name, schedule, status, owned_hosts, excluded_hosts or output_preference'
     );
-  const rows = await withTenant(env, principal.tenantId, (tx) =>
-    tx.query(
-      `UPDATE sites SET ${sets.join(', ')} WHERE id = $1 RETURNING ${SITE_COLUMNS}`,
-      values
-    )
+  const { site, changed } = await withTenant(
+    env,
+    principal.tenantId,
+    async (tx) => {
+      // Read the stored preference under a row lock, so only a real change re-triages.
+      let previous: string | null = null;
+      if (preference !== null) {
+        const current = await tx.query<{ output_preference: string }>(
+          'SELECT output_preference FROM sites WHERE id = $1 FOR UPDATE',
+          [siteId]
+        );
+        if (!current[0]) throw notFound('site');
+        previous = current[0].output_preference;
+      }
+      const rows = await tx.query(
+        `UPDATE sites SET ${sets.join(', ')} WHERE id = $1 RETURNING ${SITE_COLUMNS}`,
+        values
+      );
+      if (!rows[0]) throw notFound('site');
+      return {
+        site: rows[0],
+        changed: preference !== null && preference !== previous,
+      };
+    }
   );
-  if (!rows[0]) throw notFound('site');
-  return json({ site: rows[0] });
+  // The new preference changes decisions: re-run the rules once the update has committed.
+  const triage = changed
+    ? await retriageSite(env, principal.tenantId, siteId, 'a preference change')
+    : null;
+  return json({ site, triage });
 }
 
 async function override(
@@ -777,6 +982,49 @@ interface TriagePage {
   next_after: string | null;
 }
 
+/**
+ * Re-run the rules over a site through the crawler's /triage-batch, at most
+ * IMPORT_TRIAGE_PAGES pages in the request; a larger site finishes at its next crawl.
+ * Null when no crawler is configured. A failure is logged, never thrown: the caller's
+ * change is already stored. Staff decisions are kept (mpa_triage.store.triage_site).
+ */
+async function retriageSite(
+  env: Env,
+  tenantId: string,
+  siteId: string,
+  reason: string
+): Promise<ImportResult['triage']> {
+  if (!(env.CRAWLER || env.CRAWLER_URL)) return null;
+  const triage = { items: 0, decided: 0, complete: false };
+  let after: string | null = null;
+  try {
+    for (let page = 0; page < IMPORT_TRIAGE_PAGES; page++) {
+      const response = await callCrawler(env, '/triage-batch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          tenant_id: tenantId,
+          site_id: siteId,
+          limit: 1000,
+          ...(after ? { after } : {}),
+        }),
+      });
+      if (!response.ok) throw new Error(`triage ${response.status}`);
+      const answer = (await response.json()) as TriagePage;
+      triage.items += answer.items;
+      triage.decided += answer.decided;
+      after = answer.next_after;
+      if (!after) {
+        triage.complete = true;
+        break;
+      }
+    }
+  } catch (error) {
+    console.error(`triage after ${reason} failed`, error);
+  }
+  return triage;
+}
+
 async function importFile(
   env: Env,
   principal: Principal,
@@ -811,36 +1059,10 @@ async function importFile(
 
   // Re-run the rules so views and issue counts change decisions; rows whose result is the
   // same are skipped, so only the affected documents get a new decision.
-  let triage: ImportResult['triage'] = null;
-  if (result.matched + result.added > 0 && (env.CRAWLER || env.CRAWLER_URL)) {
-    triage = { items: 0, decided: 0, complete: false };
-    let after: string | null = null;
-    try {
-      for (let page = 0; page < IMPORT_TRIAGE_PAGES; page++) {
-        const response = await callCrawler(env, '/triage-batch', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            tenant_id: principal.tenantId,
-            site_id: siteId,
-            limit: 1000,
-            ...(after ? { after } : {}),
-          }),
-        });
-        if (!response.ok) throw new Error(`triage ${response.status}`);
-        const answer = (await response.json()) as TriagePage;
-        triage.items += answer.items;
-        triage.decided += answer.decided;
-        after = answer.next_after;
-        if (!after) {
-          triage.complete = true;
-          break;
-        }
-      }
-    } catch (error) {
-      console.error('triage after import failed', error);
-    }
-  }
+  const triage =
+    result.matched + result.added > 0
+      ? await retriageSite(env, principal.tenantId, siteId, 'import')
+      : null;
   return json({ import: { ...result, triage } }, 201);
 }
 
@@ -917,20 +1139,23 @@ export async function handleInventory(
       const query = itemsQuery({
         siteId: route.siteId,
         decision: params.get('decision'),
+        remediation: params.get('remediation'),
         q: params.get('q')?.trim().slice(0, 200) || null,
         cursor: params.get('cursor'),
         limit,
       });
       const rows = await withTenant(env, tenantId, async (tx) => {
         await requireSite(tx, route.siteId);
-        return tx.query<{
-          id: string;
-          priority: number | null;
-          page_count: number | null;
-        }>(query.text, query.values);
+        return tx.query<
+          RemediationColumns & {
+            id: string;
+            priority: number | null;
+            page_count: number | null;
+          }
+        >(query.text, query.values);
       });
       const more = rows.length > limit;
-      const items = rows.slice(0, limit);
+      const items = rows.slice(0, limit).map(withRemediation);
       return json({
         items,
         next_cursor:
@@ -959,13 +1184,12 @@ export async function handleInventory(
       return planCsv(env, tenantId, route.siteId);
     }
     case 'item': {
+      const query = itemQuery(route.itemId);
       const rows = await withTenant(env, tenantId, (tx) =>
-        tx.query(`SELECT ${ITEM_COLUMNS} FROM inventory_items WHERE id = $1`, [
-          route.itemId,
-        ])
+        tx.query<RemediationColumns>(query.text, query.values)
       );
       if (!rows[0]) throw notFound('item');
-      return json({ item: rows[0] });
+      return json({ item: withRemediation(rows[0]) });
     }
     case 'decisions': {
       if (route.method === 'POST')

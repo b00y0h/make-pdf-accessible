@@ -14,6 +14,12 @@
 # R-ENC-01 (new) comes before anything that reads the text layer, and
 # R-STEM-01 comes before R-HTML-01 and R-PDF-01, which would otherwise catch
 # every STEM document that has a text layer.
+#
+# The site's output preference (sites.output_preference, ADR-0005 per-site
+# override) applies after every exclusion rule (R-3P-01 to R-STEM-01) and ahead
+# of R-HTML-01: R-SITE-PDF-01 and R-SITE-HTML-01 decide any item with a text
+# layer on a site set to remediate_pdf or convert_html. With `rules` (the
+# default) or no preference, neither fires and the outcome is as before.
 
 version: v1
 
@@ -95,6 +101,26 @@ rules:
       Mathematics or science content: equations need MathML and the PDF/UA-2
       profile, which a person sets up.
     citation: WCAG 2.1 SC 1.1.1, 1.3.1
+
+  - id: R-SITE-PDF-01
+    when: site_output_preference == 'remediate_pdf' and has_text_layer is true
+    decision: remediate_pdf
+    priority: 3
+    rationale: >-
+      The site is set to keep its documents as PDF: remediate the PDF rather
+      than publish an accessible web page.
+    citation: WCAG 2.1 AA
+
+  # Ignores doc_type and the 30-page limit of R-HTML-01: choosing HTML for a
+  # whole site is the customer's call.
+  - id: R-SITE-HTML-01
+    when: site_output_preference == 'convert_html' and has_text_layer is true
+    decision: convert_html
+    priority: 3
+    rationale: >-
+      The site is set to prefer accessible web pages: publish this document as
+      an accessible web page (HTML-first, ADR-0005).
+    citation: WCAG 2.1 AA
 
   - id: R-HTML-01
     when: >-
