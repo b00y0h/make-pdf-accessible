@@ -128,6 +128,15 @@ describe('ItemDrawer remediation status', () => {
     }
   );
 
+  it('shows a status it has no label for as the Worker sent it', async () => {
+    renderDrawer({
+      ...remediated,
+      status: 'archived' as Remediation['status'],
+    });
+    await settled();
+    expect(fact('Status')).toHaveTextContent(/^archived$/);
+  });
+
   it.each([
     ['published', published],
     ['not remediated', null],

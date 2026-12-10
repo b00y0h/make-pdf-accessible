@@ -215,12 +215,13 @@ const statusOf = (row: RemediationColumns): RemediationStatus | null => {
  * one shown; otherwise the document's current job.
  */
 export function remediationOf(row: RemediationColumns): Remediation | null {
-  const status = row.doc_id === null ? null : statusOf(row);
+  // A status needs a document: the publication is looked up inside the document's lateral.
+  const status = statusOf(row);
   if (status === null) return null;
   const published = status === 'published';
   return {
     status,
-    document_id: row.doc_id!,
+    document_id: row.doc_id as string,
     job_id: published ? row.pub_job_id : row.doc_job_id,
     publication_url: published ? row.pub_url : null,
     verified_at: published ? row.pub_verified_at : null,
