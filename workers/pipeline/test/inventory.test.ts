@@ -754,6 +754,8 @@ describe('remediation status after publish-back (ADR-0005 U2)', () => {
   };
   const itemSql = () =>
     fake.queries.filter((q) => /FROM inventory_items/.test(q.sql));
+  /** The SQL on one line, so the checks don't depend on its layout. */
+  const flat = (sql: string) => sql.replace(/\s+/g, ' ').trim();
 
   it.each([
     ['inventoried', null],
@@ -839,16 +841,55 @@ describe('remediation status after publish-back (ADR-0005 U2)', () => {
     await one();
     const sent = itemSql();
     expect(sent).toHaveLength(2);
-    for (const { sql } of sent) {
+    for (const { sql } of sent.map((q) => ({ sql: flat(q.sql) }))) {
       // the document: this tenant's, by document_id, else by sha256
-      expect(sql).toMatch(
-        /FROM documents d[\s\S]*?\) p ON true\s+WHERE d\.tenant_id = inventory_items\.tenant_id\s+AND \(d\.id = inventory_items\.document_id\s+OR \(inventory_items\.document_id IS NULL AND d\.sha256 = inventory_items\.sha256\)\)/
+      expect(sql).toContain('FROM documents d');
+      expect(sql).toContain('d.tenant_id = inventory_items.tenant_id');
+      expect(sql).toContain(
+        'd.id = inventory_items.document_id OR (inventory_items.document_id IS NULL AND d.sha256 = inventory_items.sha256)'
       );
       // its newest verified publication, of the same tenant
-      expect(sql).toMatch(
-        /FROM publications p\s+WHERE p\.tenant_id = d\.tenant_id AND p\.document_id = d\.id\s+AND p\.verified_at IS NOT NULL\s+ORDER BY p\.verified_at DESC, p\.id DESC LIMIT 1/
-      );
+      expect(sql).toContain('FROM publications p');
+      expect(sql).toContain('p.tenant_id = d.tenant_id');
+      expect(sql).toContain('p.document_id = d.id');
+      expect(sql).toContain('p.verified_at IS NOT NULL');
+      expect(sql).toContain('ORDER BY p.verified_at DESC, p.id DESC LIMIT 1');
       expect(sql).not.toContain("'");
+    }
+  });
+
+  it('AC-1/AC-2: the joined columns come from the right document and publication columns, on both routes', async () => {
+    fake.itemRows = [itemRow(null)];
+    await list();
+    await one();
+    const sent = itemSql();
+    expect(sent).toHaveLength(2);
+    for (const { sql } of sent.map((q) => ({ sql: flat(q.sql) }))) {
+      // the status and job come from the document; the page and job from the publication
+      for (const column of [
+        'd.id AS doc_id',
+        'd.status AS doc_status',
+        'd.current_job_id AS doc_job_id',
+        'p.job_id AS pub_job_id',
+        'p.target_url AS pub_url',
+        'p.verified_at AS pub_verified_at',
+      ])
+        expect(sql).toContain(column);
+      expect(sql).toContain(
+        'SELECT p.job_id, p.target_url, p.verified_at FROM publications p'
+      );
+      // and reach the outer row, beside the item columns
+      for (const column of [
+        'r.doc_id',
+        'r.doc_status',
+        'r.doc_job_id',
+        'r.pub_job_id',
+        'r.pub_url',
+        'r.pub_verified_at',
+      ])
+        expect(sql).toMatch(
+          new RegExp(`^SELECT [^()]*\\b${column.replace('.', '\\.')}\\b`)
+        );
     }
   });
 
