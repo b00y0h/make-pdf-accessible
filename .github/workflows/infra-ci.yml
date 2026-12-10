@@ -60,6 +60,11 @@ on:
         required: false
         default: ''
         type: string
+      survival_check:
+        description: 'pipeline in dev or staging only: start a long job before the deploy and fail unless it finishes cleanly after (scripts/deploy-survival.mjs)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -312,6 +317,21 @@ jobs:
             exit 1
           fi
 
+      # Deploys must never break running work: start a long job now, check it after the deploy.
+      - name: Start a long job to run across the deploy
+        if: inputs.survival_check && inputs.stack == 'pipeline' && inputs.action == 'deploy' && inputs.environment != 'prod'
+        working-directory: .
+        env:
+          STAGE: ${{ steps.target.outputs.stage }}
+          DATABASE_MIGRATOR_URL: ${{ secrets.DATABASE_MIGRATOR_URL }}
+        run: |
+          URL="https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev"
+          mpa-db smoke-env --site "$URL/smoke-site"
+          # smoke-env wrote the (masked) key to $GITHUB_ENV, which only later steps see.
+          SMOKE_API_KEY=$(grep '^SMOKE_API_KEY=' "$GITHUB_ENV" | tail -1 | cut -d= -f2-)
+          export SMOKE_API_KEY
+          node infra/alchemy/scripts/deploy-survival.mjs start "$URL"
+
       - name: Alchemy ${{ inputs.action }}
         env:
           CI: 'true'
@@ -354,6 +374,15 @@ jobs:
             ORIGIN="https://pdf-accessibility-$STAGE-marketing.pdf-accessible-nonprod.workers.dev"
           fi
           node scripts/smoke-api.mjs "$API" "$ORIGIN"
+
+      - name: Check the job that ran across the deploy
+        if: inputs.survival_check && inputs.stack == 'pipeline' && inputs.action == 'deploy' && inputs.environment != 'prod'
+        working-directory: .
+        env:
+          STAGE: ${{ steps.target.outputs.stage }}
+        run: |
+          node infra/alchemy/scripts/deploy-survival.mjs finish \
+            "https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev"
 
       - name: Prepare the pipeline smoke test
         if: inputs.stack == 'pipeline' && inputs.action == 'deploy' && inputs.environment != 'prod'
