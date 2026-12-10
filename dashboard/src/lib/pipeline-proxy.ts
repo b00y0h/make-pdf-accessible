@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 
 /**
  * Server-only: forwards the signed-in person's request to the pipeline Worker
- * (workers/pipeline), which serves sites, crawls, the inventory and the triage
- * plan. The Worker decides who is calling from the session cookie (checked by
+ * (workers/pipeline), which serves jobs (uploads and their files), sites,
+ * crawls, the inventory and the triage plan. The Worker decides who is calling from the session cookie (checked by
  * the auth Worker) or an API key, and which tenant from its own tables, so
  * this proxy adds no credentials of its own: it passes on the caller's cookie,
  * Authorization and X-Tenant-Id headers and nothing else.
@@ -20,6 +20,9 @@ const UUID =
 /** The Worker paths the dashboard may reach, by method. */
 const ALLOWED: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', RegExp[]> = {
   GET: [
+    /^v1\/jobs$/,
+    new RegExp(`^v1/jobs/${UUID}$`),
+    new RegExp(`^v1/jobs/${UUID}/(pages|output|original|validation)$`),
     /^v1\/sites$/,
     new RegExp(`^v1/sites/${UUID}$`),
     new RegExp(
@@ -31,6 +34,8 @@ const ALLOWED: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', RegExp[]> = {
     /^v1\/connectors$/,
   ],
   POST: [
+    /^v1\/jobs$/,
+    new RegExp(`^v1/jobs/${UUID}/run-now$`),
     /^v1\/sites$/,
     new RegExp(`^v1/sites/${UUID}/(crawls|imports)$`),
     new RegExp(`^v1/crawls/${UUID}/cancel$`),
@@ -54,7 +59,11 @@ export function isAllowedPipelinePath(method: string, path: string): boolean {
 }
 
 const FORWARDED_REQUEST_HEADERS = ['cookie', 'authorization', 'x-tenant-id'];
-const FORWARDED_RESPONSE_HEADERS = ['content-type', 'content-disposition'];
+const FORWARDED_RESPONSE_HEADERS = [
+  'content-type',
+  'content-disposition',
+  'location',
+];
 
 export async function forwardToPipeline(
   request: NextRequest,
@@ -72,9 +81,10 @@ export async function forwardToPipeline(
     const value = request.headers.get(name);
     if (value) headers.set(name, value);
   }
-  let body: string | undefined;
+  // Bytes, not text: POST /v1/jobs carries a PDF (raw or multipart).
+  let body: ArrayBuffer | undefined;
   if (request.method === 'POST' || request.method === 'PATCH') {
-    body = await request.text();
+    body = await request.arrayBuffer();
     headers.set(
       'content-type',
       request.headers.get('content-type') || 'application/json'
@@ -94,7 +104,7 @@ export async function forwardToPipeline(
     return NextResponse.json(
       {
         error_code: 'PIPELINE_UNAVAILABLE',
-        message: 'the inventory service is not reachable',
+        message: 'the pipeline service is not reachable',
       },
       { status: 502 }
     );

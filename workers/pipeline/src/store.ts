@@ -32,6 +32,8 @@ export interface JobRow extends Record<string, unknown> {
   id: string;
   tenant_id: string;
   document_id: string;
+  /** documents.title, joined in by getJob and listJobs. */
+  title?: string | null;
   status: JobStatus;
   profile: Profile;
   engine: string | null;
@@ -166,15 +168,20 @@ export async function getJob(
   tx: Tx,
   jobId: string
 ): Promise<JobRow | undefined> {
-  const rows = await tx.query<JobRow>(`SELECT * FROM jobs WHERE id = $1`, [
-    jobId,
-  ]);
+  const rows = await tx.query<JobRow>(
+    `SELECT j.*, d.title FROM jobs j
+       LEFT JOIN documents d ON d.id = j.document_id
+      WHERE j.id = $1`,
+    [jobId]
+  );
   return rows[0];
 }
 
 export async function listJobs(tx: Tx, limit = 50): Promise<JobRow[]> {
   return tx.query<JobRow>(
-    `SELECT * FROM jobs ORDER BY created_at DESC LIMIT $1`,
+    `SELECT j.*, d.title FROM jobs j
+       LEFT JOIN documents d ON d.id = j.document_id
+      ORDER BY j.created_at DESC LIMIT $1`,
     [limit]
   );
 }
