@@ -296,7 +296,10 @@ jobs:
           set -euo pipefail
           ORIGIN="https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev"
           export NEXT_PUBLIC_APP_URL="$ORIGIN" NEXT_PUBLIC_SIGN_IN_URL="$ORIGIN" NEXT_PUBLIC_PIPELINE_URL="$ORIGIN"
-          pnpm install --frozen-lockfile --filter accesspdf-dashboard...
+          # --ignore-scripts: better-sqlite3 (a legacy dependency nothing in the Worker loads)
+          # has no prebuilt binary for this Node and can't compile here. esbuild, workerd and
+          # Next's image binaries come as platform packages and need no install script.
+          pnpm install --frozen-lockfile --ignore-scripts --filter accesspdf-dashboard...
           pnpm --filter accesspdf-dashboard build:cloudflare
 
       # The zone stack owns the zone's whole custom WAF phase, so a rule someone added in the
