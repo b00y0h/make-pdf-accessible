@@ -137,10 +137,21 @@ jobs:
     permissions:
       contents: read
       id-token: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
 
-      - name: Resolve stage and role
+      # Bob's rule: a deploy never fails or restarts a running job. A production pipeline deploy
+      # goes ahead only when staging has already run a 1,500-page job across a deploy of the
+      # same pipeline code (survival_check) and it finished: the latest such staging run must
+      # be green, and nothing that runs jobs may have changed between its commit and this one.
+      - name: Require a staging deploy that kept a long job running
+        if: inputs.environment == 'prod' && inputs.stack == 'pipeline' && inputs.action == 'deploy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD: ${{ github.sha }}
+        run: bash infra/alchemy/scripts/staging-gate.sh
         id: target
         env:
           ENVIRONMENT: ${{ inputs.environment }}
