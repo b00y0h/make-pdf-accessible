@@ -170,6 +170,10 @@ export const pipelineEvidenceVars = (
  */
 export const SCHEDULE_CRONS = ['17 * * * *'];
 
+/** Subrequests one pipeline Worker invocation or Workflow instance may make (one per page step
+ * call, R2 read or write, query and event); about 100,000 pages' worth. */
+export const PIPELINE_SUBREQUESTS = 1_000_000;
+
 /**
  * Workers Rate Limiting on the public Accessible Links, per client IP (wrangler.jsonc has the
  * same values for local runs). Namespace ids are per account; 1101 is this one's.
@@ -283,6 +287,11 @@ export const PipelineWorker = (
       domain: appDomain(env),
       workersDev: env.account !== 'prod',
       crons: SCHEDULE_CRONS,
+      // A Workflow instance shares the Worker's subrequest limit, 10,000 by default. Each page
+      // makes several (pipeline Container, R2, Postgres, events), so a 1,500-page job ran out
+      // at about page 1,000 on staging (2026-12-10) and its remaining pages failed with "Too
+      // many API requests by single Worker invocation". Workflows may raise it to 10 million.
+      limits: { subrequests: PIPELINE_SUBREQUESTS },
       observability: {
         enabled: true,
         logs: { enabled: true, invocationLogs: true },
