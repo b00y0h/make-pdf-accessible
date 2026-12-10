@@ -580,6 +580,26 @@ describe("a site's output preference (ADR-0005 per-site override)", () => {
     error.mockRestore();
   });
 
+  it('counts nothing from a crawler error, even one with a JSON body', async () => {
+    fake.crawlerAnswers = [
+      Response.json(
+        { items: 5, decided: 5, next_after: null },
+        { status: 500 }
+      ),
+    ];
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await patch({ output_preference: 'convert_html' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      triage: { items: 0, decided: 0, complete: false },
+    });
+    expect(error).toHaveBeenCalledWith(
+      'triage after a preference change failed',
+      expect.any(Error)
+    );
+    error.mockRestore();
+  });
+
   it('a missing site is 404 and nothing is re-triaged', async () => {
     fake.preference = null;
     const error = await refused(patch({ output_preference: 'convert_html' }));
