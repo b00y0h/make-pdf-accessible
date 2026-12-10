@@ -46,7 +46,6 @@ updates:
     directories:
       - '/'
       - '/services/api'
-      - '/services/worker'
     schedule:
       interval: 'weekly'
       day: 'monday'

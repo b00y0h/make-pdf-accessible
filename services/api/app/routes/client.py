@@ -2,12 +2,8 @@
 Client Integration API - For WordPress plugins and other client-side integrations
 """
 
-import hashlib
-import uuid
-from datetime import datetime
 from typing import Any, Optional
 
-import boto3
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
@@ -66,120 +62,16 @@ class ClientUploadResponse(BaseModel):
     )
 
 
-@router.post("/upload", response_model=ClientUploadResponse)
-async def upload_from_client(
-    request: ClientUploadRequest, current_user: UserInfo = Depends(get_current_user)
-):
-    """
-    Process PDF upload from client websites (WordPress, etc.).
-
-    This endpoint allows client sites to send PDFs for processing while
-    keeping the original files on their own infrastructure.
-    """
-    try:
-        # Generate unique AccessPDF ID
-        accesspdf_id = str(uuid.uuid4())
-
-        # Download PDF from client URL
-        async with httpx.AsyncClient() as client:
-            response = await client.get(request.file_url, timeout=30.0)
-            response.raise_for_status()
-            pdf_content = response.content
-
-        # Validate PDF
-        if not pdf_content.startswith(b"%PDF"):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="File is not a valid PDF",
-            )
-
-        # Extract client domain for organization
-        from urllib.parse import urlparse
-
-        client_domain = urlparse(request.client_metadata.get("site_url", "")).hostname
-
-        # Store PDF in your S3 with client metadata
-        s3_client = boto3.client("s3")
-        bucket_name = "pdf-originals"
-        s3_key = f"clients/{client_domain}/{accesspdf_id}/{request.filename}"
-
-        s3_client.put_object(
-            Bucket=bucket_name,
-            Key=s3_key,
-            Body=pdf_content,
-            ContentType="application/pdf",
-            Metadata={
-                "client-domain": client_domain or "unknown",
-                "client-site-name": str(request.client_metadata.get("site_name", "")),
-                "original-url": request.file_url,
-                "accesspdf-id": accesspdf_id,
-                "public-discovery": str(request.public_discovery).lower(),
-                "callback-url": request.callback_url or "",
-                "upload-source": "client-integration",
-            },
-        )
-
-        # Create document record with client metadata
-        from services.shared.repositories.documents import get_document_repository
-
-        doc_repo = get_document_repository()
-
-        document_data = {
-            "docId": accesspdf_id,
-            "ownerId": current_user.sub,
-            "status": "pending",
-            "filename": request.filename,
-            "fileSize": len(pdf_content),
-            "sha256": hashlib.sha256(pdf_content).hexdigest(),
-            "createdAt": datetime.utcnow(),
-            "updatedAt": datetime.utcnow(),
-            "metadata": {
-                "originalSize": len(pdf_content),
-                "clientDomain": client_domain,
-                "clientSiteName": request.client_metadata.get("site_name"),
-                "clientMetadata": request.client_metadata,
-                "originalUrl": request.file_url,
-                "callbackUrl": request.callback_url,
-                "publicDiscovery": request.public_discovery,
-                "uploadSource": "client-integration",
-            },
-        }
-
-        created = doc_repo.create_document(document_data)
-
-        # Trigger processing pipeline
-        from services.worker.worker import process_pdf
-
-        process_pdf.delay(
-            doc_id=accesspdf_id,
-            s3_key=s3_key,
-            user_id=current_user.sub,
-            tenant_id=created["tenantId"],
-        )
-
-        # Prepare response with discovery endpoints
-        discovery_endpoints = {
-            "document_info": f"{request.client_metadata.get('site_url')}/wp-json/accesspdf/v1/documents/{accesspdf_id}",
-        }
-
-        return ClientUploadResponse(
-            accesspdf_id=accesspdf_id,
-            status="processing",
-            estimated_completion="2-5 minutes",
-            discovery_endpoints=discovery_endpoints,
-        )
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        import logging
-
-        logger = logging.getLogger(__name__)
-        logger.error(f"Client upload failed: {e}")
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Upload processing failed: {str(e)}",
-        ) from e
+@router.post("/upload", status_code=status.HTTP_410_GONE, include_in_schema=False)
+async def upload_from_client() -> None:
+    """Retired with the Celery worker: uploads go to the jobs API now."""
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail=(
+            "Uploads moved to the jobs API: POST /v1/jobs on the pipeline service "
+            "(a PDF body or a multipart `file`)."
+        ),
+    )
 
 
 @router.get("/status/{accesspdf_id}")

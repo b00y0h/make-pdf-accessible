@@ -60,15 +60,6 @@ export default defineConfig({
         },
       },
 
-      // Worker service
-      {
-        test: {
-          name: 'worker-node',
-          root: './services/worker',
-          environment: 'node',
-        },
-      },
-
       // Packages
       {
         test: {

@@ -84,7 +84,7 @@ jobs:
           ROOT_JS='^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig[^/]*\.json|\.npmrc|\.nvmrc)$'
           declare -A AREAS=(
             # python-tests: Black and Ruff over every .py file, mypy over services/ and packages/,
-            # pytest for the API and worker.
+            # pytest for the API.
             [python]='\.py$|\.pyi$|^services/|^packages/|^requirements[^/]*\.txt$|^pyproject\.toml$|^pytest\.ini$'
             [pipeline]='^services/pipeline/'
             # triage-tests: the triage rules engine package (Inventory Spec 3).
@@ -104,7 +104,7 @@ jobs:
             # javascript-tests: type-check, lint and unit tests across the pnpm workspace.
             [javascript]="^(apps|web|dashboard|integrations|packages)/|$ROOT_JS"
             [dashboard]="^dashboard/|^packages/|$ROOT_JS"
-            # build-verification: the workspace build plus the API and worker Docker images,
+            # build-verification: the workspace build plus the API Docker image,
             # built with services/ as the context.
             [build]="^(apps|web|dashboard|integrations|packages|services)/|$ROOT_JS"
             [marketing]="^apps/marketing/|\.github/workflows/marketing-site\.yml$|$ROOT_JS"
@@ -165,16 +165,6 @@ jobs:
         ports:
           - 5432:5432
 
-      redis:
-        image: redis:7
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 6379:6379
-
     steps:
       - uses: actions/checkout@v7
 
@@ -191,7 +181,6 @@ jobs:
           pip install -r requirements.txt
           # Install service-specific dependencies
           pip install -r services/api/requirements.txt
-          pip install -r services/worker/requirements.txt
           pip install -e services/db
           pip install -e services/triage
 
@@ -206,12 +195,10 @@ jobs:
       - name: Run Python tests
         env:
           DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
-          REDIS_URL: redis://localhost:6379/0
           TESTING: true
         run: |
           source venv/bin/activate
           pytest services/api/tests/ -v --tb=short
-          pytest services/worker/tests/ -v --tb=short
 
   # Remediation pipeline package: strict typing and tests on Python 3.11
   pipeline-tests:
@@ -838,7 +825,6 @@ jobs:
         run: |
           # Test that Docker images can be built
           docker build -f services/api/Dockerfile -t test-api services
-          docker build -f services/worker/Dockerfile -t test-worker services
 
       - name: Verify the API Container image starts
         run: |

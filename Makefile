@@ -272,7 +272,7 @@ up:
 	@echo "🚀 Starting complete local development stack..."
 	@echo ""
 	@echo "📦 Starting infrastructure services..."
-	docker-compose up -d localstack redis postgres postgres-auth clamav
+	docker-compose up -d localstack postgres postgres-auth clamav
 	@echo ""
 	@echo "⏳ Waiting for infrastructure to be ready..."
 	@sleep 15
@@ -281,7 +281,7 @@ up:
 	docker-compose run --rm --build db-setup
 	@echo ""
 	@echo "🔧 Starting application services..."
-	docker-compose up -d api worker
+	docker-compose up -d api
 	@echo ""
 	@echo "🎨 Starting frontend applications with pnpm..."
 	@echo "🔸 Starting dashboard and web apps in the background..."
@@ -295,7 +295,6 @@ up:
 	@echo "  📊 Admin Dashboard:  http://localhost:3001 (pnpm dev)"
 	@echo "  🌐 Public Web App:   http://localhost:3000 (pnpm dev)"
 	@echo "  ☁️  LocalStack:       http://localhost:4566"
-	@echo "  🧰 Redis:            redis://localhost:6379"
 	@echo "  🛡️  PostgreSQL:       postgresql://app_rw:app_rw_dev@localhost:5432/mpa (demo tenant 00000000-0000-4000-8000-000000000001)"
 	@echo "  🔐 Auth PostgreSQL:  postgresql://postgres:password@localhost:5433/better_auth"
 	@echo "  🔍 ClamAV:           localhost:3310"
@@ -345,7 +344,7 @@ dev:
 	@echo "🏃 Starting backend services with local infrastructure..."
 	docker-compose up -d --wait postgres
 	docker-compose run --rm --build db-setup
-	docker-compose up -d localstack redis api worker
+	docker-compose up -d localstack api
 	@echo ""
 	@echo "✅ Backend services running:"
 	@echo "  🔌 API: http://localhost:8000"
@@ -375,10 +374,10 @@ dev-status:
 	@echo "📊 Development Environment Status:"
 	@echo ""
 	@echo "🐳 Infrastructure Services:"
-	@docker-compose ps localstack redis postgres clamav 2>/dev/null || echo "  ❌ Infrastructure not running"
+	@docker-compose ps localstack postgres clamav 2>/dev/null || echo "  ❌ Infrastructure not running"
 	@echo ""
 	@echo "🔌 Application Services:"
-	@docker-compose ps api worker 2>/dev/null || echo "  ❌ Applications not running"
+	@docker-compose ps api 2>/dev/null || echo "  ❌ Applications not running"
 	@echo ""
 	@echo "📱 Frontend Services:"
 	@docker-compose ps dashboard web 2>/dev/null || echo "  ❌ Frontend apps not running"
@@ -389,7 +388,6 @@ dev-status:
 	@echo "  Port 8000: $$(lsof -ti:8000 > /dev/null && echo "✅ In Use (API)" || echo "❌ Free")"
 	@echo "  Port 4566: $$(lsof -ti:4566 > /dev/null && echo "✅ In Use (LocalStack)" || echo "❌ Free")"
 	@echo "  Port 5432: $$(lsof -ti:5432 > /dev/null && echo "✅ In Use (PostgreSQL)" || echo "❌ Free")"
-	@echo "  Port 6379: $$(lsof -ti:6379 > /dev/null && echo "✅ In Use (Redis)" || echo "❌ Free")"
 	@echo "  Port 3310: $$(lsof -ti:3310 > /dev/null && echo "✅ In Use (ClamAV)" || echo "❌ Free")"
 	@echo ""
 	@echo "🗄️  Database Status:"
