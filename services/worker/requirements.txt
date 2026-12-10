@@ -1,5 +1,5 @@
 fastapi>=0.142.4
-uvicorn[standard]>=0.54.0
+uvicorn[standard]>=0.55.0
 pydantic>=2.13.5
 sqlalchemy>=2.1.4
 # SQLAlchemy 2.1 uses psycopg 3 for postgresql:// URLs
