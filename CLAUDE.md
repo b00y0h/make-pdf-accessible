@@ -7,8 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 This is a microservices monorepo for PDF accessibility processing. The system consists of:
 
 - **API Gateway** (`services/api/`) - Main entry point at port 8000
-- **Microservice Functions** - Specialized services on ports 8001-8007:
-  - Router (8001), OCR (8002), Structure (8003), Tagger (8004), Exporter (8005), Validator (8006), Notifier (8007)
+- **Remediation pipeline** - `workers/pipeline` (jobs API and the `remediate` Workflow) with its Python Containers in `services/pipeline`; the old per-step functions are retired
 - **Worker Service** (`services/worker/`) - Celery-based background processing
 - **Web Application** (`web/`) - Next.js frontend at port 3000
 - **Shared Infrastructure** - PostgreSQL database, Redis message broker

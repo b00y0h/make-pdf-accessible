@@ -283,9 +283,6 @@ up:
 	@echo "🔧 Starting application services..."
 	docker-compose up -d api worker
 	@echo ""
-	@echo "⚙️  Starting processing functions..."
-	docker-compose up -d function-ocr function-structure function-tagger function-exporter function-validator function-notifier
-	@echo ""
 	@echo "🎨 Starting frontend applications with pnpm..."
 	@echo "🔸 Starting dashboard and web apps in the background..."
 	@nohup pnpm --filter=accesspdf-dashboard dev --port 3001 > dashboard.log 2>&1 &
@@ -302,7 +299,6 @@ up:
 	@echo "  🛡️  PostgreSQL:       postgresql://app_rw:app_rw_dev@localhost:5432/mpa (demo tenant 00000000-0000-4000-8000-000000000001)"
 	@echo "  🔐 Auth PostgreSQL:  postgresql://postgres:password@localhost:5433/better_auth"
 	@echo "  🔍 ClamAV:           localhost:3310"
-	@echo "  ⚙️  Functions (8001-8007): Router, OCR, Structure, Tagger, Exporter, Validator, Notifier"
 	@echo ""
 	@echo "📋 Next steps:"
 	@echo "  1. Run 'make seed-admin' to create admin user"
@@ -384,9 +380,6 @@ dev-status:
 	@echo "🔌 Application Services:"
 	@docker-compose ps api worker 2>/dev/null || echo "  ❌ Applications not running"
 	@echo ""
-	@echo "⚙️  Processing Functions:"
-	@docker-compose ps function-ocr function-structure function-tagger function-exporter function-validator function-notifier 2>/dev/null || echo "  ❌ Functions not running"
-	@echo ""
 	@echo "📱 Frontend Services:"
 	@docker-compose ps dashboard web 2>/dev/null || echo "  ❌ Frontend apps not running"
 	@echo ""
@@ -398,7 +391,6 @@ dev-status:
 	@echo "  Port 5432: $$(lsof -ti:5432 > /dev/null && echo "✅ In Use (PostgreSQL)" || echo "❌ Free")"
 	@echo "  Port 6379: $$(lsof -ti:6379 > /dev/null && echo "✅ In Use (Redis)" || echo "❌ Free")"
 	@echo "  Port 3310: $$(lsof -ti:3310 > /dev/null && echo "✅ In Use (ClamAV)" || echo "❌ Free")"
-	@echo "  Ports 8001-8007: Function services"
 	@echo ""
 	@echo "🗄️  Database Status:"
 	@echo -n "  PostgreSQL: "

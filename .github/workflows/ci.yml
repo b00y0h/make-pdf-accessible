@@ -492,24 +492,6 @@ jobs:
           - service: worker
             context: services
             dockerfile: services/worker/Dockerfile
-          - service: ocr
-            context: services/functions/ocr
-            dockerfile: services/functions/ocr/Dockerfile
-          - service: structure
-            context: services/functions/structure
-            dockerfile: services/functions/structure/Dockerfile
-          - service: tagger
-            context: services/functions/tagger
-            dockerfile: services/functions/tagger/Dockerfile
-          - service: exporter
-            context: services/functions/exporter
-            dockerfile: services/functions/exporter/Dockerfile
-          - service: validator
-            context: services/functions/validator
-            dockerfile: services/functions/validator/Dockerfile
-          - service: notifier
-            context: services/functions/notifier
-            dockerfile: services/functions/notifier/Dockerfile
     steps:
       - uses: actions/checkout@v7
 

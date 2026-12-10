@@ -60,15 +60,6 @@ export default defineConfig({
         },
       },
 
-      // Functions
-      {
-        test: {
-          name: 'functions-node',
-          root: './services/functions',
-          environment: 'node',
-        },
-      },
-
       // Worker service
       {
         test: {
