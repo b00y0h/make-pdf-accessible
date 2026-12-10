@@ -1,5 +1,67 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The site routes run through handleInventory with the database, the session check and the
+// crawler replaced by small fakes (as in review-run.test.ts). requirePermission stays real.
+const fake = vi.hoisted(() => ({
+  events: [] as string[],
+  queries: [] as { sql: string; params: unknown[] }[],
+  preference: 'rules' as string | null,
+  permissions: ['inventory:read', 'inventory:write'] as string[],
+  crawler: [] as { path: string; body: Record<string, unknown> }[],
+  crawlerAnswers: [] as Response[],
+}));
+
+vi.mock('../src/db.ts', async (original) => ({
+  ...(await original<typeof import('../src/db.ts')>()),
+  withTenant: async (
+    _env: unknown,
+    _tenant: string,
+    fn: (tx: unknown) => unknown
+  ) => {
+    fake.events.push('tx:begin');
+    const tx = {
+      async query(sql: string, params: unknown[] = []) {
+        fake.queries.push({ sql, params });
+        if (fake.preference === null) return [];
+        const set = /output_preference = \$(\d+)/.exec(sql);
+        if (sql.startsWith('UPDATE sites') && set)
+          fake.preference = params[Number(set[1]) - 1] as string;
+        if (/FROM sites|UPDATE sites/.test(sql))
+          return [{ id: params[0], output_preference: fake.preference }];
+        return [];
+      },
+    };
+    const result = await fn(tx);
+    fake.events.push('tx:end');
+    return result;
+  },
+}));
+vi.mock('../src/auth.ts', async (original) => ({
+  ...(await original<typeof import('../src/auth.ts')>()),
+  authenticate: async () => ({
+    kind: 'session',
+    tenantId: '22222222-2222-4222-8222-222222222222',
+    userId: '44444444-4444-4444-8444-444444444444',
+    permissions: fake.permissions,
+  }),
+}));
+vi.mock('../src/crawl.ts', async (original) => ({
+  ...(await original<typeof import('../src/crawl.ts')>()),
+  callCrawler: async (_env: unknown, path: string, init: RequestInit) => {
+    fake.events.push('crawler');
+    fake.crawler.push({
+      path,
+      body: JSON.parse(String(init.body)) as Record<string, unknown>,
+    });
+    return (
+      fake.crawlerAnswers.shift() ??
+      Response.json({ items: 3, decided: 2, next_after: null })
+    );
+  },
+}));
+
 import {
+  OUTPUT_PREFERENCES,
   csvField,
   decodeCursor,
   encodeCursor,
@@ -10,8 +72,11 @@ import {
   parseHosts,
   planCsvLine,
   planPdfBody,
+  handleInventory,
   summarise,
 } from '../src/inventory.ts';
+import type { Env } from '../src/env.ts';
+import { HttpError } from '../src/api.ts';
 import { isCrawlPath } from '../src/crawls.ts';
 
 const SITE = '5b0e2c1a-8d4f-4a77-9c1e-2f3b4c5d6e7f';
@@ -316,5 +381,200 @@ describe('owned and excluded hosts', () => {
         'owned_hosts'
       )
     ).toThrow(/at most 50/);
+  });
+});
+
+describe("a site's output preference (ADR-0005 per-site override)", () => {
+  const TENANT = '22222222-2222-4222-8222-222222222222';
+  const env = { CRAWLER_URL: 'http://crawler.test' } as unknown as Env;
+
+  beforeEach(() => {
+    fake.events = [];
+    fake.queries = [];
+    fake.preference = 'rules';
+    fake.permissions = ['inventory:read', 'inventory:write'];
+    fake.crawler = [];
+    fake.crawlerAnswers = [];
+  });
+
+  const patch = (body: unknown, on: Env = env) =>
+    handleInventory(
+      new Request(`https://api.test/v1/sites/${SITE}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }),
+      on
+    );
+  const updates = () =>
+    fake.queries.filter((q) => q.sql.startsWith('UPDATE sites'));
+  const refused = async (promise: Promise<unknown>) => {
+    const error = await promise.then(
+      () => null,
+      (e: unknown) => e
+    );
+    expect(error).toBeInstanceOf(HttpError);
+    return error as HttpError;
+  };
+
+  it('lists the three values', () => {
+    expect(OUTPUT_PREFERENCES).toEqual([
+      'rules',
+      'convert_html',
+      'remediate_pdf',
+    ]);
+  });
+
+  it.each(['convert_html', 'remediate_pdf', 'rules'])(
+    'PATCH stores %s',
+    async (value) => {
+      fake.preference = value === 'rules' ? 'convert_html' : 'rules';
+      const response = await patch({ output_preference: value });
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        site: { output_preference: string };
+      };
+      expect(body.site.output_preference).toBe(value);
+      const [update] = updates();
+      expect(update?.sql).toMatch(/SET output_preference = \$2 WHERE id = \$1/);
+      expect(update?.params).toEqual([SITE, value]);
+      expect(update?.sql).toMatch(/RETURNING[\s\S]*output_preference/);
+    }
+  );
+
+  it.each([['html'], ['RULES'], [''], [null], [5], [true], [['rules']]])(
+    'PATCH answers 400 for %j',
+    async (value) => {
+      const error = await refused(patch({ output_preference: value }));
+      expect([error.status, error.errorCode]).toEqual([
+        400,
+        'INVALID_OUTPUT_PREFERENCE',
+      ]);
+      expect(fake.queries).toEqual([]);
+      expect(fake.crawler).toEqual([]);
+    }
+  );
+
+  it('PATCH needs inventory:write', async () => {
+    fake.permissions = ['inventory:read'];
+    const error = await refused(patch({ output_preference: 'convert_html' }));
+    expect([error.status, error.errorCode]).toEqual([403, 'FORBIDDEN']);
+    expect(error.message).toContain('inventory:write');
+    expect(fake.queries).toEqual([]);
+    expect(fake.crawler).toEqual([]);
+  });
+
+  it('names output_preference when there is nothing to change', async () => {
+    const error = await refused(patch({}));
+    expect([error.status, error.errorCode]).toEqual([400, 'NOTHING_TO_CHANGE']);
+    expect(error.message).toContain('output_preference');
+  });
+
+  it('GET /v1/sites/:id and /v1/sites return the value', async () => {
+    fake.preference = 'remediate_pdf';
+    const one = await handleInventory(
+      new Request(`https://api.test/v1/sites/${SITE}`),
+      env
+    );
+    expect(
+      ((await one.json()) as { site: { output_preference: string } }).site
+        .output_preference
+    ).toBe('remediate_pdf');
+    const all = await handleInventory(
+      new Request('https://api.test/v1/sites'),
+      env
+    );
+    expect(all.status).toBe(200);
+    const selects = fake.queries.filter((q) => /FROM sites/.test(q.sql));
+    expect(selects).toHaveLength(2);
+    for (const q of selects)
+      expect(q.sql).toMatch(
+        /^SELECT[\s\S]*\boutput_preference\b[\s\S]*FROM sites/
+      );
+  });
+
+  it('a change re-triages the site through /triage-batch after the update commits', async () => {
+    const response = await patch({ output_preference: 'convert_html' });
+    expect(response.status).toBe(200);
+    // the old value is read, under a row lock, in the same transaction as the update
+    const [read] = fake.queries;
+    expect(read?.sql).toMatch(
+      /SELECT output_preference FROM sites WHERE id = \$1 FOR UPDATE/
+    );
+    expect(fake.crawler).toEqual([
+      {
+        path: '/triage-batch',
+        body: { tenant_id: TENANT, site_id: SITE, limit: 1000 },
+      },
+    ]);
+    expect(fake.events).toEqual(['tx:begin', 'tx:end', 'crawler']);
+    expect(await response.json()).toMatchObject({
+      site: { output_preference: 'convert_html' },
+      triage: { items: 3, decided: 2, complete: true },
+    });
+  });
+
+  it('pages through the site with next_after', async () => {
+    fake.crawlerAnswers = [
+      Response.json({ items: 1000, decided: 10, next_after: ITEM }),
+      Response.json({ items: 5, decided: 1, next_after: null }),
+    ];
+    const response = await patch({ output_preference: 'remediate_pdf' });
+    expect(fake.crawler.map((c) => c.body.after)).toEqual([undefined, ITEM]);
+    expect(await response.json()).toMatchObject({
+      triage: { items: 1005, decided: 11, complete: true },
+    });
+  });
+
+  it('sends at most IMPORT_TRIAGE_PAGES pages', async () => {
+    fake.crawlerAnswers = Array.from({ length: 30 }, () =>
+      Response.json({ items: 1000, decided: 0, next_after: ITEM })
+    );
+    const response = await patch({ output_preference: 'remediate_pdf' });
+    expect(fake.crawler).toHaveLength(25);
+    expect(await response.json()).toMatchObject({
+      triage: { items: 25_000, complete: false },
+    });
+  });
+
+  it.each([
+    ['the same value', { output_preference: 'rules' }],
+    ['other fields only', { name: 'Main site', status: 'paused' }],
+  ])('%s does not re-triage', async (_label, body) => {
+    const response = await patch(body);
+    expect(response.status).toBe(200);
+    expect(fake.crawler).toEqual([]);
+    expect(((await response.json()) as { triage: unknown }).triage).toBeNull();
+    expect(updates()).toHaveLength(1);
+  });
+
+  it('does not re-triage without a crawler', async () => {
+    const response = await patch(
+      { output_preference: 'convert_html' },
+      {} as unknown as Env
+    );
+    expect(response.status).toBe(200);
+    expect(fake.crawler).toEqual([]);
+    expect(fake.preference).toBe('convert_html');
+  });
+
+  it('a crawler failure still answers 200 with the stored site', async () => {
+    fake.crawlerAnswers = [new Response('boom', { status: 500 })];
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const response = await patch({ output_preference: 'convert_html' });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      site: { output_preference: 'convert_html' },
+      triage: { items: 0, decided: 0, complete: false },
+    });
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
+  });
+
+  it('a missing site is 404 and nothing is re-triaged', async () => {
+    fake.preference = null;
+    const error = await refused(patch({ output_preference: 'convert_html' }));
+    expect(error.status).toBe(404);
+    expect(fake.crawler).toEqual([]);
   });
 });

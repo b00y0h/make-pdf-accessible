@@ -8,7 +8,14 @@
 //   GET  /v1/sites/:id                          one site with its last crawl inventory:read
 //   PATCH /v1/sites/:id                         {name?, schedule?: daily|weekly|monthly|null,
 //                                               status?: active|paused,     inventory:write
-//                                               owned_hosts?, excluded_hosts?}
+//                                               owned_hosts?, excluded_hosts?,
+//                                               output_preference?: rules|convert_html|
+//                                               remediate_pdf}
+//        output_preference: the per-site override of the HTML-first default (ADR-0005), read
+//        by triage after every exclusion rule and ahead of R-HTML-01 (R-SITE-PDF-01,
+//        R-SITE-HTML-01); `rules` lets the rules decide. A change re-triages the site
+//        through the crawler's /triage-batch after the update commits, as an import does,
+//        and answers {site, triage}; staff decisions are kept.
 //        owned_hosts: hosts whose PDFs are the institution's own (fetched and counted);
 //        excluded_hosts: hosts never counted as its own, even a SharePoint or CDN host the
 //        crawler would otherwise treat as owned (mpa_crawler HOSTING_SERVICES). GET
@@ -59,9 +66,21 @@ export const MAX_PAGE = 500;
 const CSV_PAGE = 2_000;
 
 const SITE_COLUMNS = `id, kind, name, base_url, schedule, next_crawl_at, owner, status,
-  last_crawl_id, last_crawled_at, created_at, updated_at,
+  output_preference, last_crawl_id, last_crawled_at, created_at, updated_at,
   coalesce(crawl_config->'owned_hosts', '[]'::jsonb) AS owned_hosts,
   coalesce(crawl_config->'excluded_hosts', '[]'::jsonb) AS excluded_hosts`;
+
+/** A site's output preference (sites.output_preference, migration 0027). */
+export const OUTPUT_PREFERENCES = [
+  'rules',
+  'convert_html',
+  'remediate_pdf',
+] as const;
+export type OutputPreference = (typeof OUTPUT_PREFERENCES)[number];
+
+const isOutputPreference = (value: unknown): value is OutputPreference =>
+  typeof value === 'string' &&
+  (OUTPUT_PREFERENCES as readonly string[]).includes(value);
 
 /** Hosts a site may list as its own or not: plain host names, at most 50 each. */
 export const MAX_HOSTS = 50;
@@ -505,20 +524,53 @@ async function updateSite(
       `crawl_config = coalesce(crawl_config, '{}'::jsonb) || $${values.length}::jsonb`
     );
   }
+  let preference: OutputPreference | null = null;
+  if ('output_preference' in body) {
+    if (!isOutputPreference(body.output_preference))
+      throw new HttpError(
+        400,
+        'INVALID_OUTPUT_PREFERENCE',
+        'output_preference is rules, convert_html or remediate_pdf'
+      );
+    preference = body.output_preference;
+    set('output_preference', preference);
+  }
   if (!sets.length)
     throw new HttpError(
       400,
       'NOTHING_TO_CHANGE',
-      'send name, schedule, status, owned_hosts or excluded_hosts'
+      'send name, schedule, status, owned_hosts, excluded_hosts or output_preference'
     );
-  const rows = await withTenant(env, principal.tenantId, (tx) =>
-    tx.query(
-      `UPDATE sites SET ${sets.join(', ')} WHERE id = $1 RETURNING ${SITE_COLUMNS}`,
-      values
-    )
+  const { site, changed } = await withTenant(
+    env,
+    principal.tenantId,
+    async (tx) => {
+      // Read the stored preference under a row lock, so only a real change re-triages.
+      let previous: string | null = null;
+      if (preference !== null) {
+        const current = await tx.query<{ output_preference: string }>(
+          'SELECT output_preference FROM sites WHERE id = $1 FOR UPDATE',
+          [siteId]
+        );
+        if (!current[0]) throw notFound('site');
+        previous = current[0].output_preference;
+      }
+      const rows = await tx.query(
+        `UPDATE sites SET ${sets.join(', ')} WHERE id = $1 RETURNING ${SITE_COLUMNS}`,
+        values
+      );
+      if (!rows[0]) throw notFound('site');
+      return {
+        site: rows[0],
+        changed: preference !== null && preference !== previous,
+      };
+    }
   );
-  if (!rows[0]) throw notFound('site');
-  return json({ site: rows[0] });
+  // The new preference changes decisions: re-run the rules once the update has committed.
+  const triage = changed
+    ? await retriageSite(env, principal.tenantId, siteId, 'a preference change')
+    : null;
+  return json({ site, triage });
 }
 
 async function override(
@@ -777,6 +829,49 @@ interface TriagePage {
   next_after: string | null;
 }
 
+/**
+ * Re-run the rules over a site through the crawler's /triage-batch, at most
+ * IMPORT_TRIAGE_PAGES pages in the request; a larger site finishes at its next crawl.
+ * Null when no crawler is configured. A failure is logged, never thrown: the caller's
+ * change is already stored. Staff decisions are kept (mpa_triage.store.triage_site).
+ */
+async function retriageSite(
+  env: Env,
+  tenantId: string,
+  siteId: string,
+  reason: string
+): Promise<ImportResult['triage']> {
+  if (!(env.CRAWLER || env.CRAWLER_URL)) return null;
+  const triage = { items: 0, decided: 0, complete: false };
+  let after: string | null = null;
+  try {
+    for (let page = 0; page < IMPORT_TRIAGE_PAGES; page++) {
+      const response = await callCrawler(env, '/triage-batch', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          tenant_id: tenantId,
+          site_id: siteId,
+          limit: 1000,
+          ...(after ? { after } : {}),
+        }),
+      });
+      if (!response.ok) throw new Error(`triage ${response.status}`);
+      const answer = (await response.json()) as TriagePage;
+      triage.items += answer.items;
+      triage.decided += answer.decided;
+      after = answer.next_after;
+      if (!after) {
+        triage.complete = true;
+        break;
+      }
+    }
+  } catch (error) {
+    console.error(`triage after ${reason} failed`, error);
+  }
+  return triage;
+}
+
 async function importFile(
   env: Env,
   principal: Principal,
@@ -811,36 +906,10 @@ async function importFile(
 
   // Re-run the rules so views and issue counts change decisions; rows whose result is the
   // same are skipped, so only the affected documents get a new decision.
-  let triage: ImportResult['triage'] = null;
-  if (result.matched + result.added > 0 && (env.CRAWLER || env.CRAWLER_URL)) {
-    triage = { items: 0, decided: 0, complete: false };
-    let after: string | null = null;
-    try {
-      for (let page = 0; page < IMPORT_TRIAGE_PAGES; page++) {
-        const response = await callCrawler(env, '/triage-batch', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({
-            tenant_id: principal.tenantId,
-            site_id: siteId,
-            limit: 1000,
-            ...(after ? { after } : {}),
-          }),
-        });
-        if (!response.ok) throw new Error(`triage ${response.status}`);
-        const answer = (await response.json()) as TriagePage;
-        triage.items += answer.items;
-        triage.decided += answer.decided;
-        after = answer.next_after;
-        if (!after) {
-          triage.complete = true;
-          break;
-        }
-      }
-    } catch (error) {
-      console.error('triage after import failed', error);
-    }
-  }
+  const triage =
+    result.matched + result.added > 0
+      ? await retriageSite(env, principal.tenantId, siteId, 'import')
+      : null;
   return json({ import: { ...result, triage } }, 201);
 }
 
