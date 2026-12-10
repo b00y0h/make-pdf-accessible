@@ -21,7 +21,7 @@ this file before working, and it wins over their generic briefs wherever they di
 
 ## Stack
 
-- pnpm workspace monorepo (`pnpm-workspace.yaml`: `apps/*`, `web`, `dashboard`, `integrations/*`, `packages/*`). `packageManager: pnpm@8.15.0`; root `engines.node >=22`; CI uses Node 24 (marketing workflow: Node 22). No `.nvmrc`.
+- pnpm workspace monorepo (`pnpm-workspace.yaml`: `apps/*`, `dashboard`, `integrations/*`, `packages/*`). `packageManager: pnpm@8.15.0`; root `engines.node >=22`; CI uses Node 24 (marketing workflow: Node 22). No `.nvmrc`.
 - **Outside the workspace**, each with its own `pnpm-lock.yaml`, installed with `pnpm install --ignore-workspace --frozen-lockfile` in its folder: `workers/pipeline`, `workers/auth`, `workers/edge` (Node `>=22.12`) and `infra/alchemy` (Node `>=24.11.1`). The root `pnpm install`, `pnpm -r …` and `pnpm run type-check|lint|test:unit` never touch them.
 - Cloudflare Workers in TypeScript (ADR-0013), Vitest tests, `wrangler.jsonc` for local runs only (deployed stages get bindings from Alchemy):
   - `workers/pipeline` (`@mpa/pipeline-worker`): the `/v1/jobs` API, the `remediate` and `crawl` Workflows, the `job-events` Queue consumer, webhooks, connectors, billing (Stripe), inventory, reports, the review/apply-review routes, and outside prod the customer dashboard on its origin. R2 buckets, Hyperdrive to Postgres (every transaction sets `app.tenant_id` for RLS), Workers Rate Limiting. `workflow-contract.json` pins every Workflow step name and parameter.
@@ -35,7 +35,7 @@ this file before working, and it wins over their generic briefs wherever they di
   - Celery, Redis, MongoDB/DocumentDB, `services/worker` and `services/functions/*` are **retired** (`2b615e1`, Enterprise Spec 2). Async work is Workflows and Queues.
 - `dashboard/` — package `accesspdf-dashboard`: Next.js 16, React 19, Tailwind 4, Radix UI, Jest 30 unit tests, Playwright. Keeps no accounts: `src/lib/session.ts` asks the auth Worker's `GET /v1/session`. Built for Cloudflare with OpenNext (`build:cloudflare`) and served from the pipeline Worker outside prod.
 - `apps/marketing/` — package `mpa-marketing`: Next.js 16 static export, Tailwind 4, Playwright + `@axe-core/playwright`, Lighthouse CI. Served by a Cloudflare Worker with static assets (`stacks/marketing.ts`).
-- `web/` — package `pdf-accessibility-web`: legacy public upload app (Next.js 16, Jest + `jest-axe`). Slated for retirement once `/check` is live (`docs/ADR-COMPLETION-PLAN.md` Spec 6); don't build new features here.
+- `web/` (the old public upload app) was retired on 2026-12-10 (#300); the marketing site's `/check` replaces it.
 - `integrations/wordpress/` (PHP plugin, own CI, npm-based Playwright e2e in `tests/e2e`; `make wordpress` runs it in WordPress Playground against `make local`), `integrations/drupal/` (`drupal-module.yml`), `integrations/html-snippets/`.
 - `packages/schemas/`, `packages/test-utils/`, `packages/scripts/`.
 - `infra/alchemy/` — Cloudflare and the AWS slice in TypeScript with Alchemy v2 (ADR-0012): `stacks/{account,platform,marketing,api,pipeline,zone}.ts`, `src/platform/*`; `pnpm typecheck && pnpm test && pnpm plan:offline` (moto + offline Cloudflare API, no credentials). `infra/step-functions/` is pre-ADR-0013 leftovers.
@@ -92,13 +92,11 @@ commits can pass locally and then fail CI.
   - API: `DATABASE_URL=postgresql://testuser:testpass@localhost:5432/testdb TESTING=true ./venv/bin/pytest services/api/tests/ -v --tb=short`
   - dashboard: `pnpm --filter accesspdf-dashboard run test:unit`
   - marketing: `pnpm --filter mpa-marketing test` (banned phrases, script tests, unit tests) and `pnpm --filter mpa-marketing test:a11y` (needs `pnpm --filter mpa-marketing build` first)
-  - web: `pnpm --filter pdf-accessibility-web test`
   - end to end against the running stack: `make local` in one terminal, `make local-e2e` in another (remediate, crawl, webhooks, connectors, billing against fake Stripe, restarts mid-job)
   - all workspace unit tests: `pnpm run test:unit` (workspace packages only)
 - Run a single test file:
   - Workers / infra: `pnpm exec vitest run <path>` in that folder
   - dashboard: `pnpm --filter accesspdf-dashboard exec jest <path relative to dashboard/>`
-  - web: `pnpm --filter pdf-accessibility-web test <path relative to web/>`
   - Python: `./venv/bin/pytest <path/to/test_file.py> -q` (run from the package folder for `services/{pipeline,db,crawler,triage}` so its own `pyproject.toml` config applies)
 - Typecheck and lint:
   - JS/TS workspace: `pnpm run type-check && pnpm run lint && pnpm run format:check`. Per app: `pnpm --filter <package> run type-check` / `lint`. Dashboard's `type-check` is `next build` (slow).
@@ -127,8 +125,8 @@ commits can pass locally and then fail CI.
 ## Test quality
 
 - Mutation tool: none (no Stryker, mutmut or similar in manifests or CI). The reviewer makes mutants by hand and runs the single-file commands above.
-- Scratch checkout setup: `git worktree add <dir> HEAD`, then `ln -s <floor>/node_modules <dir>/node_modules` plus each app's own (`web`, `dashboard`, `apps/marketing`) and each out-of-workspace package the job touches (`workers/pipeline`, `workers/auth`, `workers/edge`, `infra/alchemy`), and `ln -s <floor>/venv <dir>/venv` for Python. Editable installs in `venv/` point at the floor's `services/*`, so for Python mutants either mutate on the floor and revert, or `pip install -e` the scratch copy into a separate venv. If the links fail, run *Set up a fresh worktree*.
-- Test files: `workers/*/test/**`, `infra/alchemy/test/**`, `web/__tests__/**`, `dashboard/tests/**`, `dashboard/src/**/__tests__/**`, `dashboard/src/**/*.{test,spec}.{ts,tsx}`, `apps/marketing/tests/**`, `e2e/**`, `services/**/tests/**`, `packages/schemas/tests/**`, `tests/**`, `test_*.py`, `*_test.py`, `integrations/wordpress/tests/**`, `**/*.{test,spec}.{ts,tsx,js}` (matches `dangerfile.ts` `isTestFile`).
+- Scratch checkout setup: `git worktree add <dir> HEAD`, then `ln -s <floor>/node_modules <dir>/node_modules` plus each app's own (`dashboard`, `apps/marketing`) and each out-of-workspace package the job touches (`workers/pipeline`, `workers/auth`, `workers/edge`, `infra/alchemy`), and `ln -s <floor>/venv <dir>/venv` for Python. Editable installs in `venv/` point at the floor's `services/*`, so for Python mutants either mutate on the floor and revert, or `pip install -e` the scratch copy into a separate venv. If the links fail, run *Set up a fresh worktree*.
+- Test files: `workers/*/test/**`, `infra/alchemy/test/**`, `dashboard/tests/**`, `dashboard/src/**/__tests__/**`, `dashboard/src/**/*.{test,spec}.{ts,tsx}`, `apps/marketing/tests/**`, `e2e/**`, `services/**/tests/**`, `packages/schemas/tests/**`, `tests/**`, `test_*.py`, `*_test.py`, `integrations/wordpress/tests/**`, `**/*.{test,spec}.{ts,tsx,js}` (matches `dangerfile.ts` `isTestFile`).
 
 ## UI paths
 
@@ -144,7 +142,6 @@ commits can pass locally and then fail CI.
 - `workers/pipeline/src/connect.ts` (WordPress connect approval page), `workers/pipeline/src/console.ts` (local test console)
 - `services/pipeline/src/mpa_pipeline/exports/**` (accessible HTML and the remediation plan PDF delivered to end users)
 - `services/api/app/services/preview.py`
-- `web/app/**`, `web/components/**`, `web/hooks/**`, `web/public/**`, `web/postcss.config.js` (legacy)
 - `**/*.css`
 - `integrations/wordpress/includes/**` (admin pages and list tables render HTML)
 - `integrations/wordpress/assets/**`
@@ -157,15 +154,13 @@ commits can pass locally and then fail CI.
 - Existing checks:
   - Marketing: Playwright + axe on every route, `pnpm --filter mpa-marketing build && pnpm --filter mpa-marketing test:a11y` (`apps/marketing/tests/a11y.spec.ts`; required via `marketing-checks`); Lighthouse budgets in `marketing-site.yml` (`npx --yes @lhci/cli@0.14.x autorun --config=lighthouserc.json` in `apps/marketing`, on the built `out/`).
   - Pipeline output: the remediation plan PDF must pass veraPDF PDF/UA-1 (`services/pipeline/scripts/plan_pdf_check.py`, required via `pipeline-containers`); HTML exports are validated with axe-core + vnu (`services/pipeline/validator-html`).
-  - Web: `jest-axe` in `web/__tests__/accessibility.test.tsx`.
-  - CI `compliance-check.yml` (PRs touching `web/**` or `services/api/**`): `@axe-core/cli` and pa11y against `http://localhost:3000`. It has been failing; don't treat it as a gate.
-  - Lint: `eslint-config-next/core-web-vitals` (Next's `jsx-a11y` subset) in web, dashboard and marketing.
+  - CI `compliance-check.yml` (PRs touching `apps/marketing/**` or `services/api/**`): still builds `web/`, which is gone, so it fails; don't treat it as a gate.
+  - Lint: `eslint-config-next/core-web-vitals` (Next's `jsx-a11y` subset) in dashboard and marketing.
   - Dashboard: no committed axe test; PR #293 fixed an axe audit run by hand on every page. Sign-in pages in `workers/auth`: none.
 - Browser scan: yes. `@playwright/test` and `@axe-core/playwright` are in the root `node_modules`; `workers/auth` has its own `playwright`. Browsers may need `pnpm exec playwright install chromium`.
 - Rendering UI locally for a scan:
   - Marketing: `pnpm --filter mpa-marketing build`, then `pnpm --filter mpa-marketing start` (serves `out/` on `http://127.0.0.1:3100`), or `pnpm --filter mpa-marketing dev` on port 3002.
   - Dashboard and sign-in: `make local` (auth Worker on `http://localhost:8788`, pipeline Worker on `:8787`), then `pnpm --filter accesspdf-dashboard dev` → `http://localhost:3001`; sign in on the auth Worker (cookies are shared across localhost ports). For a component alone, render it in a Jest test with `jest-axe`.
-  - Web: `pnpm --filter pdf-accessibility-web dev --port 3000`.
 
 ## Sentry
 
@@ -174,7 +169,7 @@ off — no `@sentry/*`, `sentry_sdk`, `Sentry.init`, `SENTRY_DSN`, `.sentryclirc
 ## Rules that bite
 
 - `workers/*` and `infra/alchemy` are not in the pnpm workspace: root `pnpm install`, `pnpm -r` and `pnpm --filter` never reach them. Install and test inside each folder with `--ignore-workspace`, and commit that folder's own `pnpm-lock.yaml` after a dependency change.
-- Filter web by its package name: `pnpm --filter pdf-accessibility-web …`. `pnpm --filter web` (as in `CLAUDE.md`, root `dev:web` and `required-checks.yml` build-verification) matches nothing and silently succeeds.
+- Filter by package name, not folder: `pnpm --filter web` (still in `required-checks.yml` build-verification) matches nothing and silently succeeds; root `dev:web` now runs the marketing site.
 - Workflow compatibility: never rename or drop a `remediate` or `crawl` Workflow step, and never add a required step parameter; running instances resume on new code by step name. Keep old names (or list them under `retired` in `workflow-contract.json`), make new parameters optional, read older step-result shapes too (`docs/LOCAL-PIPELINE.md` "Deploys never fail running work").
 - Constants mirrored across languages must change together: `workers/pipeline/src/keys.ts` ↔ `mpa_pipeline.storage.keys`, `src/recipe.ts` ↔ `mpa_pipeline.recipe`, `HTML_BUILDER_VERSION` in `wrangler.jsonc` ↔ `mpa_pipeline/exports/html.py`, and `wrangler.jsonc` vars (limits, crons, rate limits, page concurrency) ↔ `infra/alchemy/src/platform/pipeline.ts` / `src/config.ts`.
 - Every new table needs forced row-level security; `db-tests` fails on any table without it. Every Postgres transaction from a Worker sets `app.tenant_id` first (`workers/pipeline/src/db.ts`).
@@ -182,7 +177,7 @@ off — no `@sentry/*`, `sentry_sdk`, `Sentry.init`, `SENTRY_DSN`, `.sentryclirc
 - In a worktree, `core.hooksPath` must point at that worktree's `.husky/_`; unset the inherited value (`CLAUDE.md`).
 - Python formatting uses the root config: `./venv/bin/black --config pyproject.toml <file>`; subprojects may carry their own `[tool.black]`.
 - All Python tooling runs from `./venv/bin/` (`CLAUDE.md`, `Makefile`).
-- Apps with their own `eslint.config.mjs` (web, dashboard, apps/marketing) lint with their own ESLint 9 config; the root `.eslintrc.js` (ESLint 8) covers the rest (`.husky/pre-commit`).
+- Apps with their own `eslint.config.mjs` (dashboard, apps/marketing) lint with their own ESLint 9 config; the root `.eslintrc.js` (ESLint 8) covers the rest (`.husky/pre-commit`).
 - `pnpm install --frozen-lockfile` in CI: any dependency change must commit the regenerated lockfile.
 - `next-env.d.ts` is generated and gitignored: never commit it or format it.
 - `required-checks.yml` fails on any `debugger;` statement and any merge-conflict marker in `.py/.ts/.tsx/.js/.jsx`; warns on `console.log`/`console.error` in `dashboard/src`.
@@ -206,14 +201,13 @@ off — no `@sentry/*`, `sentry_sdk`, `Sentry.init`, `SENTRY_DSN`, `.sentryclirc
 - `apps/marketing`: the public (higher-ed accessibility buyers); static site, lead-capture forms, own components in `apps/marketing/src/components`. WCAG 2.2 AA and Lighthouse budgets are gated in CI.
 - `dashboard`: customers and admins (`(admin)` and `(dashboard)` route groups): jobs, review workbench, reports, evidence, audit log, settings, team, SSO, billing, API keys. Radix UI primitives under `dashboard/src/components/ui`, Tailwind 4.
 - Sign-in and account pages: rendered by `workers/auth` (`pages.ts`), not the dashboard.
-- `web`: legacy end-user upload app, to be retired.
 - WordPress and Drupal plugins: site admins.
 - The product sells accessibility, so every surface must itself meet WCAG 2.2 AA. A user must never see another tenant's documents or reach admin routes without the admin role.
 
 ## Always escalate
 
 - Any `alchemy deploy` or deploy dispatch of `infra-ci.yml` / `marketing-site.yml`, changes to `infra/alchemy/stacks/account.ts`, the state configuration in `infra/alchemy/src/runtime.ts` / `state.ts`, IAM/OIDC/Roles Anywhere trust, Cloudflare account or token setup, or GitHub environments and secrets (`docs/ADR-COMPLETION-PLAN.md` section 3: owner actions).
-- Deploy workflows and production deploy paths (`infra-ci.yml` `aws` job, `marketing-site.yml` deploy, `release.yml`, `rollback.yml`, `roles-anywhere-renew.yml`, deploy jobs in `ci.yml`, `web-ci.yml`, `api-ci.yml`).
+- Deploy workflows and production deploy paths (`infra-ci.yml` `aws` job, `marketing-site.yml` deploy, `release.yml`, `rollback.yml`, `roles-anywhere-renew.yml`, deploy jobs in `ci.yml`, `api-ci.yml`).
 - Changing the required-check workflow (`required-checks.yml`) or rulesets.
 - Database migrations in `services/db` that drop or rewrite data, or change roles or RLS policies; anything touching the Neon production database.
 - Changes to sign-in, sessions, SSO trust or role checks in `workers/auth`.
