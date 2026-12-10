@@ -1,0 +1,52 @@
+name: Expire a nonprod R2 bucket
+
+# Empties a dev or staging R2 bucket that a deploy replaced but could not delete because it still
+# held objects (R2 refuses to delete a non-empty bucket, and Alchemy only empties one whose
+# props allowed it). Sets a lifecycle rule that deletes every object after a day; the next
+# platform deploy then removes the empty bucket. Never prod: the environment input has no prod.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Environment (nonprod only)'
+        required: true
+        type: choice
+        options:
+          - dev
+          - staging
+      bucket:
+        description: 'Bucket name, for example pdf-accessibility-staging-originals'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  expire:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}-infrastructure
+    steps:
+      - name: Check the bucket belongs to the environment
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          BUCKET: ${{ inputs.bucket }}
+        run: |
+          case "$BUCKET" in
+            "pdf-accessibility-$ENVIRONMENT-"*) ;;
+            *) echo "::error::$BUCKET is not a pdf-accessibility-$ENVIRONMENT bucket."; exit 1 ;;
+          esac
+
+      - name: Delete every object after one day
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BUCKET: ${{ inputs.bucket }}
+        run: |
+          # The default-jurisdiction bucket: the replaced ones predate the US jurisdiction.
+          curl -fsS -X PUT \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/$BUCKET/lifecycle" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' \
+            --data '{"rules":[{"id":"expire-everything","enabled":true,"conditions":{"prefix":""},"deleteObjectsTransition":{"condition":{"type":"Age","maxAge":86400}},"abortMultipartUploadsTransition":{"condition":{"type":"Age","maxAge":86400}}}]}' \
+            | jq '{success, errors}'
