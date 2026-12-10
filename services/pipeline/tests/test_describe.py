@@ -334,7 +334,7 @@ def test_bedrock_needs_us_inference_profile() -> None:
 
 def _merged(pages: list[bytes], engine: Any = None) -> bytes:
     engine = engine or FakeEngine()
-    return engine.merge(
+    merged: bytes = engine.merge(
         [
             TaggedPage(
                 page_number=n,
@@ -348,6 +348,7 @@ def _merged(pages: list[bytes], engine: Any = None) -> bytes:
         ],
         DocMeta(title="Doc", lang="en", profile=Profile.PDF_UA1_STANDARD),
     )
+    return merged
 
 
 @pytest.mark.parametrize("engine", [FakeEngine, InhouseEngine])
