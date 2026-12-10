@@ -112,7 +112,7 @@ describe('SitePicker output preference', () => {
         .map((o) => [(o as HTMLOptionElement).value, o.textContent])
     ).toEqual([
       ['rules', 'Use the triage rules'],
-      ['convert_html', 'Prefer accessible web pages'],
+      ['convert_html', 'Prefer web pages'],
       ['remediate_pdf', 'Keep as PDF'],
     ]);
     expect(select.value).toBe('remediate_pdf');
@@ -143,7 +143,7 @@ describe('SitePicker output preference', () => {
     expect(submits[0]!.defaultPrevented).toBe(true);
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(
-        'Documents on this site: Prefer accessible web pages.'
+        'Documents on this site: Prefer web pages.'
       )
     );
     expect(patches()).toEqual([
@@ -236,7 +236,7 @@ describe('SitePicker output preference', () => {
     await act(async () => finish());
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(
-        'Documents on this site: Prefer accessible web pages.'
+        'Documents on this site: Prefer web pages.'
       )
     );
 
@@ -332,9 +332,7 @@ describe('SitePicker output preference', () => {
       fireEvent.submit(select.form!);
     });
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent(
-        'Prefer accessible web pages'
-      )
+      expect(screen.getByRole('status')).toHaveTextContent('Prefer web pages')
     );
     expect(await axe(container)).toHaveNoViolations();
   });

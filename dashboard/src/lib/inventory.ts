@@ -50,7 +50,7 @@ export interface Site {
  */
 export const OUTPUT_PREFERENCES = {
   rules: 'Use the triage rules',
-  convert_html: 'Prefer accessible web pages',
+  convert_html: 'Prefer web pages',
   remediate_pdf: 'Keep as PDF',
 } as const;
 export type OutputPreference = keyof typeof OUTPUT_PREFERENCES;
