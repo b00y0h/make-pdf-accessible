@@ -10,6 +10,8 @@ const fake = vi.hoisted(() => ({
   crawler: [] as { path: string; body: Record<string, unknown> }[],
   crawlerAnswers: [] as Response[],
   applied: { matched: 0, added: 0 },
+  // rows an inventory item query answers, with the joined document and publication columns
+  itemRows: [] as Record<string, unknown>[],
 }));
 
 vi.mock('../src/db.ts', async (original) => ({
@@ -29,6 +31,7 @@ vi.mock('../src/db.ts', async (original) => ({
           fake.preference = params[Number(set[1]) - 1] as string;
         if (/FROM sites|UPDATE sites/.test(sql))
           return [{ id: params[0], output_preference: fake.preference }];
+        if (/FROM inventory_items/.test(sql)) return fake.itemRows;
         return [];
       },
     };
@@ -71,6 +74,7 @@ vi.mock('../src/crawl.ts', async (original) => ({
 
 import {
   OUTPUT_PREFERENCES,
+  REMEDIATION_FILTERS,
   csvField,
   decodeCursor,
   encodeCursor,
@@ -82,6 +86,7 @@ import {
   planCsvLine,
   planPdfBody,
   handleInventory,
+  remediationOf,
   summarise,
 } from '../src/inventory.ts';
 import type { Env } from '../src/env.ts';
@@ -663,5 +668,297 @@ describe('an import re-triages the site through the shared helper', () => {
     expect(
       ((await response.json()) as { import: { triage: unknown } }).import.triage
     ).toBeNull();
+  });
+});
+
+describe('remediation status after publish-back (ADR-0005 U2)', () => {
+  const DOC = '77777777-7777-4777-8777-777777777777';
+  const JOB = '88888888-8888-4888-8888-888888888888';
+  const PUB_JOB = '99999999-9999-4999-8999-999999999999';
+  const PAGE_URL = 'https://www.example.edu/catalog/';
+  const VERIFIED = '2026-12-09T10:00:00.000Z';
+  const env = {} as unknown as Env;
+
+  /** The joined columns for an item whose document has `status`, published or not. */
+  const joined = (status: string | null, published = false) => ({
+    doc_id: status === null ? null : DOC,
+    doc_status: status,
+    doc_job_id: status === null ? null : JOB,
+    pub_job_id: published ? PUB_JOB : null,
+    pub_url: published ? PAGE_URL : null,
+    pub_verified_at: published ? VERIFIED : null,
+  });
+  const itemRow = (
+    status: string | null,
+    published = false,
+    id = ITEM,
+    priority = 1
+  ) => ({
+    id,
+    site_id: SITE,
+    url: 'https://www.example.edu/a.pdf',
+    sha256: 'a'.repeat(64),
+    title: 'Catalog',
+    page_count: 12,
+    decision: 'remediate_pdf',
+    priority,
+    document_id: null,
+    ...joined(status, published),
+  });
+
+  const remediated = {
+    status: 'remediated',
+    document_id: DOC,
+    job_id: JOB,
+    publication_url: null,
+    verified_at: null,
+  };
+  const published = {
+    status: 'published',
+    document_id: DOC,
+    job_id: PUB_JOB,
+    publication_url: PAGE_URL,
+    verified_at: VERIFIED,
+  };
+
+  beforeEach(() => {
+    fake.events = [];
+    fake.queries = [];
+    fake.preference = 'rules';
+    fake.permissions = ['inventory:read'];
+    fake.itemRows = [];
+  });
+
+  const list = async (qs = '') => {
+    const response = await handleInventory(
+      new Request(`https://api.test/v1/sites/${SITE}/inventory${qs}`),
+      env
+    );
+    return {
+      response,
+      body: (await response.json()) as {
+        items: Record<string, unknown>[];
+        next_cursor: string | null;
+      },
+    };
+  };
+  const one = async () => {
+    const response = await handleInventory(
+      new Request(`https://api.test/v1/inventory/items/${ITEM}`),
+      env
+    );
+    return {
+      response,
+      body: (await response.json()) as { item: Record<string, unknown> },
+    };
+  };
+  const itemSql = () =>
+    fake.queries.filter((q) => /FROM inventory_items/.test(q.sql));
+
+  it.each([
+    ['inventoried', null],
+    ['queued', 'in_progress'],
+    ['processing', 'in_progress'],
+    ['remediated', 'remediated'],
+    ['verified', 'remediated'],
+    ['partial', null],
+    ['failed', null],
+    ['exempt', null],
+  ])('a %s document without a verified publication is %s', (status, want) => {
+    const r = remediationOf(joined(status));
+    if (want === null) expect(r).toBeNull();
+    else
+      expect(r).toEqual({
+        status: want,
+        document_id: DOC,
+        job_id: JOB,
+        publication_url: null,
+        verified_at: null,
+      });
+  });
+
+  it.each([
+    'inventoried',
+    'queued',
+    'processing',
+    'remediated',
+    'verified',
+    'partial',
+    'failed',
+    'exempt',
+  ])('a %s document with a verified publication is published', (status) => {
+    expect(remediationOf(joined(status, true))).toEqual(published);
+  });
+
+  it('an item with no matching document has no remediation', () => {
+    expect(remediationOf(joined(null))).toBeNull();
+  });
+
+  it('AC-1: the list answers remediated for a remediated document', async () => {
+    fake.itemRows = [itemRow('remediated')];
+    const { response, body } = await list();
+    expect(response.status).toBe(200);
+    expect(body.items[0]!.remediation).toEqual(remediated);
+    // the raw joined columns stay inside the Worker
+    for (const key of Object.keys(joined('remediated', true)))
+      expect(body.items[0]).not.toHaveProperty(key);
+    expect(body.items[0]).toMatchObject({
+      id: ITEM,
+      decision: 'remediate_pdf',
+    });
+  });
+
+  it('AC-1: one item answers remediated for a remediated document', async () => {
+    fake.itemRows = [itemRow('remediated')];
+    const { response, body } = await one();
+    expect(response.status).toBe(200);
+    expect(body.item.remediation).toEqual(remediated);
+    expect(body.item).not.toHaveProperty('doc_status');
+    const [sent] = itemSql();
+    expect(sent?.params).toEqual([ITEM]);
+    expect(sent?.sql).toMatch(/WHERE inventory_items\.id = \$1/);
+  });
+
+  it('AC-2: a verified publication makes the item published, on both routes', async () => {
+    fake.itemRows = [itemRow('remediated', true)];
+    expect((await list()).body.items[0]!.remediation).toEqual(published);
+    expect((await one()).body.item.remediation).toEqual(published);
+  });
+
+  it('AC-3: no matching document answers remediation null, on both routes', async () => {
+    fake.itemRows = [itemRow(null)];
+    const listed = (await list()).body.items[0]!;
+    expect(listed).toHaveProperty('remediation', null);
+    const single = (await one()).body.item;
+    expect(single).toHaveProperty('remediation', null);
+  });
+
+  it("AC-3: the joins keep to the item's own tenant, on both routes", async () => {
+    fake.itemRows = [itemRow(null)];
+    await list();
+    await one();
+    const sent = itemSql();
+    expect(sent).toHaveLength(2);
+    for (const { sql } of sent) {
+      // the document: this tenant's, by document_id, else by sha256
+      expect(sql).toMatch(
+        /FROM documents d[\s\S]*?\) p ON true\s+WHERE d\.tenant_id = inventory_items\.tenant_id\s+AND \(d\.id = inventory_items\.document_id\s+OR \(inventory_items\.document_id IS NULL AND d\.sha256 = inventory_items\.sha256\)\)/
+      );
+      // its newest verified publication, of the same tenant
+      expect(sql).toMatch(
+        /FROM publications p\s+WHERE p\.tenant_id = d\.tenant_id AND p\.document_id = d\.id\s+AND p\.verified_at IS NOT NULL\s+ORDER BY p\.verified_at DESC, p\.id DESC LIMIT 1/
+      );
+      expect(sql).not.toContain("'");
+    }
+  });
+
+  it('pages on the item columns, with the joined columns dropped', async () => {
+    const SECOND = '1c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f';
+    fake.itemRows = [
+      itemRow('remediated', false, ITEM, 1),
+      itemRow('queued', false, SECOND, 2),
+    ];
+    const { body } = await list('?limit=1');
+    expect(body.items).toHaveLength(1);
+    expect(body.next_cursor).toBe(
+      encodeCursor({ priority: 1, page_count: 12, id: ITEM })
+    );
+  });
+
+  it('lists the four filter values', () => {
+    expect(REMEDIATION_FILTERS).toEqual([
+      'published',
+      'remediated',
+      'in_progress',
+      'none',
+    ]);
+  });
+
+  it('AC-4: ?remediation=published selects verified publications only', () => {
+    const q = itemsQuery({ siteId: SITE, remediation: 'published', limit: 5 });
+    expect(q.text).toMatch(/AND r\.pub_verified_at IS NOT NULL\s/);
+    expect(q.values).toEqual([SITE, 6]);
+  });
+
+  it.each([
+    ['remediated', ['remediated', 'verified']],
+    ['in_progress', ['queued', 'processing']],
+  ])('AC-4: ?remediation=%s binds the document statuses', (value, states) => {
+    const q = itemsQuery({ siteId: SITE, remediation: value, limit: 5 });
+    expect(q.text).toContain(
+      'r.pub_verified_at IS NULL AND r.doc_status = ANY($2)'
+    );
+    expect(q.values).toEqual([SITE, states, 6]);
+    expect(q.text).not.toContain("'");
+  });
+
+  it('AC-4: ?remediation=none keeps items with no document or another status', () => {
+    const q = itemsQuery({ siteId: SITE, remediation: 'none', limit: 5 });
+    expect(q.text).toContain(
+      'r.pub_verified_at IS NULL AND (r.doc_status IS NULL OR NOT (r.doc_status = ANY($2)))'
+    );
+    expect(q.values).toEqual([
+      SITE,
+      ['remediated', 'verified', 'queued', 'processing'],
+      6,
+    ]);
+  });
+
+  it('AC-4: the filter sits with the others and before the cursor', () => {
+    const cursor = encodeCursor({ priority: 2, page_count: 5, id: ITEM });
+    const q = itemsQuery({
+      siteId: SITE,
+      decision: 'convert_html',
+      remediation: 'in_progress',
+      cursor,
+      limit: 3,
+    });
+    expect(q.values).toEqual([
+      SITE,
+      'convert_html',
+      ['queued', 'processing'],
+      2,
+      5,
+      ITEM,
+      4,
+    ]);
+    expect(q.text).toContain('r.doc_status = ANY($3)');
+    expect(q.text).toContain('LIMIT $7');
+  });
+
+  it('AC-4: no filter adds no condition', () => {
+    const q = itemsQuery({ siteId: SITE, limit: 5 });
+    const outer = q.text.slice(q.text.indexOf(') r ON true'));
+    expect(outer).toMatch(
+      /WHERE site_id = \$1 AND removed_at IS NULL\s+ORDER BY/
+    );
+    expect(q.values).toEqual([SITE, 6]);
+  });
+
+  it.each(['bogus', 'PUBLISHED', 'verified'])(
+    'AC-4: ?remediation=%s answers 400',
+    async (value) => {
+      expect(() =>
+        itemsQuery({ siteId: SITE, remediation: value, limit: 5 })
+      ).toThrow(HttpError);
+      const error = await list(`?remediation=${value}`).then(
+        () => null,
+        (e: unknown) => e as HttpError
+      );
+      expect([error?.status, error?.errorCode]).toEqual([
+        400,
+        'INVALID_REMEDIATION',
+      ]);
+      expect(itemSql()).toEqual([]);
+    }
+  );
+
+  it('AC-4: the route passes ?remediation= to the query', async () => {
+    fake.itemRows = [itemRow('remediated', true)];
+    const { body } = await list('?remediation=published');
+    expect(body.items.map((i) => i.remediation)).toEqual([published]);
+    const [sent] = itemSql();
+    expect(sent?.sql).toMatch(/AND r\.pub_verified_at IS NOT NULL\s/);
+    expect(sent?.params).toEqual([SITE, 51]);
   });
 });
