@@ -46,8 +46,11 @@ const ALLOWED: Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', RegExp[]> = {
     new RegExp(`^v1/inventory/items/${UUID}(/decisions)?$`),
     /^v1\/webhooks\/(endpoints|deliveries)$/,
     /^v1\/connectors$/,
+    /^v1\/admin\/users$/,
+    new RegExp(`^v1/admin/users/${UUID}$`),
   ],
   POST: [
+    new RegExp(`^v1/admin/users/${UUID}/sign-out$`),
     new RegExp(`^v1/review/${UUID}$`),
     /^v1\/api-keys$/,
     new RegExp(`^v1/api-keys/${UUID}/revoke$`),

@@ -85,7 +85,7 @@ there. Client components read the same answer from the dashboard's `/api/session
   signed-in people with `connectors:manage` only, and a key never gets a scope its maker lacks).
   Name, password and two-step sign-in stay on the auth Worker's `/account` page.
 - **Platform admins.** The costs and all-users screens are for the operators named in
-  `DASHBOARD_ADMIN_EMAILS`. Owning or administering a tenant does not open them.
+  `DASHBOARD_ADMIN_EMAILS`. Owning or administering a tenant does not open them. The users screen reads the auth Worker's `/v1/admin/users` routes, which check the caller again against the Worker's own `PLATFORM_ADMIN_EMAILS` (a GitHub environment variable on `<env>-infrastructure`, read when the pipeline stack deploys) and require a verified address and two-step sign-in. They read across tenants through the `platform_admin_read` policies (migration 0026), which only `auth_rw` can use.
 - **Settings.** `AUTH_URL` (where the dashboard's server asks), `NEXT_PUBLIC_SIGN_IN_URL` (where
   browsers sign in, if different), `NEXT_PUBLIC_APP_URL`, `DASHBOARD_ADMIN_EMAILS`.
 

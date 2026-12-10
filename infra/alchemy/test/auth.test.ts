@@ -12,10 +12,23 @@ import {
   authTrustedOrigins,
   authVars,
   cookieDomain,
+  platformAdminVars,
 } from '../src/platform/auth.ts';
 import { appDomain, pipelinePublicUrl } from '../src/platform/pipeline.ts';
 
 describe('auth Worker', () => {
+  it('names platform operators only from the deploy environment', () => {
+    expect(platformAdminVars({})).toEqual({});
+    expect(platformAdminVars({ PLATFORM_ADMIN_EMAILS: ' , nope ' })).toEqual(
+      {}
+    );
+    expect(
+      platformAdminVars({
+        PLATFORM_ADMIN_EMAILS: ' Ops@Example.com ,b@example.com',
+      })
+    ).toEqual({ PLATFORM_ADMIN_EMAILS: 'ops@example.com,b@example.com' });
+  });
+
   it('reads the auth_rw URL from the environment', () => {
     expect(
       authDatabaseUrlFromEnv({

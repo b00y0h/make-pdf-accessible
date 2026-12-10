@@ -15,6 +15,7 @@ describe('sign-in on the app origin', () => {
       '/v1/billing/claim',
       '/v1/tenants',
       '/v1/tenants/abc/sso',
+      '/v1/admin/users',
     ])
       expect(isAuthPath(path), path).toBe(true);
     for (const path of [
@@ -26,6 +27,8 @@ describe('sign-in on the app origin', () => {
       '/connect/wordpress',
       '/api/authx',
       '/sign-in/../v1/jobs',
+      '/v1/admin',
+      '/v1/administrators',
     ])
       expect(isAuthPath(path), path).toBe(false);
   });

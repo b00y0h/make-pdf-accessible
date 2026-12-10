@@ -1,27 +1,23 @@
 import React from 'react';
-import { UsersList } from '@/components/admin/UsersList';
+import { PlatformUsers } from '@/components/admin/PlatformUsers';
 
 export const metadata = {
-  title: 'User management - Admin - Make PDF Accessible',
-  description: 'Manage users, view details, and perform admin actions',
+  title: 'Users - Admin - Make PDF Accessible',
+  description: 'Every user of the platform, with their organizations',
 };
 
 export default function UsersPage() {
   return (
     <div className="space-y-6">
-      {/* Page header */}
-      <div className="sm:flex sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">User Management</h1>
-          <p className="mt-1 text-sm text-gray-600">
-            Manage all users, view their documents, and perform administrative
-            actions
-          </p>
-        </div>
+      <div>
+        <h1 className="text-2xl font-bold">Users</h1>
+        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+          Everyone who has signed in, with their organizations and roles. Roles
+          are changed by each organization&apos;s owners and admins in Settings,
+          Team. This screen needs two-step sign-in on your own account.
+        </p>
       </div>
-
-      {/* Users list */}
-      <UsersList />
+      <PlatformUsers />
     </div>
   );
 }

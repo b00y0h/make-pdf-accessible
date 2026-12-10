@@ -80,7 +80,23 @@ export const authVars = (env: EnvironmentConfig, trustedOrigins: string[]) => ({
   // domain through DNS.
   TRUSTED_IDP_ORIGINS: '',
   LOCAL_VERIFIED_DOMAINS: '',
+  ...platformAdminVars(),
 });
+
+/**
+ * The platform's operators (workers/auth admin.ts): PLATFORM_ADMIN_EMAILS is a GitHub
+ * environment variable on <env>-infrastructure, read at deploy time so no address is kept in
+ * the repository. Unset, nobody can use the admin routes.
+ */
+export const platformAdminVars = (
+  environment: Record<string, string | undefined> = process.env
+): { PLATFORM_ADMIN_EMAILS?: string } => {
+  const emails = (environment.PLATFORM_ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => e.includes('@'));
+  return emails.length ? { PLATFORM_ADMIN_EMAILS: emails.join(',') } : {};
+};
 
 /** The SAML SP key and certificate, bound from the Secrets Store (workers/auth env.ts). */
 export const samlSpBindings = (env: EnvironmentConfig) => {

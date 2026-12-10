@@ -132,6 +132,18 @@ describe('pipeline proxy', () => {
     );
   });
 
+  it('reaches the platform user admin, read and sign-out only', () => {
+    expect(isAllowedPipelinePath('GET', 'v1/admin/users')).toBe(true);
+    expect(isAllowedPipelinePath('GET', `v1/admin/users/${SITE}`)).toBe(true);
+    expect(
+      isAllowedPipelinePath('POST', `v1/admin/users/${SITE}/sign-out`)
+    ).toBe(true);
+    expect(isAllowedPipelinePath('DELETE', `v1/admin/users/${SITE}`)).toBe(
+      false
+    );
+    expect(isAllowedPipelinePath('POST', 'v1/admin/users')).toBe(false);
+  });
+
   it('refuses everything else', () => {
     expect(isAllowedPipelinePath('GET', 'v1/audit/exports')).toBe(false);
     expect(isAllowedPipelinePath('DELETE', `v1/sites/${SITE}`)).toBe(false);

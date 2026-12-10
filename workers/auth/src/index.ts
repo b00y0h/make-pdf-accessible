@@ -8,8 +8,10 @@
 //   POST /v1/sign-in/discover       {email}: SSO or password for this address
 //   /v1/tenants/...                 tenant administration (tenants.ts)
 //   POST /v1/billing/claim          {sessionId}: own the tenant a Stripe checkout bought
+//   /v1/admin/users...              platform operators: every user and their tenants (admin.ts)
 //   GET  /billing/claim             the page a buyer lands on after paying (billing.ts)
 //   GET  /                          the sign-in page; GET /account shows who is signed in
+import { handleAdminRoutes, isAdminPath } from './admin.ts';
 import { BASE_PATH, createAuth, type Auth } from './auth.ts';
 import { claimPage, claimTenant } from './billing.ts';
 import { makePool } from './db.ts';
@@ -187,6 +189,29 @@ async function route(
     const body = await readJson(request);
     return json(
       await claimTenant(pool, who.userId, str(body, 'sessionId', true))
+    );
+  }
+
+  if (isAdminPath(url.pathname)) {
+    const { session } = await caller(auth, request, pool);
+    // Read from the table, not the session object: both checks must be current.
+    const { rows } = await pool.query<{ verified: boolean; mfa: boolean }>(
+      `SELECT "emailVerified" AS verified, coalesce("twoFactorEnabled", false) AS mfa
+         FROM auth."user" WHERE id = $1`,
+      [session.user.id]
+    );
+    return handleAdminRoutes(
+      {
+        env,
+        pool,
+        request,
+        caller: {
+          email: session.user.email,
+          emailVerified: Boolean(rows[0]?.verified),
+          twoFactorEnabled: Boolean(rows[0]?.mfa),
+        },
+      },
+      url.pathname.split('/').slice(3).filter(Boolean)
     );
   }
 
