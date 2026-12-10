@@ -5,6 +5,7 @@
 import { withRequestScope } from './actor.ts';
 import { handleAudit, isAuditPath } from './audit.ts';
 import { sweepWaiting } from './jobqueue.ts';
+import { sweepStalledJobs } from './stalled.ts';
 import { sweepRetention } from './retention.ts';
 import { sweepAuditExports } from './auditexport.ts';
 import {
@@ -115,6 +116,12 @@ export default {
     ctx.waitUntil(
       sweepWaiting(env).catch((error) =>
         console.error('waiting jobs sweep failed', error)
+      )
+    );
+    // Jobs whose Workflow instance died without running its fail step (stalled.ts).
+    ctx.waitUntil(
+      sweepStalledJobs(env).catch((error) =>
+        console.error('stalled jobs sweep failed', error)
       )
     );
     // Deletions a deploy or an error left unfinished (deletions.ts).
