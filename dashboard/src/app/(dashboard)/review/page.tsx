@@ -57,7 +57,7 @@ function ReviewScreen() {
     onSuccess: (result) => {
       setMessage(
         result.document_verified
-          ? `Done. ${result.item.document_title || 'The document'} has nothing left to review and is now verified.`
+          ? `Done. ${result.item.document_title || 'The document'} has nothing left to review and is now verified. Edited alt text now goes into the PDF, and a new signed evidence pack is written.`
           : `Saved. ${plural(result.job_open, 'item')} left on this document.`
       );
       return refresh();
@@ -158,7 +158,7 @@ function ReviewScreen() {
       {canReview && status === 'open' && all.length > 0 && (
         <p className="text-sm text-muted-foreground">
           Keyboard: Tab to an item, then press A to approve, E to edit alt text
-          or R to reject.
+          or R to reject a scanned page.
         </p>
       )}
       {!tenant.isPending && !canReview && (

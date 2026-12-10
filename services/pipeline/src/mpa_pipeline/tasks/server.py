@@ -18,6 +18,8 @@ so requests and responses carry bytes and small JSON only.
                                   tagged one-page PDF body -> {pdf_b64, figures,
                                   describer} with alt text written to its figures
                                   (ALT_TEXT_MODE: stub, bedrock or off)
+    POST /apply-review            {pdf_b64, changes: [{element_ref, alt, decorative}]}
+                                  -> {pdf_b64, applied, missing}: reviewed alt text
     POST /merge?engine=           {doc_meta, pages: [{page_number, pdf_b64}]} -> PDF
                                   (headers X-Fonts-Substituted: original=substitute,
                                   ...; X-Fonts-Fitted: the same for width-fitted
@@ -329,6 +331,27 @@ class PipelineApp:
             "describer": self.describer_info(),
         }
 
+    def apply_review(self, body: bytes) -> dict[str, Any]:
+        """Write reviewed alt text into a merged PDF: JSON {pdf_b64, changes}."""
+        from pydantic import ValidationError
+
+        from mpa_pipeline.describe.apply import AltChange, apply_alt_changes
+
+        request = _json(body)
+        try:
+            pdf = base64.b64decode(str(request.get("pdf_b64", "")), validate=True)
+            changes = [AltChange.model_validate(c) for c in request["changes"]]
+        except (KeyError, TypeError, ValueError, ValidationError) as exc:
+            raise RequestError(
+                "INVALID_INPUT", "expected {pdf_b64, changes: [...]}"
+            ) from exc
+        result = apply_alt_changes(pdf, changes)
+        return {
+            "pdf_b64": base64.b64encode(result.pdf).decode(),
+            "applied": result.applied,
+            "missing": result.missing,
+        }
+
     def split(self, body: bytes) -> dict[str, Any]:
         result = split_pdf(body)
         return {
@@ -617,6 +640,8 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, app.ocr_page(body, query))
                 elif parts.path == "/describe-page":
                     self._send_json(HTTPStatus.OK, app.describe_page(body, query))
+                elif parts.path == "/apply-review":
+                    self._send_json(HTTPStatus.OK, app.apply_review(body))
                 elif parts.path == "/merge":
                     merged = app.merge(body, query)
                     self._send(

@@ -109,7 +109,10 @@ const QUERY = `
          e.manifest_sha256
     FROM documents d
     LEFT JOIN jobs j ON j.id = d.current_job_id
-    LEFT JOIN evidence_packs e ON e.job_id = j.id
+    LEFT JOIN LATERAL (
+      SELECT manifest_sha256 FROM evidence_packs
+       WHERE job_id = j.id ORDER BY revision DESC LIMIT 1
+    ) e ON true
    WHERE j.id IS NOT NULL
    ORDER BY coalesce(j.completed_at, j.created_at) DESC, d.id
    LIMIT $1`;

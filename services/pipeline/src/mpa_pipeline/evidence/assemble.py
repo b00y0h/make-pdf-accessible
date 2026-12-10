@@ -47,6 +47,7 @@ HTML_VALIDATOR_REPORT = "validator/html.json"
 AXE_REPORT = "validator/axe.json"
 NU_REPORT = "validator/html-validator.json"
 QA_ELEMENTS = "qa/elements.jsonl"
+REVIEW_DECISIONS = "review/decisions.jsonl"
 MANIFEST = "manifest.json"
 SIGNATURE = "manifest.sig"
 ARTIFACTS_DIR = "artifacts/"
@@ -159,7 +160,7 @@ def build_evidence(
             "pages_succeeded": request.pages.succeeded_count,
             "pages_failed": list(request.pages.failed),
         },
-        "review": None,
+        "review": _review(request),
         "artifacts": [
             {
                 "path": ref.path,
@@ -172,6 +173,7 @@ def build_evidence(
         "reports": {
             "validator": _validator_path(request) if validation else None,
             "qa": QA_ELEMENTS,
+            **({"review": REVIEW_DECISIONS} if request.review else {}),
         },
         "timeline": TIMELINE,
         "retention": {"mode": lock_mode, "retain_until": _iso(retain_until)},
@@ -187,9 +189,7 @@ def assemble(
     created_at: datetime,
 ) -> EvidencePack:
     """Build every file of the pack, the manifest and its signature."""
-    prefix = evidence_prefix(
-        request.tenant_id, request.document_sha256, request.recipe, request.job_id
-    )
+    prefix = pack_prefix(request)
     evidence = build_evidence(request, lock_mode=lock_mode, retain_until=retain_until)
     files: list[PackFile] = [
         PackFile(EVIDENCE_JSON, _json(evidence), "application/json"),
@@ -209,6 +209,21 @@ def assemble(
             "application/x-ndjson",
         ),
     ]
+    if request.review is not None:
+        files.append(
+            PackFile(
+                REVIEW_DECISIONS,
+                _jsonl(
+                    [
+                        d.model_dump(mode="json")
+                        for d in sorted(
+                            request.review.decisions, key=lambda d: d.element_ref
+                        )
+                    ]
+                ),
+                "application/x-ndjson",
+            )
+        )
     if request.validation is not None:
         files.append(
             PackFile(
@@ -246,6 +261,31 @@ def assemble(
     return EvidencePack(
         prefix=prefix, evidence=evidence, manifest=manifest, files=tuple(files)
     )
+
+
+def pack_prefix(request: EvidenceRequest) -> str:
+    """Where the pack goes: the job's prefix, or a revision beside the first pack."""
+    prefix = evidence_prefix(
+        request.tenant_id, request.document_sha256, request.recipe, request.job_id
+    )
+    if request.review is not None:
+        prefix += f"revisions/{request.review.revision}/"
+    return prefix
+
+
+def _review(request: EvidenceRequest) -> dict[str, Any] | None:
+    review = request.review
+    if review is None:
+        return None
+    return {
+        "items_total": review.items_total,
+        "items_resolved": len(review.decisions),
+        "verified_by": str(review.verified_by) if review.verified_by else None,
+        "verified_at": _iso(review.verified_at),
+        "revision": review.revision,
+        "supersedes": review.supersedes,
+        "edits_applied": sum(1 for d in review.decisions if d.applied),
+    }
 
 
 def _validator_path(request: EvidenceRequest) -> str:

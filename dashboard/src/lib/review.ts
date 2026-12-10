@@ -43,6 +43,8 @@ export interface ReviewItem {
     alt?: string;
     decorative?: boolean;
     note?: string;
+    /** Set by the review run: whether the edit reached the delivered PDF. */
+    applied?: boolean;
   } | null;
   resolved_at: string | null;
   resolved_by_email: string | null;

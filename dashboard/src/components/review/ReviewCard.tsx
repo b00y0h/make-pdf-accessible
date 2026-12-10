@@ -24,8 +24,10 @@ function confidenceText(value: number | null): string {
 }
 
 /**
- * One item of machine output for a person to approve, edit or reject. When
- * the card itself has focus, A approves, E edits and R rejects.
+ * One item of machine output for a person to answer. Alt text is approved or
+ * edited (a figure needs words, or a decorative mark); a scanned page is
+ * approved or rejected. When the card itself has focus, A approves, E edits
+ * alt text and R rejects a scanned page.
  */
 export function ReviewCard({
   item,
@@ -51,7 +53,7 @@ export function ReviewCard({
       return;
     const key = event.key.toLowerCase();
     if (key === 'a') onAnswer({ action: 'approve' });
-    else if (key === 'r') onAnswer({ action: 'reject' });
+    else if (key === 'r' && !isAlt) onAnswer({ action: 'reject' });
     else if (key === 'e' && isAlt) setEditing(true);
     else return;
     event.preventDefault();
@@ -109,7 +111,11 @@ export function ReviewCard({
               : `Changed to: “${item.resolution.alt}”.`
             : ''}
           {item.resolution.action === 'edit' &&
-            ' The change is recorded; it goes into the PDF when the document is next updated.'}
+            (item.resolution.applied === true
+              ? ' It is in the PDF.'
+              : item.resolution.applied === false
+                ? ' It could not be matched to the image in the PDF; the change is recorded in the evidence pack.'
+                : ' It goes into the PDF once every item on this document is reviewed.')}
           {item.resolved_by_email && ` By ${item.resolved_by_email}.`}
         </p>
       )}
@@ -199,15 +205,17 @@ export function ReviewCard({
                 Edit
               </Button>
             )}
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => onAnswer({ action: 'reject' })}
-            >
-              Reject
-            </Button>
+            {!isAlt && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => onAnswer({ action: 'reject' })}
+              >
+                Reject
+              </Button>
+            )}
           </>
         )}
       </div>

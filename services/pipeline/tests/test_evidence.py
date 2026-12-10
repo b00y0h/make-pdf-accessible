@@ -497,3 +497,67 @@ def test_bundle_holds_the_pack_key_and_readme(
     with pytest.raises(EvidenceError) as bad:
         service.bundle("../")
     assert bad.value.error_code == "INVALID_REQUEST"
+
+
+def test_review_revision_sits_beside_the_first_pack(
+    signer: LocalKeySigner, tmp_path: Path
+) -> None:
+    service = EvidenceService(
+        signer, FilesystemEvidenceStore(tmp_path), clock=lambda: NOW
+    )
+    first = handle_evidence(request_body(), service)
+    reviewer = "5b8c7f0e-1d2a-4c3b-9e8f-7a6b5c4d3e2f"
+    review = {
+        "revision": 2,
+        "supersedes": first["manifest_sha256"],
+        "items_total": 2,
+        "verified_by": reviewer,
+        "verified_at": "2026-12-07T10:00:00Z",
+        "decisions": [
+            {
+                "element_ref": "page:2/figure:1",
+                "kind": "alt_text",
+                "action": "edit",
+                "alt": "Enrollment by college, 2021 to 2026.",
+                "decorative": False,
+                "resolved_by": reviewer,
+                "resolved_at": "2026-12-07T09:59:00Z",
+                "applied": True,
+            },
+            {
+                "element_ref": "page:1/figure:1",
+                "kind": "alt_text",
+                "action": "approve",
+                "resolved_by": reviewer,
+                "resolved_at": "2026-12-07T09:58:00Z",
+            },
+        ],
+    }
+    second = handle_evidence(request_body(review=review), service)
+    assert second["reused"] is False
+    assert second["evidence_prefix"] == first["evidence_prefix"] + "revisions/2/"
+    assert second["manifest_sha256"] != first["manifest_sha256"]
+
+    evidence = second["evidence_json"]
+    jsonschema.validate(evidence, SCHEMA)
+    assert evidence["review"] == {
+        "items_total": 2,
+        "items_resolved": 2,
+        "verified_by": reviewer,
+        "verified_at": "2026-12-07T10:00:00Z",
+        "revision": 2,
+        "supersedes": first["manifest_sha256"],
+        "edits_applied": 1,
+    }
+    assert evidence["reports"]["review"] == "review/decisions.jsonl"
+    pack_dir = tmp_path / second["evidence_prefix"]
+    lines = (pack_dir / "review/decisions.jsonl").read_text().splitlines()
+    assert [json.loads(line)["element_ref"] for line in lines] == [
+        "page:1/figure:1",
+        "page:2/figure:1",
+    ]
+    assert verify_pack(pack_dir, signer.public_key_pem()).ok
+    # The first pack is untouched and still verifies.
+    assert verify_pack(tmp_path / first["evidence_prefix"], signer.public_key_pem()).ok
+    # A retried step finds the revision it already wrote.
+    assert handle_evidence(request_body(review=review), service)["reused"] is True

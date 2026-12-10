@@ -96,7 +96,10 @@
             "items_total": {"type": "integer", "minimum": 0},
             "items_resolved": {"type": "integer", "minimum": 0},
             "verified_by": {"oneOf": [{"$ref": "#/$defs/uuid"}, {"type": "null"}]},
-            "verified_at": {"oneOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]}
+            "verified_at": {"oneOf": [{"$ref": "#/$defs/timestamp"}, {"type": "null"}]},
+            "revision": {"type": "integer", "minimum": 2, "description": "This pack's revision; the first pack has no review."},
+            "supersedes": {"$ref": "#/$defs/sha256", "description": "SHA-256 of the manifest of the pack this revision follows."},
+            "edits_applied": {"type": "integer", "minimum": 0, "description": "Edited answers written into the delivered file."}
           }
         },
         {"type": "null"}
@@ -122,7 +125,8 @@
       "required": ["validator", "qa"],
       "properties": {
         "validator": {"type": ["string", "null"]},
-        "qa": {"type": "string"}
+        "qa": {"type": "string"},
+        "review": {"type": "string", "description": "The review decisions (JSON Lines), in a review revision."}
       }
     },
     "timeline": {"const": "timeline.jsonl"},
