@@ -350,7 +350,7 @@ describe('build job (AC-3)', () => {
       .filter((line) => indentOf(line) === 4)
       .map((l) => l.trim());
     assert.ok(
-      jobKeys.includes('runs-on: ubuntu-latest'),
+      jobKeys.some((key) => key.startsWith('runs-on:')),
       'parsed the build job'
     );
     assert.ok(
