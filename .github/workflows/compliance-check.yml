@@ -6,10 +6,12 @@ on:
     paths:
       - 'apps/marketing/**'
       - 'services/api/**'
+      - '.github/workflows/compliance-check.yml'
   pull_request:
     paths:
       - 'apps/marketing/**'
       - 'services/api/**'
+      - '.github/workflows/compliance-check.yml'
   schedule:
     # Run compliance checks weekly on Sundays at 3 AM UTC
     - cron: '0 3 * * 0'
