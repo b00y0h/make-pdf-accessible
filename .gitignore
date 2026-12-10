@@ -144,3 +144,7 @@ ds-bundle/
 .design-sync/.cache/
 .design-sync/learnings/
 .design-sync/node_modules
+
+# OpenNext (dashboard build:cloudflare) and local Wrangler state
+.open-next/
+.wrangler/

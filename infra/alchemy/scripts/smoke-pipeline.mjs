@@ -9,6 +9,8 @@
 // 4. the pipeline Container gets AWS credentials through IAM Roles Anywhere (GET /v1/diag/aws:
 //    sts:GetCallerIdentity answers with the environment's pipeline workload role), where the
 //    environment has a Roles Anywhere profile
+// 1d. the dashboard (outside production): signed out, /dashboard redirects to sign-in on this
+//    origin, and its static assets load
 // 1c. two-step sign-in can be turned on: a throwaway account (ci-smoke-<time>@example.com)
 //    signs up, enables TOTP and confirms a code, through the deployed database connection
 import { createHmac } from "node:crypto";
@@ -111,6 +113,24 @@ const waitFor = async (path, pick, done, minutes) => {
   check(page?.status === 200 && /<form/i.test(html), "GET /sign-in", `HTTP ${page?.status}`);
   const session = await fetch(`${base}/v1/session`).catch(() => undefined);
   check(session?.status === 401, "GET /v1/session without a cookie", `HTTP ${session?.status}`);
+}
+
+// 1d. the customer dashboard on this origin (workers/pipeline/src/dashboard.ts): signed out, its
+//    pages send people to this origin's sign-in, and its static assets load
+{
+  const page = await fetch(`${base}/dashboard`, { redirect: "manual" }).catch(() => undefined);
+  const location = page?.headers.get("location") ?? "";
+  check(
+    page?.status === 307 && location.startsWith(`${base}/sign-in?redirect=`),
+    "GET /dashboard signed out goes to sign-in here",
+    `HTTP ${page?.status} ${location.slice(0, 120)}`,
+  );
+  // The dashboard's own not-found page is public and loads its scripts.
+  const missing = await fetch(`${base}/smoke-no-such-page`).catch(() => undefined);
+  const html = missing ? await missing.text() : "";
+  const asset = html.match(/\/_next\/static\/[^"']+\.js/)?.[0];
+  const script = asset ? await fetch(`${base}${asset}`).catch(() => undefined) : undefined;
+  check(script?.status === 200, "a dashboard script loads", asset ?? "no /_next script on its 404 page");
 }
 
 // 1c. two-step sign-in (TOTP) enrols. A row read just before it is written must not come back

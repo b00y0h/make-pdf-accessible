@@ -22,7 +22,7 @@ is PostgreSQL on Neon (ADR-0006, ADR-0013), migrated by `services/db`; the old
 | `stacks/marketing.ts`         | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export             |
 | `stacks/api.ts`               | Once per environment: the API's edge Worker (`workers/edge`), the `api` Container and the public R2 bucket (free PDF check, leads) |
 | `stacks/zone.ts`              | Prod only: the makepdfaccessible.com zone's WAF custom rules that block vulnerability scanners (`src/platform/scanner-block.ts`) |
-| `stacks/pipeline.ts`          | Once per environment: the jobs API Worker (`workers/pipeline`), its remediate and crawl Workflows, the pipeline and crawler Containers, Hyperdrive to Postgres and the job-events queue. Binds the platform's R2 buckets |
+| `stacks/pipeline.ts`          | Once per environment: the jobs API Worker (`workers/pipeline`), its remediate and crawl Workflows, the pipeline and crawler Containers, Hyperdrive to Postgres and the job-events queue. Binds the platform's R2 buckets. Outside production also the customer dashboard (`dashboard/`, OpenNext), served on the pipeline Worker's origin: build it first with `pnpm --filter accesspdf-dashboard build:cloudflare` |
 | `src/config.ts`               | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here        |
 | `src/platform/`               | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`, `api.ts`; later specs add the Workflow, Queues and keys |
 | `src/constructs/`             | The security headers the marketing Worker sends                                                                                  |

@@ -1,0 +1,11 @@
+// Local preview and bundling only (package.json build:cloudflare, preview:cloudflare). The
+// deployed Worker is defined in infra/alchemy/src/platform/dashboard.ts.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pdf-accessibility-dashboard-local",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "send_metrics": false,
+}

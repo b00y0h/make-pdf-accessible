@@ -6,6 +6,7 @@
 //
 //   (cd ../../workers/pipeline && pnpm install --ignore-workspace)
 //   (cd ../../workers/auth && pnpm install --ignore-workspace)
+//   (cd ../.. && pnpm install && pnpm --filter accesspdf-dashboard build:cloudflare)   # not prod
 //   export DATABASE_APP_URL=... DATABASE_APP_POOLED_URL=... DATABASE_AUTH_URL=...   # mpa-db app-env in CI
 //   pnpm alchemy deploy --config stacks/pipeline.ts --stage dev --profile pdf-dev
 //
@@ -20,6 +21,7 @@ import {
   authPublicUrl,
   authTrustedOrigins,
 } from '../src/platform/auth.ts';
+import { DashboardWorker, hasDashboard } from '../src/platform/dashboard.ts';
 import {
   databaseUrlsFromEnv,
   PipelineWorker,
@@ -58,16 +60,26 @@ export default Alchemy.Stack(
       authDatabaseUrlFromEnv(),
       authTrustedOrigins(env)
     );
-    const pipeline = yield* PipelineWorker(env, databaseUrlsFromEnv(), {
-      worker: auth.worker,
-      url: authPublicUrl(env),
-    });
+    // The dashboard next: the pipeline Worker forwards the paths it does not serve to it.
+    const dashboard = hasDashboard(env)
+      ? yield* DashboardWorker(env, pipelinePublicUrl(env))
+      : undefined;
+    const pipeline = yield* PipelineWorker(
+      env,
+      databaseUrlsFromEnv(),
+      { worker: auth.worker, url: authPublicUrl(env) },
+      dashboard
+    );
     return {
       pipelineWorker: pipeline.worker.workerName,
       pipelineUrl: pipelinePublicUrl(env),
       jobEventsQueue: pipeline.jobEvents.queueName,
       authWorker: auth.worker.workerName,
       signInUrl: authPublicUrl(env),
+      dashboardWorker: dashboard?.workerName,
+      dashboardUrl: dashboard
+        ? `${pipelinePublicUrl(env)}/dashboard`
+        : undefined,
     };
   })
 );

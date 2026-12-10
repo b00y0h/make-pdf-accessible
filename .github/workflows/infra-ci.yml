@@ -282,6 +282,23 @@ jobs:
           pnpm install --frozen-lockfile --filter mpa-marketing...
           pnpm --filter mpa-marketing build
 
+      # The customer dashboard (dashboard/) as a Worker behind the pipeline Worker, outside
+      # production (infra/alchemy src/platform/dashboard.ts). OpenNext builds it and Wrangler
+      # bundles it (--dry-run: nothing is deployed here); the pipeline stack uploads the bundle.
+      # The browser-side URLs are fixed at build time: the pipeline Worker's own origin.
+      - name: Build the dashboard
+        if: inputs.stack == 'pipeline' && inputs.environment != 'prod'
+        working-directory: .
+        env:
+          STAGE: ${{ inputs.environment }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          set -euo pipefail
+          ORIGIN="https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev"
+          export NEXT_PUBLIC_APP_URL="$ORIGIN" NEXT_PUBLIC_SIGN_IN_URL="$ORIGIN" NEXT_PUBLIC_PIPELINE_URL="$ORIGIN"
+          pnpm install --frozen-lockfile --filter accesspdf-dashboard...
+          pnpm --filter accesspdf-dashboard build:cloudflare
+
       # The zone stack owns the zone's whole custom WAF phase, so a rule someone added in the
       # dashboard would be removed. Stop before that: every rule there must be one of ours (by
       # ref) or the phase must be empty. Delete or move a hand-made rule into
