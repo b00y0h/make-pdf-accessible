@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { ArticleLayout, type Source } from '@/components/ArticleLayout';
 import { ExceptionsDiagram } from '@/components/ExceptionsDiagram';
 import { articleHref, getArticle } from '@/content/articles';
+import { SHARE_IMAGE } from '@/content/site';
 
 const article = getArticle('title-ii-exceptions');
 
@@ -17,6 +18,7 @@ export const metadata: Metadata = {
     url: articleHref(article.slug),
     publishedTime: article.published,
     modifiedTime: article.updated,
+    images: [SHARE_IMAGE],
   },
 };
 

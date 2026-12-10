@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArticleLayout } from '@/components/ArticleLayout';
 import { articleHref, getArticle } from '@/content/articles';
+import { SHARE_IMAGE } from '@/content/site';
 
 const article = getArticle('getting-ready-for-launch');
 
@@ -16,6 +17,7 @@ export const metadata: Metadata = {
     url: articleHref(article.slug),
     publishedTime: article.published,
     modifiedTime: article.updated,
+    images: [SHARE_IMAGE],
   },
 };
 

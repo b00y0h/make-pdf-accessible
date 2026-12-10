@@ -348,7 +348,8 @@ jobs:
 
   # E2E tests with Playwright
   test-e2e:
-    runs-on: ubuntu-latest
+    # Pinned: playwright install --with-deps fails on ubuntu-26.04 (missing font packages).
+    runs-on: ubuntu-24.04
     needs: [changes, setup]
     if: always() && (needs.changes.outputs.frontend == 'true')
 

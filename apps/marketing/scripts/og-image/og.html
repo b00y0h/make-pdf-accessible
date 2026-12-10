@@ -1,0 +1,278 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      @font-face {
+        font-family: Besley;
+        src: url(fonts/Besley.ttf);
+        font-weight: 400 900;
+      }
+      @font-face {
+        font-family: PS;
+        src: url(fonts/PublicSans.ttf);
+        font-weight: 100 900;
+      }
+      * {
+        box-sizing: border-box;
+        margin: 0;
+      }
+      body {
+        width: 1200px;
+        height: 630px;
+        overflow: hidden;
+        background: #fff;
+        font-family: PS;
+        color: #14202c;
+        position: relative;
+      }
+      .left {
+        position: absolute;
+        left: 72px;
+        top: 96px;
+        width: 700px;
+      }
+      .wm {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        font-family: Besley;
+        font-weight: 600;
+        font-size: 30px;
+        letter-spacing: -0.01em;
+      }
+      .wm svg {
+        width: 42px;
+        height: 42px;
+      }
+      h1 {
+        font-family: Besley;
+        font-weight: 600;
+        font-size: 56px;
+        line-height: 1.1;
+        letter-spacing: -0.015em;
+        margin-top: 64px;
+      }
+      h1 em {
+        font-style: normal;
+        color: #1f6457;
+      }
+      p {
+        font-size: 25px;
+        line-height: 1.45;
+        color: #4a5661;
+        margin-top: 30px;
+        width: 600px;
+      }
+      .pill {
+        position: absolute;
+        left: 72px;
+        bottom: 56px;
+        display: flex;
+        gap: 12px;
+      }
+      .pill span {
+        background: #e3eeea;
+        color: #17503f;
+        font-weight: 600;
+        font-size: 19px;
+        padding: 9px 16px;
+        border-radius: 999px;
+      }
+      .panel {
+        position: absolute;
+        right: 0;
+        top: 0;
+        bottom: 0;
+        width: 420px;
+        background: #f2f5f4;
+        border-left: 1px solid #c6d0cd;
+      }
+      .doc {
+        position: absolute;
+        right: 72px;
+        top: 92px;
+        width: 300px;
+        height: 390px;
+        background: #fff;
+        border: 2px solid #14202c;
+        border-radius: 6px;
+        box-shadow: 0 18px 40px rgba(20, 32, 44, 0.14);
+        padding: 30px 26px;
+      }
+      .doc .fold {
+        position: absolute;
+        right: -2px;
+        top: -2px;
+        width: 54px;
+        height: 54px;
+        background: #f2f5f4;
+        border-left: 2px solid #14202c;
+        border-bottom: 2px solid #14202c;
+        border-bottom-left-radius: 4px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 17px;
+      }
+      .tag {
+        font: 700 13px/1 PS;
+        color: #1f6457;
+        background: #e3eeea;
+        border-radius: 4px;
+        padding: 5px 6px;
+        min-width: 52px;
+        text-align: center;
+      }
+      .bar {
+        height: 11px;
+        border-radius: 6px;
+        background: #c6d0cd;
+      }
+      .seal {
+        position: absolute;
+        right: 28px;
+        top: 404px;
+        width: 150px;
+        height: 150px;
+        border-radius: 50%;
+        background: #1f6457;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 10px 26px rgba(31, 100, 87, 0.35);
+        border: 6px solid #fff;
+      }
+      .check {
+        position: absolute;
+        right: 40px;
+        top: 500px;
+      }
+      .ver {
+        position: absolute;
+        right: 196px;
+        top: 520px;
+        text-align: right;
+        font-weight: 700;
+        font-size: 20px;
+        color: #17503f;
+        line-height: 1.3;
+      }
+      .ver small {
+        display: block;
+        font-weight: 500;
+        font-size: 16px;
+        color: #4a5661;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="left">
+      <div class="wm">
+        <svg viewBox="0 0 32 32">
+          <path
+            d="M6.5 3.5h13l6 6v19h-19z"
+            fill="none"
+            stroke="#14202c"
+            stroke-width="2"
+            stroke-linejoin="round"
+          />
+          <path
+            d="M19.5 3.5v6h6"
+            fill="none"
+            stroke="#14202c"
+            stroke-width="2"
+            stroke-linejoin="round"
+          />
+          <circle cx="22" cy="23" r="7" fill="#1f6457" />
+          <path
+            d="m18.8 23 2.2 2.2 4.2-4.4"
+            fill="none"
+            stroke="#fff"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          /></svg
+        >Make PDF Accessible
+      </div>
+      <h1>
+        Every PDF on your site,<br />made accessible,<br /><em>with proof.</em>
+      </h1>
+      <p>
+        Find every document, fix or convert it, publish it back, and keep an
+        evidence pack for ADA&nbsp;Title&nbsp;II.
+      </p>
+    </div>
+    <div class="panel"></div>
+    <div class="doc">
+      <div class="row">
+        <span class="tag">H1</span>
+        <div
+          class="bar"
+          style="width: 130px; background: #14202c; height: 14px"
+        ></div>
+      </div>
+      <div class="row">
+        <span class="tag">P</span>
+        <div class="bar" style="width: 170px"></div>
+      </div>
+      <div class="row">
+        <span class="tag">P</span>
+        <div class="bar" style="width: 140px"></div>
+      </div>
+      <div class="row">
+        <span class="tag">Figure</span>
+        <div
+          style="
+            width: 110px;
+            height: 54px;
+            border-radius: 4px;
+            background: #e3eeea;
+            border: 1px dashed #1f6457;
+            font: 600 12px/1.2 PS;
+            color: #17503f;
+            padding: 8px;
+          "
+        >
+          alt: Map of park entrances
+        </div>
+      </div>
+      <div class="row">
+        <span class="tag">Table</span>
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(3, 44px);
+            gap: 4px;
+          "
+        >
+          <div class="bar" style="background: #14202c; width: 44px"></div>
+          <div class="bar" style="background: #14202c; width: 44px"></div>
+          <div class="bar" style="background: #14202c; width: 44px"></div>
+          <div class="bar"></div>
+          <div class="bar"></div>
+          <div class="bar"></div>
+        </div>
+      </div>
+      <div class="row">
+        <span class="tag">P</span>
+        <div class="bar" style="width: 160px"></div>
+      </div>
+    </div>
+    <div class="seal">
+      <svg width="84" height="84" viewBox="0 0 24 24">
+        <path
+          d="M5 12.5l4.5 4.5L19 7.5"
+          fill="none"
+          stroke="#fff"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+    </div>
+    <div class="ver">PDF/UA passed<small>veraPDF validated</small></div>
+  </body>
+</html>

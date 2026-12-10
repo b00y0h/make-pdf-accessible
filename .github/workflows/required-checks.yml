@@ -589,7 +589,8 @@ jobs:
   auth-worker:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.auth_worker == 'true' }}
-    runs-on: ubuntu-latest
+    # Pinned: playwright install --with-deps fails on ubuntu-26.04 (missing font packages).
+    runs-on: ubuntu-24.04
     services:
       postgres:
         image: postgres:17
@@ -866,7 +867,8 @@ jobs:
   marketing-checks:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.marketing == 'true' }}
-    runs-on: ubuntu-latest
+    # Pinned: playwright install --with-deps fails on ubuntu-26.04 (missing font packages).
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
