@@ -1,7 +1,7 @@
 'use client';
 
 import { plural } from '@/lib/utils';
-import React, { useId, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -40,6 +40,8 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
     siteId: string;
     value: OutputPreference;
   } | null>(null);
+  // Set as the form submits, so a second Enter before React re-renders sends nothing.
+  const saving = useRef(false);
 
   const site = useQuery({
     queryKey: ['site', siteId],
@@ -114,6 +116,9 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
           ? error.message
           : 'Could not change what happens to the documents.'
       ),
+    onSettled: () => {
+      saving.current = false;
+    },
   });
   const stored = site.data?.site.output_preference ?? 'rules';
   const chosen = draft && draft.siteId === siteId ? draft.value : stored;
@@ -189,7 +194,9 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
             className="flex items-end gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              if (!output.isPending) output.mutate(chosen);
+              if (saving.current) return;
+              saving.current = true;
+              output.mutate(chosen);
             }}
           >
             <div className="flex flex-col gap-1">

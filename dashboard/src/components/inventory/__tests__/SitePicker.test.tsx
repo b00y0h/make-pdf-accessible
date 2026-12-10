@@ -199,6 +199,54 @@ describe('SitePicker output preference', () => {
     );
   });
 
+  it('ignores a second submit while a save is running', async () => {
+    renderPicker();
+    const select = await loaded();
+    fireEvent.change(select, { target: { value: 'convert_html' } });
+    let finish: () => void = () => {};
+    const real = global.fetch as jest.Mock;
+    const original = real.getMockImplementation()!;
+    real.mockImplementation((input: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'PATCH'
+        ? new Promise((resolve) => {
+            finish = () => resolve(original(input, init));
+          })
+        : original(input, init)
+    );
+    await act(async () => {
+      fireEvent.submit(select.form!);
+    });
+    await act(async () => {
+      fireEvent.submit(select.form!);
+    });
+    expect(patches()).toHaveLength(0); // the fake records a PATCH when it answers
+    expect(
+      real.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    ).toHaveLength(1);
+    await act(async () => finish());
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Documents on this site: Prefer accessible web pages.'
+      )
+    );
+
+    // Once that save is done, the next one goes through.
+    real.mockImplementation(original);
+    fireEvent.change(select, { target: { value: 'remediate_pdf' } });
+    await act(async () => {
+      fireEvent.submit(select.form!);
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'Documents on this site: Keep as PDF.'
+      )
+    );
+    expect(patches().map((p) => p.body)).toEqual([
+      { output_preference: 'convert_html' },
+      { output_preference: 'remediate_pdf' },
+    ]);
+  });
+
   it('says so when the save fails', async () => {
     failPatch = true;
     renderPicker();
