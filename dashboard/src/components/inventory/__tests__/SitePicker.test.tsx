@@ -132,9 +132,15 @@ describe('SitePicker output preference', () => {
     const button = screen.getByRole('button', {
       name: 'Save document output',
     });
+    // A native submit would reload the page: the form must cancel it.
+    const submits: boolean[] = [];
+    const record = (event: Event) => submits.push(event.defaultPrevented);
+    document.addEventListener('submit', record);
     await act(async () => {
       fireEvent.click(button);
     });
+    document.removeEventListener('submit', record);
+    expect(submits).toEqual([true]);
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(
         'Documents on this site: Prefer accessible web pages.'
@@ -151,7 +157,7 @@ describe('SitePicker output preference', () => {
     expect(select.value).toBe('convert_html');
   });
 
-  it('works from the keyboard: Enter in the form saves and focus stays put', async () => {
+  it('works from the keyboard: submitting the form saves and focus stays put', async () => {
     renderPicker();
     const select = await loaded();
     const button = screen.getByRole('button', {
@@ -165,10 +171,14 @@ describe('SitePicker output preference', () => {
 
     select.focus();
     fireEvent.change(select, { target: { value: 'remediate_pdf' } });
-    // Enter in a form submits it (implicit submission).
+    // Enter or Space on the Save button submits the form (jsdom does not turn a key
+    // press into a submit, so the submit is fired directly). The form cancels the native
+    // submit, which would otherwise reload the page: fireEvent returns false.
+    let notCancelled = true;
     await act(async () => {
-      fireEvent.submit(select.form!);
+      notCancelled = fireEvent.submit(select.form!);
     });
+    expect(notCancelled).toBe(false);
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(
         'Documents on this site: Keep as PDF.'
@@ -260,6 +270,57 @@ describe('SitePicker output preference', () => {
         'The server could not save it.'
       )
     );
+  });
+
+  it('wraps instead of scrolling sideways at narrow widths (SC 1.4.10)', async () => {
+    renderPicker();
+    const select = await loaded();
+    const form = select.form!;
+    // The crawl row and the output form wrap, and the select may shrink to the row's
+    // width. Measured in Chromium at 320px: see build.md, Accessibility.
+    expect(form.parentElement).toHaveClass(
+      'flex-wrap',
+      'min-w-0',
+      'max-w-full'
+    );
+    expect(form).toHaveClass('flex-wrap', 'min-w-0', 'max-w-full');
+    expect(select.parentElement).toHaveClass('min-w-0', 'max-w-full');
+    expect(select).toHaveClass('max-w-full');
+  });
+
+  it('announces a repeated save again', async () => {
+    renderPicker();
+    const select = await loaded();
+    const status = screen.getByRole('status');
+    await act(async () => {
+      fireEvent.submit(select.form!);
+    });
+    await waitFor(() =>
+      expect(status).toHaveTextContent(
+        'Documents on this site: Use the triage rules.'
+      )
+    );
+    // The same text again would not be read out: the region is emptied first.
+    const seen: string[] = [];
+    const observer = new MutationObserver(() =>
+      seen.push(status.textContent ?? '')
+    );
+    observer.observe(status, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    await act(async () => {
+      fireEvent.submit(select.form!);
+    });
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    await waitFor(() =>
+      expect(status).toHaveTextContent(
+        'Documents on this site: Use the triage rules.'
+      )
+    );
+    observer.disconnect();
+    expect(seen).toContain('');
   });
 
   it('has no axe violations, before and after a save', async () => {

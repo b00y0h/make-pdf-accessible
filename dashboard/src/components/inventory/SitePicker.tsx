@@ -170,7 +170,7 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
       </form>
 
       {showCrawl && siteId && (
-        <div className="flex items-end gap-3">
+        <div className="flex min-w-0 max-w-full flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1">
             <Label htmlFor={scheduleId}>Re-crawl</Label>
             <select
@@ -191,19 +191,21 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
             </select>
           </div>
           <form
-            className="flex items-end gap-2"
+            className="flex min-w-0 max-w-full flex-wrap items-end gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               if (saving.current) return;
               saving.current = true;
+              // Empty the status first, so saving the same value is announced again.
+              setMessage('');
               output.mutate(chosen);
             }}
           >
-            <div className="flex flex-col gap-1">
+            <div className="flex min-w-0 max-w-full flex-col gap-1">
               <Label htmlFor={outputId}>Documents on this site</Label>
               <select
                 id={outputId}
-                className="h-10 rounded-md border bg-background px-3 text-sm"
+                className="h-10 max-w-full rounded-md border bg-background px-3 text-sm"
                 value={chosen}
                 disabled={!site.data}
                 onChange={(event) =>
