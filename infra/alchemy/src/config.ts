@@ -87,6 +87,13 @@ export interface EnvironmentConfig {
    * instances get SIGTERM and drain (finish running requests, mpa_*.drain) before the next
    * step, so work keeps a running instance to go to throughout a deploy.
    */
+  /**
+   * Where customer data may be stored and processed (Bob, 2026-12-10: guarantee the US in
+   * production; staging matches so it proves the same setup). Set on the R2 buckets, the
+   * Workflows, the job-events Queue and the Containers. Cloudflare fixes it when each is
+   * created, so changing it replaces them. Unset (dev): no restriction.
+   */
+  readonly jurisdiction?: 'us';
   readonly containerRollout: {
     readonly strategy: 'rolling';
     /** Share of instances replaced per step. */
@@ -209,6 +216,7 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
+    jurisdiction: 'us',
     containerRollout: { strategy: 'rolling', stepPercentage: 25 },
     evidenceObjectLockMode: 'GOVERNANCE',
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
@@ -221,6 +229,7 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: CLOUDFLARE_WEB_ANALYTICS_CSP,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(10),
+    jurisdiction: 'us',
     // Smaller steps in prod: a tenth of the instances drain at a time.
     containerRollout: { strategy: 'rolling', stepPercentage: 10 },
     evidenceObjectLockMode: 'COMPLIANCE',
