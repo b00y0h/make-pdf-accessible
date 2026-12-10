@@ -23,4 +23,4 @@ pytest-mock>=3.16.0
 pytest-cov>=7.1.0
 moto[s3,sqs]>=5.2.3
 # Task queue
-celery[redis]>=5.6.3
+celery[redis]>=5.7.0
