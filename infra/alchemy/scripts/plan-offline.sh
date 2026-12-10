@@ -32,6 +32,7 @@ done
 export MPA_ROLES_ANYWHERE_CA_DIR="$SCRATCH"
 # The marketing stack uploads the site's static export; plan against a small fixture.
 export MPA_MARKETING_SITE_DIR="$PWD/test/fixtures/marketing-site"
+export MPA_DASHBOARD_DIR="$PWD/test/fixtures/dashboard"
 
 for _ in $(seq 1 50); do
   curl -fsS "http://127.0.0.1:$PORT/moto-api/" >/dev/null 2>&1 && break

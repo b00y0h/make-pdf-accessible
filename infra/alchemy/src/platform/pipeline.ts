@@ -15,7 +15,8 @@
 // DATABASE_APP_POOLED_URL (for the crawler Container, which cannot use Hyperdrive) in it.
 //
 // Sign-in: the auth Worker (src/platform/auth.ts) is bound as AUTH, so a signed-in session
-// works beside API keys. Not yet here: the validator Container and the evidence step (validation and evidence are recorded as not_run),
+// works beside API keys. The dashboard Worker (src/platform/dashboard.ts) is bound as DASHBOARD
+// outside production and serves every path this Worker does not. Not yet here: the validator Container and the evidence step (validation and evidence are recorded as not_run),
 // and Bedrock alt text (ALT_TEXT_MODE stays "stub").
 import { fileURLToPath } from 'node:url';
 import * as Cloudflare from '@alchemy.run/cloudflare';
@@ -203,7 +204,8 @@ export const appDomain = (env: EnvironmentConfig) =>
 export const PipelineWorker = (
   env: EnvironmentConfig,
   database: DatabaseUrls,
-  auth?: { worker: Cloudflare.Worker; url: string }
+  auth?: { worker: Cloudflare.Worker; url: string },
+  dashboard?: Cloudflare.Worker
 ) =>
   Effect.gen(function* () {
     const prefix = namePrefix(env);
@@ -271,6 +273,8 @@ export const PipelineWorker = (
         WEBHOOK_KEK: webhookKek.text,
         ...stripeSecretsFromEnv(),
         ...(auth ? { AUTH: auth.worker, AUTH_URL: auth.url } : {}),
+        // The customer dashboard (platform/dashboard.ts) answers every other path.
+        ...(dashboard ? { DASHBOARD: dashboard } : {}),
         PUBLIC_URL: pipelinePublicUrl(env),
         // Customer notices (workers/pipeline notify.ts): only where a sending domain exists.
         ...(env.customerEmail

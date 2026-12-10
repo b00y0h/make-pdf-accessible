@@ -32,6 +32,7 @@ import { handleJobEvents } from './events.ts';
 import { handleWebhooks, isWebhookPath } from './webhooks.ts';
 import { handleConnectors, isConnectorPath } from './connectors.ts';
 import { handleBilling, isBillingPath } from './billing.ts';
+import { forwardToDashboard, isDashboardPath } from './dashboard.ts';
 import { forwardToAuth, isAuthPath } from './authproxy.ts';
 import { handleConnect, isConnectPath } from './connect.ts';
 import { handleApiKeys, isApiKeyPath } from './apikeys.ts';
@@ -87,6 +88,9 @@ async function route(
     if (isReviewPath(pathname)) return await handleReview(request, env);
     if (isReportPath(pathname)) return await handleReports(request, env);
     if (pathname.startsWith('/v1/')) return await handleApi(request, env);
+    // Everything else is the dashboard's (dashboard.ts), where it is bound.
+    if (isDashboardPath(pathname, env))
+      return await forwardToDashboard(request, env);
     return json({ error_code: 'NOT_FOUND', message: 'no such route' }, 404);
   } catch (error) {
     if (error instanceof HttpError) {

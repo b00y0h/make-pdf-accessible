@@ -84,6 +84,11 @@ export interface Env {
   AUTH?: Fetcher;
   /** Where people sign in (the auth Worker's public URL); the console links to it. */
   AUTH_URL?: string;
+  /**
+   * The customer dashboard Worker (dashboard.ts): it serves every path this Worker does not.
+   * Unset (production for now, and local runs): those paths answer 404.
+   */
+  DASHBOARD?: Fetcher;
 
   ENGINE_NAME: string;
   ENGINE_VERSION: string;
