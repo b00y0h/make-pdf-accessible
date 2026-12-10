@@ -138,7 +138,10 @@ async function main() {
   }
 
   if (mode === 'start') {
-    const { status, json } = await call('POST', '/v1/jobs', longPdf(PAGES), {
+    // A comment after %%EOF makes each run's PDF new: the same bytes would be a cache hit,
+    // answered at once as completed, and nothing would run across the deploy.
+    const pdf = `${longPdf(PAGES)}% deploy survival ${Date.now()}\n`;
+    const { status, json } = await call('POST', '/v1/jobs', pdf, {
       'content-type': 'application/pdf',
       'x-filename': `deploy-survival-${Date.now()}.pdf`,
     });
