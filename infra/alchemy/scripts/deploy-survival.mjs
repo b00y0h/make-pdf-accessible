@@ -4,6 +4,7 @@
 //
 //   SMOKE_API_KEY=... node scripts/deploy-survival.mjs start  <pipeline-url>  # before deploy
 //   SMOKE_API_KEY=... node scripts/deploy-survival.mjs finish <pipeline-url>  # after deploy
+//   SMOKE_API_KEY=... node scripts/deploy-survival.mjs report <pipeline-url> <job-id>
 //
 // `start` uploads a PAGES-page PDF as the CI smoke tenant, waits until its pages are being
 // worked on and writes SURVIVAL_JOB to $GITHUB_ENV. `finish` notes whether the job was still
@@ -46,14 +47,41 @@ export const longPdf = (pages) => {
   return body;
 };
 
+/** What went wrong with a job's pages: counts by stage and status, and the errors grouped. */
+export const summarisePages = (pages) => {
+  const byState = {};
+  const errors = {};
+  for (const p of pages) {
+    const state = `${p.stage}/${p.status}`;
+    byState[state] = (byState[state] ?? 0) + 1;
+    if (p.error_code || p.error_message) {
+      const key = `${p.error_code ?? '?'}: ${String(p.error_message ?? '').slice(0, 200)}`;
+      const entry = (errors[key] ??= {
+        count: 0,
+        pages: [],
+        attempts: {},
+        first: null,
+        last: null,
+      });
+      entry.count += 1;
+      if (entry.pages.length < 10) entry.pages.push(p.page_number);
+      entry.attempts[p.attempts] = (entry.attempts[p.attempts] ?? 0) + 1;
+      const at = p.completed_at ?? p.started_at;
+      if (at && (!entry.first || at < entry.first)) entry.first = at;
+      if (at && (!entry.last || at > entry.last)) entry.last = at;
+    }
+  }
+  return { byState, errors };
+};
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
   const [mode, baseUrl] = process.argv.slice(2);
   const key = process.env.SMOKE_API_KEY;
-  if (!['start', 'finish'].includes(mode) || !baseUrl || !key) {
+  if (!['start', 'finish', 'report'].includes(mode) || !baseUrl || !key) {
     console.error(
-      'usage: SMOKE_API_KEY=... node scripts/deploy-survival.mjs start|finish <url>'
+      'usage: SMOKE_API_KEY=... node scripts/deploy-survival.mjs start|finish <url> | report <url> <job>'
     );
     process.exit(2);
   }
@@ -78,6 +106,36 @@ async function main() {
     }
   };
   const job = async (id) => (await call('GET', `/v1/jobs/${id}`)).json;
+  const report = async (id) => {
+    const current = await job(id);
+    const { pages = [] } = (await call('GET', `/v1/jobs/${id}/pages`)).json;
+    const { byState, errors } = summarisePages(pages);
+    console.log(
+      `job ${id}: ${current.status}, started ${current.started_at}, ` +
+        `error ${JSON.stringify(current.error)}`
+    );
+    console.log(`pages by stage/status: ${JSON.stringify(byState)}`);
+    const sorted = Object.entries(errors).sort(
+      (a, b) => b[1].count - a[1].count
+    );
+    for (const [error, entry] of sorted) {
+      console.log(`  ${entry.count} x ${error}`);
+      console.log(
+        `     pages ${entry.pages.join(',')}, attempts ${JSON.stringify(entry.attempts)}, ` +
+          `${entry.first} .. ${entry.last}`
+      );
+    }
+  };
+
+  if (mode === 'report') {
+    const id = process.argv[4];
+    if (!id) {
+      console.error('report needs a job id');
+      process.exit(2);
+    }
+    await report(id);
+    return;
+  }
 
   if (mode === 'start') {
     const { status, json } = await call('POST', '/v1/jobs', longPdf(PAGES), {
@@ -136,6 +194,7 @@ async function main() {
     (last.failed_pages ?? []).length === 0 &&
     pages.succeeded === last.page_count;
   if (!ok) {
+    await report(id);
     console.error(
       '::error::the job running across the deploy did not finish cleanly'
     );

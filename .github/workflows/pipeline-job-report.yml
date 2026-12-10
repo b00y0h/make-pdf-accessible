@@ -1,0 +1,56 @@
+name: Pipeline job report
+
+# Prints what happened to one job's pages in dev or staging, as the CI smoke tenant (the tenant
+# the deploy smoke tests and the deploy survival check use): counts by stage and status, and
+# the page errors grouped. Read-only. scripts/deploy-survival.mjs `report`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'dev or staging'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - dev
+          - staging
+      job_id:
+        description: 'The job id (a CI smoke tenant job)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: Report job ${{ inputs.job_id }} (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}-infrastructure
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Report
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          JOB_ID: ${{ inputs.job_id }}
+          DATABASE_MIGRATOR_URL: ${{ secrets.DATABASE_MIGRATOR_URL }}
+        run: |
+          case "$JOB_ID" in
+            *[!0-9a-f-]*|'') echo "::error::job_id must be a job's UUID"; exit 1 ;;
+          esac
+          python -m pip install --quiet ./services/db
+          URL="https://pdf-accessibility-$ENVIRONMENT-pipeline.pdf-accessible-nonprod.workers.dev"
+          mpa-db smoke-env --site "$URL/smoke-site"
+          SMOKE_API_KEY=$(grep '^SMOKE_API_KEY=' "$GITHUB_ENV" | tail -1 | cut -d= -f2-)
+          export SMOKE_API_KEY
+          node infra/alchemy/scripts/deploy-survival.mjs report "$URL" "$JOB_ID"
