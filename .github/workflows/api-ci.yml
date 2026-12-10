@@ -330,16 +330,6 @@ jobs:
         ports:
           - 5432:5432
 
-      redis:
-        image: redis:7
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 6379:6379
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -372,7 +362,6 @@ jobs:
           # Create test environment file
           cat > .env.test << EOF
           DATABASE_URL=postgresql://testuser:testpass@localhost:5432/testdb
-          REDIS_URL=redis://localhost:6379/0
           ENVIRONMENT=test
           LOG_LEVEL=DEBUG
           EOF
@@ -414,7 +403,6 @@ jobs:
         id: integration-tests
         env:
           DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
-          REDIS_URL: redis://localhost:6379/0
         run: |
           cd ${{ env.API_WORKING_DIR }}
 
@@ -432,7 +420,6 @@ jobs:
         id: api-tests
         env:
           DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
-          REDIS_URL: redis://localhost:6379/0
         run: |
           cd ${{ env.API_WORKING_DIR }}
 

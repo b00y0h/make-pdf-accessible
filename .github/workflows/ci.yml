@@ -98,7 +98,6 @@ jobs:
           pip install -r requirements.txt
           # Install service-specific dependencies
           pip install -r services/api/requirements.txt
-          pip install -r services/worker/requirements.txt
 
       # Node.js setup
       - name: Set up Node.js
@@ -159,7 +158,6 @@ jobs:
           pip install -r requirements.txt
           # Install service-specific dependencies for type checking
           pip install -r services/api/requirements.txt
-          pip install -r services/worker/requirements.txt
 
       - name: Python linting and formatting
         if: needs.changes.outputs.backend == 'true'
@@ -225,16 +223,6 @@ jobs:
         ports:
           - 5432:5432
 
-      redis:
-        image: redis:7
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 6379:6379
-
     steps:
       - uses: actions/checkout@v7
 
@@ -265,20 +253,16 @@ jobs:
           pip install -r requirements.txt
           # Install service-specific dependencies for tests
           pip install -r services/api/requirements.txt
-          pip install -r services/worker/requirements.txt
 
       - name: Run Python unit tests
         if: needs.changes.outputs.backend == 'true'
         env:
           DATABASE_URL: postgresql://testuser:testpass@localhost:5432/testdb
-          REDIS_URL: redis://localhost:6379/0
           TESTING: true
         run: |
           source venv/bin/activate
           # Run API tests
           pytest services/api/tests/ -v --cov=services/api --cov-report=xml
-          # Run worker tests
-          pytest services/worker/tests/ -v --cov=services/worker --cov-report=xml
 
       # Node.js tests
       - name: Set up Node.js for frontend tests
@@ -353,7 +337,6 @@ jobs:
           pip install -r requirements.txt
           # Install service-specific dependencies for tests
           pip install -r services/api/requirements.txt
-          pip install -r services/worker/requirements.txt
 
       - name: Run integration tests
         env:
@@ -362,9 +345,6 @@ jobs:
           source venv/bin/activate
           # Run API integration tests
           pytest services/api/tests/integration/ -v --tb=short
-          # Worker integration tests directory is currently empty, skip
-          # Uncomment when tests are added:
-          # pytest services/worker/tests/integration/ -v --tb=short
 
   # E2E tests with Playwright
   test-e2e:
@@ -398,7 +378,7 @@ jobs:
       - name: Start services for E2E tests
         run: |
           # Start test services in background
-          docker compose -f docker-compose.yml up -d postgres redis localstack
+          docker compose -f docker-compose.yml up -d postgres localstack
           # Wait for services
           sleep 30
 
@@ -483,15 +463,12 @@ jobs:
     if: success() && needs.changes.outputs.backend == 'true'
     strategy:
       matrix:
-        # Build contexts match docker-compose.yml: the API and worker images copy
+        # Build contexts match docker-compose.yml: the API image copies
         # shared/ and db/ from services/, and the others copy their own directory.
         include:
           - service: api
             context: services
             dockerfile: services/api/Dockerfile
-          - service: worker
-            context: services
-            dockerfile: services/worker/Dockerfile
     steps:
       - uses: actions/checkout@v7
 

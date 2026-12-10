@@ -42,79 +42,22 @@ class TestDocumentsAPI:
         app.dependency_overrides.pop(get_current_user, None)
         self.mock_service_patcher.stop()
 
-    def test_upload_document_with_url_success(self):
-        """Test successful document upload with URL"""
-        from datetime import datetime
-
-        from app.models import DocumentResponse
-
-        # Mock service response
-        mock_document = DocumentResponse(
-            doc_id=UUID("12345678-1234-1234-1234-123456789012"),
-            status=DocumentStatus.PENDING,
-            filename="test.pdf",
-            created_at=datetime.now(),
-            updated_at=datetime.now(),
-            user_id="test-user-123",
-            metadata={"source": "url"},
-            artifacts={},
-        )
-
-        self.mock_document_service.create_document.return_value = mock_document
-
-        # Test request
-        response = self.client.post(
+    def test_old_upload_routes_are_gone(self):
+        """Uploads moved to the jobs API; the old routes say so with 410."""
+        for path in (
             "/documents",
-            data={
-                "source_url": "https://example.com/test.pdf",
-                "filename": "test.pdf",
-                "metadata": json.dumps({"source": "url"}),
-            },
-        )
-
-        assert response.status_code == status.HTTP_201_CREATED
-        data = response.json()
-        assert data["status"] == "pending"
-        assert data["filename"] == "test.pdf"
-        assert data["user_id"] == "test-user-123"
-
-    def test_upload_document_validation_error(self):
-        """Test document upload validation error"""
-        # No file or source_url provided
-        response = self.client.post("/documents", data={"filename": "test.pdf"})
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert (
-            "Either file upload or source_url must be provided"
-            in response.json()["message"]
-        )
-
-    def test_upload_document_both_file_and_url(self):
-        """Test upload with both file and URL (should fail)"""
-        response = self.client.post(
-            "/documents",
-            data={"source_url": "https://example.com/test.pdf"},
-            files={"file": ("test.pdf", b"fake pdf content", "application/pdf")},
-        )
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert (
-            "Cannot provide both file upload and source_url"
-            in response.json()["message"]
-        )
-
-    def test_upload_document_invalid_metadata(self):
-        """Test upload with invalid JSON metadata"""
-        response = self.client.post(
-            "/documents",
-            data={
-                "source_url": "https://example.com/test.pdf",
-                "metadata": "invalid-json",
-            },
-        )
-
-        assert response.status_code == status.HTTP_400_BAD_REQUEST
-        assert "Invalid JSON in metadata field" in response.json()["message"]
+            "/documents/create",
+            "/documents/upload/presigned",
+            "/documents/demo/upload",
+            "/documents/demo/create",
+        ):
+            response = self.client.post(
+                path,
+                data={"source_url": "https://example.com/test.pdf"},
+            )
+            assert response.status_code == status.HTTP_410_GONE, path
+            assert "POST /v1/jobs" in json.dumps(response.json()), path
+        self.mock_document_service.assert_not_called()
 
     def test_list_documents_success(self):
         """Test successful document listing"""

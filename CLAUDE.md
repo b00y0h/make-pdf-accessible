@@ -8,18 +8,17 @@ This is a microservices monorepo for PDF accessibility processing. The system co
 
 - **API Gateway** (`services/api/`) - Main entry point at port 8000
 - **Remediation pipeline** - `workers/pipeline` (jobs API and the `remediate` Workflow) with its Python Containers in `services/pipeline`; the old per-step functions are retired
-- **Worker Service** (`services/worker/`) - Celery-based background processing
 - **Web Application** (`web/`) - Next.js frontend at port 3000
-- **Shared Infrastructure** - PostgreSQL database, Redis message broker
+- **Shared Infrastructure** - PostgreSQL database
 
-Services communicate via Redis queues for async processing and direct HTTP for synchronous requests.
+Every upload starts the `remediate` Workflow through the pipeline Worker's `POST /v1/jobs`; the Celery worker and Redis are retired.
 
 ## Technology Stack
 
-- **Backend**: Python 3.9+ with FastAPI, Uvicorn, SQLAlchemy 2.0+, Celery 5.3+
+- **Backend**: Python 3.11 with FastAPI, Uvicorn, SQLAlchemy 2.0+; TypeScript Workers for the jobs API and Workflows
 - **Frontend**: Next.js 13.4.19, React 18.2.0, TypeScript 5.2.2
 - **Infrastructure**: Docker Compose for local development, Alchemy (TypeScript, `infra/alchemy/`) for Cloudflare and AWS infrastructure (ADR-0012); the platform runs on Cloudflare with a serverless AWS slice (ADR-0013)
-- **Database**: PostgreSQL 15, Redis 7
+- **Database**: PostgreSQL (Neon in the cloud)
 - **Code Quality**: Black, Ruff, MyPy (Python), ESLint, Prettier (TypeScript)
 
 ## Essential Commands
@@ -44,7 +43,6 @@ docker-compose logs -f [service-name]  # View service logs
 ```bash
 make test          # Run all tests
 docker-compose run --rm api pytest            # Run API tests only
-docker-compose run --rm worker pytest         # Run worker tests only
 pnpm -r test                                   # Run all workspace tests
 pnpm --filter web test                         # Run web tests only
 ```
@@ -124,7 +122,7 @@ Each microservice follows identical patterns:
 ## Important Notes
 
 - All Python commands use virtual environment paths (`./venv/bin/`)
-- Services communicate through Redis for async tasks and HTTP for sync requests
+- Async work runs in Cloudflare Workflows and Queues, not Redis
 - The system is designed for PDF accessibility processing with microservice specialization
 - Hot reload is enabled for all services in development mode
 
