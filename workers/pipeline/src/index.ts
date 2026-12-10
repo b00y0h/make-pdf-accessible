@@ -34,6 +34,7 @@ import { handleConnectors, isConnectorPath } from './connectors.ts';
 import { handleBilling, isBillingPath } from './billing.ts';
 import { forwardToAuth, isAuthPath } from './authproxy.ts';
 import { handleConnect, isConnectPath } from './connect.ts';
+import { handleApiKeys, isApiKeyPath } from './apikeys.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
@@ -80,6 +81,7 @@ async function route(
     if (isDeletionPath(pathname))
       return await handleDeletions(request, env, ctx);
     if (isAuditPath(pathname)) return await handleAudit(request, env);
+    if (isApiKeyPath(pathname)) return await handleApiKeys(request, env);
     if (pathname.startsWith('/v1/')) return await handleApi(request, env);
     return json({ error_code: 'NOT_FOUND', message: 'no such route' }, 404);
   } catch (error) {

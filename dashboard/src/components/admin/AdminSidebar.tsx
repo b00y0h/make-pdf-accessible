@@ -40,7 +40,9 @@ export function AdminSidebar() {
     <div className="flex flex-col w-64 bg-gray-800">
       {/* Logo */}
       <div className="flex items-center justify-center h-16 px-4 bg-gray-900">
-        <h1 className="text-white text-lg font-semibold">AccessPDF Admin</h1>
+        <h1 className="text-white text-lg font-semibold">
+          Make PDF Accessible admin
+        </h1>
       </div>
 
       {/* Navigation */}

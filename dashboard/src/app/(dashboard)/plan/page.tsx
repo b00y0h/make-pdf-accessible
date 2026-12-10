@@ -1,5 +1,6 @@
 'use client';
 
+import { plural } from '@/lib/utils';
 import React, { Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -64,10 +65,10 @@ function PlanScreen() {
             Accessibility plan for {site.name || site.base_url}
           </h2>
           <p>
-            We found {data.items.toLocaleString()} documents (
-            {data.pages.toLocaleString()} known pages).{' '}
+            We found {plural(data.items, 'document')} (
+            {plural(data.pages, 'known page')}).{' '}
             {retired
-              ? `${retired.toLocaleString()} can be deleted or archived rather than fixed. `
+              ? `${retired === 1 ? 'One of them' : `${retired.toLocaleString()} of them`} can be deleted or archived rather than fixed. `
               : ''}
             Fixing the rest costs an estimated{' '}
             <strong>{formatUsd(data.estimated_cost_cents)}</strong> on the{' '}
@@ -79,8 +80,8 @@ function PlanScreen() {
               const row = data.by_decision[d]!;
               return (
                 <li key={d}>
-                  {decisionLabel(d)}: {row.items.toLocaleString()} documents,{' '}
-                  {row.pages.toLocaleString()} pages,{' '}
+                  {decisionLabel(d)}: {plural(row.items, 'document')},{' '}
+                  {plural(row.pages, 'page')},{' '}
                   {formatUsd(row.estimated_cost_cents)}
                 </li>
               );

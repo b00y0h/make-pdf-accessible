@@ -21,6 +21,7 @@ import { HttpError, json } from './api.ts';
 import { authenticate, requirePermission } from './auth.ts';
 import { type Tx, withLookup, withTenant } from './db.ts';
 import type { Env, Tier } from './env.ts';
+import { pagesUsed } from './allowance.ts';
 import { runPaidJob, waitingJob } from './jobqueue.ts';
 import { isUuid } from './keys.ts';
 import { planLimits } from './limits.ts';
@@ -628,6 +629,20 @@ async function account(request: Request, env: Env): Promise<Response> {
   );
   const row = rows[0];
   if (!row) throw new HttpError(404, 'NOT_FOUND', 'no such tenant');
+  // Without a subscription, a plan whose pages are included once (free) still has a cap the
+  // dashboard shows: the same count allowance.ts enforces.
+  const { limits, used } = await withTenant(
+    env,
+    principal.tenantId,
+    async (tx) => {
+      const limits = await planLimits(tx, row.plan);
+      const used =
+        !row.stripe_customer_id && limits.includedPer === 'once'
+          ? await pagesUsed(tx)
+          : null;
+      return { limits, used };
+    }
+  );
   return json({
     plan: row.plan,
     subscription: row.stripe_customer_id
@@ -645,7 +660,16 @@ async function account(request: Request, env: Env): Promise<Response> {
           pages_left: Math.max(0, row.allowance_pages - row.pages_used),
           year_started: row.allowance_start,
         }
-      : null,
+      : used !== null
+        ? {
+            allowance_pages: limits.includedPages,
+            pages_used: used,
+            pages_left: Math.max(0, limits.includedPages - used),
+            year_started: null,
+          }
+        : null,
+    included_pages: limits.includedPages,
+    included_per: limits.includedPer,
   });
 }
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { plural } from '@/lib/utils';
 import React, { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -115,7 +116,7 @@ export function ItemDrawer({ item, onClose }: Props) {
                     : 'no'}
               </dd>
               <dt className="text-muted-foreground">Linked from</dt>
-              <dd>{item.inbound_page_count} pages</dd>
+              <dd>{plural(item.inbound_page_count, 'page')}</dd>
             </dl>
 
             <form
