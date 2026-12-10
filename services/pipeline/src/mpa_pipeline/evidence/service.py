@@ -34,7 +34,13 @@ from typing import Any
 
 from pydantic import ValidationError as PydanticValidationError
 
-from mpa_pipeline.evidence.assemble import MANIFEST, SIGNATURE, _iso, assemble
+from mpa_pipeline.evidence.assemble import (
+    MANIFEST,
+    SIGNATURE,
+    _iso,
+    assemble,
+    pack_prefix,
+)
 from mpa_pipeline.evidence.models import (
     EvidenceError,
     EvidenceRequest,
@@ -50,7 +56,6 @@ from mpa_pipeline.evidence.store import (
 from mpa_pipeline.evidence.verify import ARTIFACTS, verify_signature
 from mpa_pipeline.models import EvidenceManifest
 from mpa_pipeline.signing import KmsSigner, LocalKeySigner, Signer, SigningError
-from mpa_pipeline.storage.keys import evidence_prefix
 
 DEFAULT_RETENTION_DAYS = 1095
 LOCAL_KEY_ALIAS = "alias/mpa-evidence-local"
@@ -119,9 +124,7 @@ class EvidenceService:
         )
 
     def create(self, request: EvidenceRequest) -> EvidenceResponse:
-        prefix = evidence_prefix(
-            request.tenant_id, request.document_sha256, request.recipe, request.job_id
-        )
+        prefix = pack_prefix(request)
         try:
             existing = self._existing(request, prefix)
         except StoreError as error:

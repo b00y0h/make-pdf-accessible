@@ -17,6 +17,12 @@
       "do: page * failed",
       "do: page * ocr",
       "do: page * ocr failed",
+      "do: review apply",
+      "do: review evidence",
+      "do: review finish",
+      "do: review load",
+      "do: review start",
+      "do: review validate",
       "do: split",
       "do: start",
       "do: validate"
@@ -28,6 +34,7 @@
       "lang",
       "profile",
       "recipe",
+      "review?",
       "sha256",
       "tenantId",
       "tier",
@@ -44,7 +51,11 @@
       "do: mark failed",
       "do: triage *"
     ],
-    "fields": ["crawlId", "maxPages", "tenantId"],
+    "fields": [
+      "crawlId",
+      "maxPages",
+      "tenantId"
+    ],
     "retired": []
   }
 }

@@ -101,6 +101,50 @@ class DocumentInfo(Model):
     document_class: str | None = Field(default=None, alias="class")
 
 
+class ReviewDecision(Model):
+    """One review item as a person answered it (Spec 6)."""
+
+    element_ref: str = Field(min_length=1, max_length=200)
+    kind: str = Field(min_length=1, max_length=40)
+    action: Literal["approve", "edit", "reject"]
+    alt: str | None = Field(default=None, max_length=2000)
+    decorative: bool | None = None
+    resolved_by: UUID | None = None
+    resolved_at: datetime
+    # Whether the answer changed the delivered file (an edit that reached the PDF).
+    applied: bool = False
+
+    @field_validator("resolved_at")
+    @classmethod
+    def _utc(cls, value: datetime) -> datetime:
+        return _aware(value)
+
+
+class ReviewInfo(Model):
+    """A person's review of a finished job: written as a new revision of its pack.
+
+    The first pack stays as it was (Object Lock); this revision lives beside it at
+    ``<pack prefix>revisions/<n>/`` and names the manifest it supersedes.
+    """
+
+    revision: int = Field(ge=2, le=1000)
+    supersedes: str
+    items_total: int = Field(ge=0)
+    verified_by: UUID | None = None
+    verified_at: datetime
+    decisions: tuple[ReviewDecision, ...] = ()
+
+    @field_validator("supersedes")
+    @classmethod
+    def _hash(cls, value: str) -> str:
+        return _sha(value)
+
+    @field_validator("verified_at")
+    @classmethod
+    def _utc(cls, value: datetime) -> datetime:
+        return _aware(value)
+
+
 class EvidenceRequest(Model):
     job_id: UUID
     tenant_id: UUID
@@ -120,6 +164,7 @@ class EvidenceRequest(Model):
     models: dict[str, str] = Field(default_factory=dict)
     prompt_versions: dict[str, str] = Field(default_factory=dict)
     retention_days: int | None = Field(default=None, ge=1, le=36_500)
+    review: ReviewInfo | None = None
 
     @field_validator("document_sha256", "recipe")
     @classmethod

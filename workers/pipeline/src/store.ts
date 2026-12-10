@@ -369,13 +369,21 @@ export interface EvidencePackRow {
 
 export async function insertEvidencePack(
   tx: Tx,
-  row: EvidencePackRow & { tenantId: string; documentId: string; jobId: string }
+  row: EvidencePackRow & {
+    tenantId: string;
+    documentId: string;
+    jobId: string;
+    /** A review revision (2 and up) and the manifest it supersedes. */
+    revision?: number;
+    supersedes?: string | null;
+  }
 ): Promise<void> {
   await tx.query(
     `INSERT INTO evidence_packs (tenant_id, document_id, job_id, evidence_prefix, manifest_sha256,
-                                 signing_key, signature_alg, retain_until)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-     ON CONFLICT (tenant_id, job_id) DO NOTHING`,
+                                 signing_key, signature_alg, retain_until, revision,
+                                 supersedes_sha256)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     ON CONFLICT (tenant_id, job_id, revision) DO NOTHING`,
     [
       row.tenantId,
       row.documentId,
@@ -385,6 +393,8 @@ export async function insertEvidencePack(
       row.signing_key,
       row.signature_alg,
       row.retain_until,
+      row.revision ?? 1,
+      row.supersedes ?? null,
     ]
   );
 }
@@ -394,8 +404,9 @@ export async function getEvidencePack(
   jobId: string
 ): Promise<Record<string, unknown> | undefined> {
   const rows = await tx.query(
-    `SELECT evidence_prefix, manifest_sha256, signing_key, signature_alg, retain_until, created_at
-     FROM evidence_packs WHERE job_id = $1`,
+    `SELECT evidence_prefix, manifest_sha256, signing_key, signature_alg, retain_until, created_at,
+            revision, supersedes_sha256
+     FROM evidence_packs WHERE job_id = $1 ORDER BY revision DESC LIMIT 1`,
     [jobId]
   );
   return rows[0];

@@ -10,14 +10,18 @@
 //                                                                                  review:write
 //
 // Machine alt text is never final until a person approves it (legal review register L10).
-// When the last open item of a document's current job is resolved, the document moves from
-// `remediated` to `verified`. An edit is recorded in `resolution`; writing the edited text
-// into the PDF is a later pipeline step, and the screen says so.
+// Alt text is approved or edited, not rejected: a figure needs words or a decorative mark.
+// When the last open item of a document's current job is answered, the document moves from
+// `remediated` to `verified` and a review run of the `remediate` Workflow starts: it writes
+// the edited alt text into the delivered PDF, checks it again and signs a new revision of
+// the evidence pack (remediate.ts reviewRun).
 import { HttpError, json } from './api.ts';
 import { authenticate, requirePermission } from './auth.ts';
 import { type Tx, withTenant } from './db.ts';
 import type { Env } from './env.ts';
 import { isUuid } from './keys.ts';
+import type { RemediateParams } from './remediate.ts';
+import type { Tier } from './env.ts';
 
 export const REVIEW_ACTIONS = ['approve', 'edit', 'reject'] as const;
 export type ReviewAction = (typeof REVIEW_ACTIONS)[number];
@@ -69,6 +73,12 @@ export function resolve(
     typeof body.note === 'string' && body.note.trim()
       ? body.note.trim().slice(0, 1000)
       : null;
+  if (action === 'reject' && kind === 'alt_text')
+    throw new HttpError(
+      400,
+      'INVALID_ACTION',
+      'alt text is approved or edited: write better words, or mark the image decorative'
+    );
   const resolution: Record<string, unknown> = { action };
   if (note) resolution.note = note;
   if (action === 'edit') {
@@ -191,7 +201,7 @@ async function answer(
   id: string,
   body: Record<string, unknown>
 ) {
-  return withTenant(env, tenantId, async (tx) => {
+  const result = await withTenant(env, tenantId, async (tx) => {
     const found = await tx.query<{ kind: string; job_id: string }>(
       'SELECT kind, job_id FROM review_items WHERE id = $1 FOR UPDATE',
       [id]
@@ -218,12 +228,77 @@ async function answer(
         WHERE r.id = $1`,
       [id]
     );
-    return json({
-      item: present(rows[0]!),
-      job_open: remaining[0]?.open ?? 0,
-      document_verified: verified,
-    });
+    const open = remaining[0]?.open ?? 0;
+    return {
+      jobId: item.job_id,
+      review: open === 0 ? await reviewParams(tx, tenantId, item.job_id) : null,
+      body: {
+        item: present(rows[0]!),
+        job_open: open,
+        document_verified: verified,
+      },
+    };
   });
+  let reviewRun: string | null = null;
+  if (result.review) reviewRun = await startReviewRun(env, result.review);
+  return json({ ...result.body, review_run: reviewRun });
+}
+
+/** The params of a review run, when the job has finished; null while it runs. */
+export async function reviewParams(
+  tx: Tx,
+  tenantId: string,
+  jobId: string
+): Promise<RemediateParams | null> {
+  const rows = await tx.query<{
+    document_id: string;
+    source_sha256: string;
+    recipe: string;
+    profile: RemediateParams['profile'];
+    status: string;
+    title: string | null;
+    plan: Tier;
+    revision: number | null;
+  }>(
+    `SELECT j.document_id, j.source_sha256, j.recipe, j.profile, j.status, d.title,
+            t.plan, (SELECT max(revision) FROM evidence_packs e WHERE e.job_id = j.id) AS revision
+       FROM jobs j JOIN documents d ON d.id = j.document_id JOIN tenants t ON t.id = j.tenant_id
+      WHERE j.id = $1`,
+    [jobId]
+  );
+  const job = rows[0];
+  if (!job || (job.status !== 'completed' && job.status !== 'partial'))
+    return null;
+  return {
+    jobId,
+    tenantId,
+    documentId: job.document_id,
+    sha256: job.source_sha256.trim(),
+    recipe: job.recipe.trim(),
+    profile: job.profile,
+    tier: job.plan,
+    title: job.title,
+    lang: null,
+    review: { revision: Number(job.revision ?? 1) + 1 },
+  };
+}
+
+/**
+ * Start a review run. Each start gets its own instance, so a person who answers an item
+ * again later starts another; the run skips a revision that is already written.
+ */
+export async function startReviewRun(
+  env: Env,
+  params: RemediateParams
+): Promise<string | null> {
+  const id = `review-${params.jobId}-${params.review!.revision}-${Date.now().toString(36)}`;
+  try {
+    return (await env.REMEDIATE.create({ id, params })).id;
+  } catch (error) {
+    // The answer is saved either way; the job keeps its first file until a run succeeds.
+    console.error('review run did not start', params.jobId, error);
+    return null;
+  }
 }
 
 async function readBody(request: Request): Promise<Record<string, unknown>> {

@@ -58,6 +58,8 @@ import { sha256Hex } from './recipe.ts';
 import {
   type EvidencePackRow,
   type JobStatus,
+  getEvidencePack,
+  getJob,
   insertEvidencePack,
   insertPageTasks,
   recordArtifact,
@@ -81,6 +83,13 @@ export interface RemediateParams {
   lang: string | null;
   /** Local runs only: pages whose tag step fails on every attempt, to exercise `partial`. */
   debugFailPages?: number[];
+  /**
+   * A review run (Pipeline Spec 6): once every review item of a finished job is answered,
+   * write the edited alt text into the delivered file, check it again and sign a new
+   * revision of the evidence pack. Started by review.ts; the instance id is
+   * `review-<job>-<revision>`.
+   */
+  review?: { revision: number };
 }
 
 export interface TimelineEntry {
@@ -177,6 +186,48 @@ export interface ValidationSummary {
   at: string;
 }
 
+/** ReviewInfo in services/pipeline (evidence/models.py). */
+interface ReviewRecord {
+  revision: number;
+  supersedes: string;
+  items_total: number;
+  verified_by: string | null;
+  verified_at: string;
+  decisions: {
+    element_ref: string;
+    kind: string;
+    action: 'approve' | 'edit' | 'reject';
+    alt?: string | null;
+    decorative?: boolean | null;
+    resolved_by: string | null;
+    resolved_at: string;
+    applied: boolean;
+  }[];
+}
+
+/** What a review run reads once: the finished job, its pack and the answered items. */
+interface ReviewLoad {
+  status: JobStatus;
+  outputKey: string | null;
+  pages: number;
+  failed: number[];
+  validation: ValidationSummary | null;
+  pack: { manifest_sha256: string; revision: number } | null;
+  open: number;
+  items: {
+    element_ref: string;
+    kind: string;
+    status: string;
+    resolution: {
+      action?: string;
+      alt?: string;
+      decorative?: boolean;
+    } | null;
+    resolved_by: string | null;
+    resolved_at: string;
+  }[];
+}
+
 interface EvidenceSummary {
   status: 'run' | 'not_run' | 'error';
   reason?: string;
@@ -238,6 +289,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         jobEvent({ type, job_id: p.jobId, tenant_id: p.tenantId, detail })
       );
     const prefix = artifactPrefix(p.tenantId, p.sha256, p.recipe);
+    if (p.review) return this.reviewRun(p, p.review.revision, prefix, step);
     const started = await step.do('start', async () => {
       await db((tx) =>
         updateJob(tx, p.jobId, { status: 'splitting', started: true })
@@ -1407,11 +1459,273 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     };
   }
 
+  /**
+   * The review run: once a person has answered every review item of a finished job, the
+   * edited alt text goes into the delivered PDF (a new object, so the cached artifact other
+   * jobs share is unchanged), the PDF/UA check runs on it again and a new revision of the
+   * evidence pack records the answers. The job keeps its status throughout.
+   */
+  private async reviewRun(
+    p: RemediateParams,
+    revision: number,
+    prefix: string,
+    step: WorkflowStep
+  ) {
+    const env = this.env;
+    const db = <T>(fn: Parameters<typeof withTenant<T>>[2]) =>
+      withTenant(env, p.tenantId, fn);
+    const started = await step.do('review start', async () => now());
+    const load = await step.do(
+      'review load',
+      STEP_RETRIES,
+      (): Promise<ReviewLoad> =>
+        db(async (tx) => {
+          const job = await getJob(tx, p.jobId);
+          if (!job || (job.status !== 'completed' && job.status !== 'partial'))
+            throw permanent('JOB_NOT_FINISHED', 'the job has not finished');
+          const pack = (await getEvidencePack(tx, p.jobId)) as
+            { manifest_sha256: string; revision: number } | undefined;
+          const items = await tx.query<{
+            element_ref: string;
+            kind: string;
+            status: string;
+            resolution: ReviewLoad['items'][number]['resolution'];
+            resolved_by: string | null;
+            resolved_at: Date | string | null;
+          }>(
+            `SELECT element_ref, kind, status, resolution, resolved_by, resolved_at
+               FROM review_items WHERE job_id = $1 ORDER BY element_ref`,
+            [p.jobId]
+          );
+          return {
+            status: job.status,
+            outputKey: job.output_key,
+            pages: job.page_count ?? 0,
+            failed: job.failed_pages ?? [],
+            validation: (job.validation as ValidationSummary | null) ?? null,
+            pack: pack
+              ? {
+                  manifest_sha256: pack.manifest_sha256.trim(),
+                  revision: Number(pack.revision ?? 1),
+                }
+              : null,
+            open: items.filter((i) => i.status === 'open').length,
+            items: items
+              .filter((i) => i.status !== 'open')
+              .map((i) => ({
+                element_ref: i.element_ref,
+                kind: i.kind,
+                status: i.status,
+                resolution: i.resolution,
+                resolved_by: i.resolved_by,
+                resolved_at: new Date(
+                  i.resolved_at ?? Date.now()
+                ).toISOString(),
+              })),
+          };
+        })
+    );
+    // Someone reopened an item, or answered it again, since this run was started.
+    if (load.open > 0)
+      return { status: 'skipped', reason: 'items are open again' };
+    if (load.pack && load.pack.revision >= revision)
+      return { status: 'skipped', reason: 'this revision is already written' };
+
+    const edits = load.items.filter(
+      (i) => i.kind === 'alt_text' && i.status === 'edited' && i.resolution
+    );
+    const isPdf = !!load.outputKey?.endsWith('.pdf');
+    const output = await step.do(
+      'review apply',
+      STEP_RETRIES,
+      async (): Promise<
+        (FileEntry & { applied: string[]; missing: string[] }) | null
+      > => {
+        if (!load.outputKey || !isPdf || !load.outputKey.startsWith(prefix))
+          return null;
+        const object = await sealed(env, env.ARTIFACTS).get(load.outputKey);
+        if (!object)
+          throw new StepError(
+            'OUTPUT_MISSING',
+            'the delivered file is not in R2'
+          );
+        const original = new Uint8Array(await object.arrayBuffer());
+        if (edits.length === 0) {
+          return {
+            path: load.outputKey.slice(prefix.length),
+            sha256: await sha256Hex(original),
+            bytes: original.byteLength,
+            applied: [],
+            missing: [],
+          };
+        }
+        const response = await ensureOk(
+          await callPipeline(env, '/apply-review', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              pdf_b64: Buffer.from(original).toString('base64'),
+              changes: edits.map((e) => ({
+                element_ref: e.element_ref,
+                alt: e.resolution?.alt ?? '',
+                decorative: e.resolution?.decorative === true,
+              })),
+            }),
+          }),
+          'apply review'
+        );
+        const body = (await response.json()) as {
+          pdf_b64: string;
+          applied: string[];
+          missing: string[];
+        };
+        const reviewed = new Uint8Array(Buffer.from(body.pdf_b64, 'base64'));
+        const path = `reviewed/${p.jobId}/${revision}/output.pdf`;
+        await sealed(env, env.ARTIFACTS).put(`${prefix}${path}`, reviewed, {
+          httpMetadata: { contentType: 'application/pdf' },
+          customMetadata: {
+            job_id: p.jobId,
+            review_revision: String(revision),
+          },
+        });
+        return {
+          path,
+          sha256: await sha256Hex(reviewed),
+          bytes: reviewed.byteLength,
+          applied: body.applied,
+          missing: body.missing,
+        };
+      }
+    );
+    const changed = !!output && output.applied.length > 0;
+
+    // The changed file is checked again; an unchanged one keeps its report.
+    const validation: ValidationSummary = changed
+      ? await step.do('review validate', STEP_RETRIES, () =>
+          this.validate(p, prefix, output.path, load.status, true)
+        )
+      : (load.validation ?? {
+          status: 'not_run',
+          reason: 'the delivered file has no PDF/UA report',
+          at: now(),
+        });
+
+    const applied = new Set(output?.applied ?? []);
+    const resolvedTimes = load.items.map((i) => i.resolved_at).sort();
+    const last = load.items.find(
+      (i) => i.resolved_at === resolvedTimes[resolvedTimes.length - 1]
+    );
+    const evidence = load.pack
+      ? await step.do('review evidence', STEP_RETRIES, () =>
+          this.evidence(p, {
+            status: load.status === 'partial' ? 'partial' : 'completed',
+            started,
+            pages: {
+              total: load.pages,
+              succeeded: load.pages - load.failed.length,
+              failed: load.failed,
+            },
+            files: output
+              ? [
+                  {
+                    path: output.path,
+                    sha256: output.sha256,
+                    bytes: output.bytes,
+                  },
+                ]
+              : [],
+            validation,
+            qa: [],
+            timeline: [
+              { at: started, step: 'review', status: 'started' },
+              ...(changed
+                ? [
+                    {
+                      at: validation.at,
+                      step: 'review validate',
+                      status: validation.status,
+                      detail: { applied: output.applied.length },
+                    },
+                  ]
+                : []),
+            ],
+            review: {
+              revision,
+              supersedes: load.pack!.manifest_sha256,
+              items_total: load.items.length,
+              verified_by: last?.resolved_by ?? null,
+              verified_at: last?.resolved_at ?? now(),
+              decisions: load.items.map((i) => ({
+                element_ref: i.element_ref,
+                kind: i.kind,
+                action: (i.resolution?.action ?? 'approve') as
+                  'approve' | 'edit' | 'reject',
+                ...(i.resolution?.action === 'edit'
+                  ? {
+                      alt: i.resolution.alt ?? '',
+                      decorative: i.resolution.decorative === true,
+                    }
+                  : {}),
+                resolved_by: i.resolved_by,
+                resolved_at: i.resolved_at,
+                applied: applied.has(i.element_ref),
+              })),
+            },
+          })
+        )
+      : null;
+
+    await step.do('review finish', STEP_RETRIES, () =>
+      db(async (tx) => {
+        if (changed) {
+          const summary: Partial<ValidationSummary> = { ...validation };
+          delete summary.file;
+          delete summary.at;
+          await tx.query(
+            `UPDATE jobs SET output_key = $2, validation = $3, updated_at = now()
+              WHERE id = $1`,
+            [p.jobId, `${prefix}${output.path}`, JSON.stringify(summary)]
+          );
+        }
+        // Each edit records whether it reached the file, for the review screen.
+        for (const item of edits) {
+          await tx.query(
+            `UPDATE review_items
+                SET resolution = resolution || jsonb_build_object('applied', $3::boolean)
+              WHERE job_id = $1 AND element_ref = $2 AND status = 'edited'`,
+            [p.jobId, item.element_ref, applied.has(item.element_ref)]
+          );
+        }
+        if (evidence?.status === 'run' && load.items.length > 0) {
+          await tx.query(
+            `UPDATE evidence_packs SET verified_by = $2, verified_at = $3
+              WHERE job_id = $1 AND revision = $4`,
+            [
+              p.jobId,
+              last?.resolved_by ?? null,
+              last?.resolved_at ?? now(),
+              revision,
+            ]
+          );
+        }
+      })
+    );
+    return {
+      status: 'reviewed',
+      revision,
+      applied: output?.applied.length ?? 0,
+      missing: output?.missing ?? [],
+      evidence: evidence?.status ?? 'not_run',
+    };
+  }
+
   private async validate(
     p: RemediateParams,
     prefix: string,
     outputPath: string,
-    status: JobStatus
+    status: JobStatus,
+    /** A review run leaves the finished job's status alone. */
+    quiet = false
   ): Promise<ValidationSummary> {
     const env = this.env;
     if (!env.VALIDATOR_URL) {
@@ -1421,9 +1735,10 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         at: now(),
       };
     }
-    await withTenant(env, p.tenantId, (tx) =>
-      updateJob(tx, p.jobId, { status: 'validating' })
-    );
+    if (!quiet)
+      await withTenant(env, p.tenantId, (tx) =>
+        updateJob(tx, p.jobId, { status: 'validating' })
+      );
     const output = await sealed(env, env.ARTIFACTS).get(
       `${prefix}${outputPath}`
     );
@@ -1487,6 +1802,8 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       validation: ValidationSummary;
       qa: QaEntry[];
       timeline: TimelineEntry[];
+      /** A review revision: written beside the first pack, which stays as it was. */
+      review?: ReviewRecord;
     }
   ): Promise<EvidenceSummary> {
     const env = this.env;
@@ -1497,9 +1814,10 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         at: now(),
       };
     }
-    await withTenant(env, p.tenantId, (tx) =>
-      updateJob(tx, p.jobId, { status: 'evidence' })
-    );
+    if (!run.review)
+      await withTenant(env, p.tenantId, (tx) =>
+        updateJob(tx, p.jobId, { status: 'evidence' })
+      );
     // The pack takes the validator's report or nothing: without one (no validator configured,
     // or html_first before the HTML validator exists) it records validation as not run.
     let validation: unknown = null;
@@ -1532,6 +1850,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
           started_at: run.started,
           completed_at: now(),
           retention_days: retentionDays(new Date(), years),
+          ...(run.review ? { review: run.review } : {}),
         }),
       }),
       'evidence'
@@ -1543,6 +1862,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         tenantId: p.tenantId,
         documentId: p.documentId,
         jobId: p.jobId,
+        ...(run.review
+          ? { revision: run.review.revision, supersedes: run.review.supersedes }
+          : {}),
       })
     );
     return {
