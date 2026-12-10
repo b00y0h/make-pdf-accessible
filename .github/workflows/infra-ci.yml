@@ -346,6 +346,8 @@ jobs:
           ATTIO_API_KEY: ${{ inputs.stack == 'api' && secrets.ATTIO_API_KEY || '' }}
           # The pipeline stack binds it to the pipeline Worker (billing.ts); unset = billing off.
           STRIPE_SECRET_KEY: ${{ inputs.stack == 'pipeline' && secrets.STRIPE_SECRET_KEY || '' }}
+          # The pipeline stack sets it on the auth Worker (admin.ts); unset = no platform admins.
+          PLATFORM_ADMIN_EMAILS: ${{ inputs.stack == 'pipeline' && vars.PLATFORM_ADMIN_EMAILS || '' }}
         run: |
           if [ "$STACK" = platform ] || [ "$STACK" = marketing ] || [ "$STACK" = api ] || [ "$STACK" = pipeline ] || [ "$STACK" = zone ]; then
             if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then

@@ -17,6 +17,11 @@ export interface Env {
   COOKIE_DOMAIN?: string;
   BETTER_AUTH_SECRET: string;
   /**
+   * Comma-separated addresses of the platform's operators: the admin routes (admin.ts) and
+   * the dashboard's admin screens. Set per stage at deploy time, not in the repository.
+   */
+  PLATFORM_ADMIN_EMAILS?: string;
+  /**
    * Our SAML service provider's signing key and certificate (PEM), one pair per stage. We
    * sign every AuthnRequest with it and publish the certificate in our SP metadata. Locally
    * scripts/local/start.sh generates a pair into .dev.vars; deployed stages bind them from

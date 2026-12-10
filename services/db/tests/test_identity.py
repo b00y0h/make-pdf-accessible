@@ -132,3 +132,26 @@ def test_only_one_tenant_can_hold_a_verified_domain(
             ),
             {"t": other.tenant_id, "d": _domain(campus), "tok": uuid.uuid4().hex},
         )
+
+
+def test_platform_admin_read_is_for_auth_rw_only(
+    owner: Engine, app: Engine, campus: TenantGraph
+) -> None:
+    with owner.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT tablename, roles::text[] FROM pg_policies"
+                " WHERE policyname = 'platform_admin_read' ORDER BY tablename"
+            )
+        ).all()
+    assert [(r[0], list(r[1])) for r in rows] == [
+        ("memberships", ["auth_rw"]),
+        ("tenants", ["auth_rw"]),
+        ("user_identities", ["auth_rw"]),
+        ("users", ["auth_rw"]),
+    ]
+    # The application role gains nothing by setting the flag.
+    with app.begin() as conn:
+        conn.execute(text("SELECT set_config('app.platform_admin', 'on', true)"))
+        for table in ("users", "memberships", "tenants", "user_identities"):
+            assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0

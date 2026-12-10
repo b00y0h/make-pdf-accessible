@@ -8,7 +8,8 @@
 // forwarding keeps one origin for the whole app.
 //
 // Forwarded: BetterAuth (/api/auth/*), the sign-in, account and claim pages, the session and
-// discovery calls those pages make, the billing claim, and the tenant and SSO admin API.
+// discovery calls those pages make, the billing claim, the tenant and SSO admin API, and the
+// platform operators' user admin (/v1/admin/*).
 import type { Env } from './env.ts';
 
 const EXACT = new Set([
@@ -20,7 +21,7 @@ const EXACT = new Set([
   '/v1/billing/claim',
   '/v1/tenants',
 ]);
-const PREFIXES = ['/api/auth/', '/v1/tenants/'];
+const PREFIXES = ['/api/auth/', '/v1/tenants/', '/v1/admin/'];
 
 /** True for a path the auth Worker serves (and only when it is bound). */
 export const isAuthPath = (pathname: string): boolean =>
