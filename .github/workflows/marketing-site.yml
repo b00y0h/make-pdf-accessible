@@ -57,7 +57,8 @@ env:
 jobs:
   build:
     name: Build and check
-    runs-on: ubuntu-latest
+    # Pinned: playwright install --with-deps fails on ubuntu-26.04 (missing font packages).
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     outputs:
       environment: ${{ steps.env.outputs.environment }}
