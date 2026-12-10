@@ -151,6 +151,7 @@ async function run(
   options: {
     profile?: string;
     title?: string | null;
+    lang?: string | null;
     env?: Record<string, unknown>;
   } = {}
 ) {
@@ -171,7 +172,7 @@ async function run(
         profile: options.profile ?? 'pdf_ua1_standard',
         tier: 'campus',
         title: options.title === undefined ? 'Catalog' : options.title,
-        lang: null,
+        lang: options.lang ?? null,
         review: { revision: 2 },
       },
     } as never,
@@ -321,10 +322,11 @@ describe('review run of an html_first job', () => {
     vi.unstubAllGlobals();
   });
 
-  const html = (title?: string | null) =>
+  const html = (title?: string | null, lang?: string | null) =>
     run({
       profile: 'html_first',
       title,
+      lang,
       env: {
         HTML_BUILDER_VERSION: BUILDER,
         VALIDATOR_URL: 'http://validator.test',
@@ -415,6 +417,18 @@ describe('review run of an html_first job', () => {
     expect(state.queries.map((q) => q.sql).join('\n')).not.toMatch(
       /SET status/
     );
+  });
+
+  it("passes the job's language to the builder when it has one", async () => {
+    state.items = [edited()];
+    await html('Catalog', 'fr');
+    const exports = state.pipeline.filter((c) =>
+      c.path.startsWith('/export-html')
+    );
+    expect(exports).toHaveLength(1);
+    const query = new URLSearchParams(exports[0]!.path.split('?')[1]);
+    expect(query.get('title')).toBe('Catalog');
+    expect(query.get('lang')).toBe('fr');
   });
 
   it('lets the builder take the PDF title when the document has none', async () => {
