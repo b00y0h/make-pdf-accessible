@@ -71,6 +71,21 @@ for stage in dev staging prod; do
   MPA_OFFLINE_R2_BUCKETS="$(printf 'pdf-accessibility-%s-%s,' "$stage" incoming "$stage" originals "$stage" artifacts "$stage" pages)" \
     plan stacks/pipeline.ts "$stage"
 done
+# The org stack adopts the organisation's root: give the emulator an organisation first.
+"$PYTHON" -I - "$PORT" <<'PY'
+import sys
+
+import boto3
+
+boto3.client(
+    "organizations",
+    endpoint_url=f"http://127.0.0.1:{sys.argv[1]}",
+    region_name="us-east-1",
+    aws_access_key_id="111111111111",
+    aws_secret_access_key="offline",
+).create_organization(FeatureSet="ALL")
+PY
+plan stacks/org.ts org
 
 if [ "$status" -ne 0 ]; then
   echo "Emulator calls that moto does not implement (add a shim to scripts/offline_aws.py):"

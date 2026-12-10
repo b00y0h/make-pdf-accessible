@@ -15,22 +15,23 @@ is PostgreSQL on Neon (ADR-0006, ADR-0013), migrated by `services/db`; the old
 
 ## Layout
 
-| Path                          | What it is                                                                                                                       |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `stacks/account.ts`           | Once per AWS account (stage `nonprod` or `prod`): GitHub OIDC provider and the IAM Roles Anywhere trust anchor. No VPC or NAT    |
-| `stacks/platform.ts`          | Once per environment (stage `dev`, `staging` or `prod`): GitHub deploy and plan roles, Roles Anywhere workload roles, R2 buckets |
-| `stacks/marketing.ts`         | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export             |
-| `stacks/api.ts`               | Once per environment: the API's edge Worker (`workers/edge`), the `api` Container and the public R2 bucket (free PDF check, leads) |
-| `stacks/zone.ts`              | Prod only: the makepdfaccessible.com zone's WAF custom rules that block vulnerability scanners (`src/platform/scanner-block.ts`) |
-| `stacks/pipeline.ts`          | Once per environment: the jobs API Worker (`workers/pipeline`), its remediate and crawl Workflows, the pipeline and crawler Containers, Hyperdrive to Postgres and the job-events queue. Binds the platform's R2 buckets. Outside production also the customer dashboard (`dashboard/`, OpenNext), served on the pipeline Worker's origin: build it first with `pnpm --filter accesspdf-dashboard build:cloudflare` |
-| `src/config.ts`               | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here        |
-| `src/platform/`               | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`, `api.ts`; later specs add the Workflow, Queues and keys |
-| `src/constructs/`             | The security headers the marketing Worker sends                                                                                  |
-| `src/runtime.ts`              | Providers, state tables and the wrong-account guards (AWS and Cloudflare)                                                        |
-| `src/offline-cloudflare.ts`   | Offline answers for the Cloudflare API: an empty account, writes refused                                                         |
-| `certs/`                      | Public Roles Anywhere CA certificates, one per AWS account                                                                       |
-| `test/`                       | Unit tests (vitest): config, domains, tags, OIDC trust, Roles Anywhere policies, R2 rules, security headers                       |
-| `scripts/plan-offline.sh`     | Plans every stack and stage against moto and the offline Cloudflare API                                                          |
+| Path                        | What it is                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `stacks/account.ts`         | Once per AWS account (stage `nonprod` or `prod`): GitHub OIDC provider and the IAM Roles Anywhere trust anchor. No VPC or NAT                                                                                                                                                                                                                                                                                       |
+| `stacks/platform.ts`        | Once per environment (stage `dev`, `staging` or `prod`): GitHub deploy and plan roles, Roles Anywhere workload roles, R2 buckets                                                                                                                                                                                                                                                                                    |
+| `stacks/marketing.ts`       | Once per environment: the marketing site on a Cloudflare Worker with static assets, from the `apps/marketing` export                                                                                                                                                                                                                                                                                                |
+| `stacks/api.ts`             | Once per environment: the API's edge Worker (`workers/edge`), the `api` Container and the public R2 bucket (free PDF check, leads)                                                                                                                                                                                                                                                                                  |
+| `stacks/zone.ts`            | Prod only: the makepdfaccessible.com zone's WAF custom rules that block vulnerability scanners (`src/platform/scanner-block.ts`)                                                                                                                                                                                                                                                                                    |
+| `stacks/pipeline.ts`        | Once per environment: the jobs API Worker (`workers/pipeline`), its remediate and crawl Workflows, the pipeline and crawler Containers, Hyperdrive to Postgres and the job-events queue. Binds the platform's R2 buckets. Outside production also the customer dashboard (`dashboard/`, OpenNext), served on the pipeline Worker's origin: build it first with `pnpm --filter accesspdf-dashboard build:cloudflare` |
+| `stacks/org.ts`             | Management account only (stage `org`), applied by hand: service control policies on the workload accounts and the organisation CloudTrail trail (`src/org.ts`; see "Organisation guardrails")                                                                                                                                                                                                                       |
+| `src/config.ts`             | AWS and Cloudflare accounts, environments, domains, container sizing, AWS slice names. Committed: never put a secret here                                                                                                                                                                                                                                                                                           |
+| `src/platform/`             | Resources the stacks compose: `r2.ts`, `roles-anywhere.ts`, `marketing.ts`, `api.ts`; later specs add the Workflow, Queues and keys                                                                                                                                                                                                                                                                                 |
+| `src/constructs/`           | The security headers the marketing Worker sends                                                                                                                                                                                                                                                                                                                                                                     |
+| `src/runtime.ts`            | Providers, state tables and the wrong-account guards (AWS and Cloudflare)                                                                                                                                                                                                                                                                                                                                           |
+| `src/offline-cloudflare.ts` | Offline answers for the Cloudflare API: an empty account, writes refused                                                                                                                                                                                                                                                                                                                                            |
+| `certs/`                    | Public Roles Anywhere CA certificates, one per AWS account                                                                                                                                                                                                                                                                                                                                                          |
+| `test/`                     | Unit tests (vitest): config, domains, tags, OIDC trust, Roles Anywhere policies, R2 rules, security headers                                                                                                                                                                                                                                                                                                         |
+| `scripts/plan-offline.sh`   | Plans every stack and stage against moto and the offline Cloudflare API                                                                                                                                                                                                                                                                                                                                             |
 
 Accounts (ADR-0010, ADR-0013): the dev AWS account `403030570295` hosts dev and staging; the prod
 AWS account `774697187580` hosts prod. Each is paired with a Cloudflare account, `nonprod` and
@@ -180,7 +181,7 @@ not do) and `jq`.
    Each encrypted key is the notes text of its own secure note (attachments need Bitwarden
    Premium). The script asks for a passphrase that encrypts each key; add it to the same note
    in the Bitwarden app as a hidden field. The certificate is P-384, valid five years, CN `pdf-accessibility-<account>
-   roles-anywhere-ca` (every workload role checks this CN), written to
+roles-anywhere-ca` (every workload role checks this CN), written to
    `certs/roles-anywhere-ca-<account>.pem`. Keep `~/ra-ca-tmp` until step 4, then
    `rm -rf ~/ra-ca-tmp`.
 
@@ -286,6 +287,40 @@ Cloudflare custom domains, which create their own DNS records and certificates. 
 must be in a zone of the Worker's own account, so dev and staging serve on their `workers.dev`
 address until they have a zone in the `nonprod` account. Until the zone moves, the live CloudFront
 preview keeps its DNSimple records.
+
+## Organisation guardrails (management account)
+
+`stacks/org.ts` (stage `org`) puts three service control policies on the dev and prod accounts and
+creates an organisation CloudTrail trail (ADR-0010, AWS Deployment Spec 7). The policies live in
+`src/org.ts`:
+
+- **No IAM users:** `iam:CreateUser`, `CreateAccessKey`, `CreateLoginProfile` and
+  `UpdateLoginProfile` are refused for everyone.
+- **No public S3:** public ACLs are refused, and only `OrganizationAccountAccessRole` or an
+  Identity Center administrator may remove a public access block.
+- **US regions only:** anything outside us-east-1, us-east-2 and us-west-2 is refused (the last
+  two because Bedrock's `us.` inference profiles may route there), except global services and
+  the same two exempt principals.
+
+The trail is multi-region with log file validation, and writes to
+`pdf-accessibility-org-trail-<management account id>` in the management account, kept 400 days,
+until a security account exists. SCPs never apply to the management account itself.
+
+CI never deploys it. From a terminal signed in to the management account:
+
+```bash
+export ORG_MANAGEMENT_ACCOUNT_ID=<id>   # aws sts get-caller-identity --profile <management>
+pnpm alchemy plan   --config stacks/org.ts --stage org --profile <management>
+pnpm alchemy deploy --config stacks/org.ts --stage org --profile <management>
+```
+
+Once it is applied, turn on the account-wide S3 public access block in each workload account as
+an Identity Center administrator (the policy then stops anyone else from changing it):
+
+```bash
+aws s3control put-public-access-block --account-id <account id> --profile <account> \
+  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+```
 
 ## Container sizes
 
