@@ -354,7 +354,7 @@ const checkTitleAndLabels = () => {
   const suggestedLabels = [];
 
   if (hasChangesInPath('services/')) suggestedLabels.push('backend');
-  if (hasChangesInPath('web/') || hasChangesInPath('dashboard/'))
+  if (hasChangesInPath('apps/') || hasChangesInPath('dashboard/'))
     suggestedLabels.push('frontend');
   if (hasChangesInPath('infra/')) suggestedLabels.push('infrastructure');
   if (getChangedFiles().some(isTestFile)) suggestedLabels.push('tests');
@@ -402,7 +402,7 @@ const addReviewReminders = () => {
   const changeTypes = [];
 
   if (hasChangesInPath('services/')) changeTypes.push('Backend');
-  if (hasChangesInPath('web/') || hasChangesInPath('dashboard/'))
+  if (hasChangesInPath('apps/') || hasChangesInPath('dashboard/'))
     changeTypes.push('Frontend');
   if (hasChangesInPath('infra/')) changeTypes.push('Infrastructure');
 
@@ -467,7 +467,7 @@ markdown(`
 - **Commits:** ${danger.git.commits.length}
 
 ### 🔧 Changed Areas
-${hasChangesInPath('services/') ? '- 🔧 Backend Services\n' : ''}${hasChangesInPath('web/') || hasChangesInPath('dashboard/') ? '- 🎨 Frontend Applications\n' : ''}${hasChangesInPath('infra/') ? '- 🏗️ Infrastructure\n' : ''}${hasChangesInPath('tests/') || hasChangesInPath('__tests__/') ? '- 🧪 Tests\n' : ''}${hasChangesInPath('docs/') || getFilesByExtension(['.md']).length > 0 ? '- 📚 Documentation\n' : ''}
+${hasChangesInPath('services/') ? '- 🔧 Backend Services\n' : ''}${hasChangesInPath('apps/') || hasChangesInPath('dashboard/') ? '- 🎨 Frontend Applications\n' : ''}${hasChangesInPath('infra/') ? '- 🏗️ Infrastructure\n' : ''}${hasChangesInPath('tests/') || hasChangesInPath('__tests__/') ? '- 🧪 Tests\n' : ''}${hasChangesInPath('docs/') || getFilesByExtension(['.md']).length > 0 ? '- 📚 Documentation\n' : ''}
 
 ---
 `);

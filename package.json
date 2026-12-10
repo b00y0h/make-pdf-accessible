@@ -5,7 +5,7 @@
   "description": "Monorepo for PDF accessibility tools and services",
   "scripts": {
     "dev": "docker-compose up -d",
-    "dev:web": "pnpm --filter=web dev",
+    "dev:web": "pnpm --filter=mpa-marketing dev",
     "dev:dashboard": "pnpm --filter=accesspdf-dashboard dev",
     "dev:frontend": "concurrently \"pnpm dev:web\" \"pnpm dev:dashboard\"",
     "dev:full": "pnpm dev && pnpm dev:frontend",

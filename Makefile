@@ -28,7 +28,7 @@ help:
 	@echo ""
 	@echo "🏗️  Development:"
 	@echo "  dev           - Start backend services only (Docker)"
-	@echo "  dev-web       - Start public web app (port 3000)"
+	@echo "  dev-web       - Start the marketing site (port 3000)"
 	@echo "  dev-dashboard - Start admin dashboard (port 3001)"
 	@echo "  dev-frontend  - Start both frontend apps"
 	@echo "  dev-full      - Start everything (backend + frontend)"
@@ -217,11 +217,11 @@ format:
 
 
 
-# Start public web app only
+# Start the marketing site only (apps/marketing)
 dev-web:
-	@echo "🌐 Starting public web app..."
-	pnpm --filter=pdf-accessibility-web dev --port 3000
-	@echo "✅ Web app running on http://localhost:3000"
+	@echo "🌐 Starting the marketing site..."
+	pnpm --filter=mpa-marketing dev --port 3000
+	@echo "✅ Marketing site running on http://localhost:3000"
 
 # Start admin dashboard only
 dev-dashboard:
@@ -232,8 +232,8 @@ dev-dashboard:
 # Start both frontend apps
 dev-frontend:
 	@echo "🎨 Starting both frontend applications..."
-	npx concurrently -p "[{name}]" -n "web,dashboard" -c "cyan,magenta" \
-		"pnpm --filter=pdf-accessibility-web dev --port 3000" \
+	npx concurrently -p "[{name}]" -n "marketing,dashboard" -c "cyan,magenta" \
+		"pnpm --filter=mpa-marketing dev --port 3000" \
 		"pnpm --filter=accesspdf-dashboard dev --port 3001"
 
 # Start everything (backend + frontend)
@@ -243,8 +243,8 @@ dev-full:
 	docker-compose up -d
 # 	@sleep 3
 # 	@echo "📋 Frontend applications..."
-# 	npx concurrently -p "[{name}]" -n "web,dashboard" -c "cyan,magenta" \
-# 		"pnpm --filter=pdf-accessibility-web dev --port 3000" \
+# 	npx concurrently -p "[{name}]" -n "marketing,dashboard" -c "cyan,magenta" \
+# 		"pnpm --filter=mpa-marketing dev --port 3000" \
 # 		"pnpm --filter=accesspdf-dashboard dev --port 3001"
 
 # Stop all development services
@@ -284,16 +284,16 @@ up:
 	docker-compose up -d api
 	@echo ""
 	@echo "🎨 Starting frontend applications with pnpm..."
-	@echo "🔸 Starting dashboard and web apps in the background..."
+	@echo "🔸 Starting the dashboard and marketing site in the background..."
 	@nohup pnpm --filter=accesspdf-dashboard dev --port 3001 > dashboard.log 2>&1 &
-	@nohup pnpm --filter=pdf-accessibility-web dev --port 3000 > web.log 2>&1 &
+	@nohup pnpm --filter=mpa-marketing dev --port 3000 > marketing.log 2>&1 &
 	@echo ""
 	@echo "🎉 Complete local development stack started successfully!"
 	@echo ""
 	@echo "🌐 Available services:"
 	@echo "  🔌 API:              http://localhost:8000"
 	@echo "  📊 Admin Dashboard:  http://localhost:3001 (pnpm dev)"
-	@echo "  🌐 Public Web App:   http://localhost:3000 (pnpm dev)"
+	@echo "  🌐 Marketing site:   http://localhost:3000 (pnpm dev)"
 	@echo "  ☁️  LocalStack:       http://localhost:4566"
 	@echo "  🛡️  PostgreSQL:       postgresql://app_rw:app_rw_dev@localhost:5432/mpa (demo tenant 00000000-0000-4000-8000-000000000001)"
 	@echo "  🔐 Auth PostgreSQL:  postgresql://postgres:password@localhost:5433/better_auth"
@@ -301,7 +301,7 @@ up:
 	@echo ""
 	@echo "📋 Next steps:"
 	@echo "  1. Run 'make seed-admin' to create admin user"
-	@echo "  2. Frontend logs: tail -f dashboard.log (dashboard) or tail -f web.log (web)"
+	@echo "  2. Frontend logs: tail -f dashboard.log (dashboard) or tail -f marketing.log (marketing)"
 	@echo "  3. View data: make db-psql"
 	@echo ""
 	@echo "✅ All services running with optimal development experience!"
@@ -318,7 +318,7 @@ down:
 	docker-compose down
 	@echo ""
 	@echo "🧹 Cleaning up log files..."
-	-@rm -f dashboard.log web.log
+	-@rm -f dashboard.log marketing.log
 	@echo ""
 	@echo "✅ All services have been stopped!"
 	@echo ""

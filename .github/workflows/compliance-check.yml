@@ -4,11 +4,11 @@ on:
   push:
     branches: [main]
     paths:
-      - 'web/**'
+      - 'apps/marketing/**'
       - 'services/api/**'
   pull_request:
     paths:
-      - 'web/**'
+      - 'apps/marketing/**'
       - 'services/api/**'
   schedule:
     # Run compliance checks weekly on Sundays at 3 AM UTC
@@ -180,21 +180,21 @@ jobs:
           echo "" >> wcag-compliance-report.md
 
           # Check for alt text on images
-          IMG_WITHOUT_ALT=$(grep -r "img" web/app web/components 2>/dev/null | grep -v "alt=" | wc -l || echo "0")
+          IMG_WITHOUT_ALT=$(grep -r "img" apps/marketing/src 2>/dev/null | grep -v "alt=" | wc -l || echo "0")
           echo "images_without_alt=$IMG_WITHOUT_ALT" >> $GITHUB_OUTPUT
           echo "### Images without alt text: $IMG_WITHOUT_ALT" >> wcag-compliance-report.md
 
           # Check for proper heading structure
-          HEADING_ISSUES=$(grep -r -E "h[1-6]" web/app web/components 2>/dev/null | wc -l || echo "0")
+          HEADING_ISSUES=$(grep -r -E "h[1-6]" apps/marketing/src 2>/dev/null | wc -l || echo "0")
           echo "### Heading elements found: $HEADING_ISSUES" >> wcag-compliance-report.md
 
           # Check for form labels
-          FORMS_WITHOUT_LABELS=$(grep -r "input\|select\|textarea" web/app web/components 2>/dev/null | grep -v "aria-label\|aria-labelledby" | grep -v "label" | wc -l || echo "0")
+          FORMS_WITHOUT_LABELS=$(grep -r "input\|select\|textarea" apps/marketing/src 2>/dev/null | grep -v "aria-label\|aria-labelledby" | grep -v "label" | wc -l || echo "0")
           echo "forms_without_labels=$FORMS_WITHOUT_LABELS" >> $GITHUB_OUTPUT
           echo "### Form elements potentially without labels: $FORMS_WITHOUT_LABELS" >> wcag-compliance-report.md
 
           # Check for color contrast issues (basic check)
-          COLOR_KEYWORDS=$(grep -r -i "color:\|background-color:" web/app web/components web/styles 2>/dev/null | wc -l || echo "0")
+          COLOR_KEYWORDS=$(grep -r -i "color:\|background-color:" apps/marketing/src 2>/dev/null | wc -l || echo "0")
           echo "### Color declarations found (manual review needed): $COLOR_KEYWORDS" >> wcag-compliance-report.md
 
           echo "" >> wcag-compliance-report.md
@@ -300,8 +300,8 @@ jobs:
 
           # Check Next.js security configuration
           SECURITY_HEADERS_CONFIGURED=0
-          if [ -f web/next.config.js ]; then
-            if grep -q "contentSecurityPolicy\|frameOptions\|referrerPolicy\|hsts" web/next.config.js; then
+          if [ -f apps/marketing/next.config.mjs ]; then
+            if grep -q "contentSecurityPolicy\|frameOptions\|referrerPolicy\|hsts" apps/marketing/next.config.mjs; then
               SECURITY_HEADERS_CONFIGURED=1
             fi
           fi
@@ -309,7 +309,7 @@ jobs:
 
           # Check for HTTPS enforcement
           HTTPS_ENFORCED=0
-          if grep -q "https\|secure" web/next.config.js 2>/dev/null || grep -q "HTTPS" web/.env.example 2>/dev/null; then
+          if grep -q "https\|secure" apps/marketing/next.config.mjs 2>/dev/null || grep -q "HTTPS" apps/marketing/.env.example 2>/dev/null; then
             HTTPS_ENFORCED=1
           fi
           echo "https_enforced=$HTTPS_ENFORCED" >> $GITHUB_OUTPUT
@@ -340,7 +340,7 @@ jobs:
 
           # Check for .env.example files
           ENV_EXAMPLES=0
-          if [ -f .env.example ] || [ -f web/.env.example ]; then
+          if [ -f .env.example ] || [ -f apps/marketing/.env.example ]; then
             ENV_EXAMPLES=1
           fi
           echo "env_examples_provided=$ENV_EXAMPLES" >> $GITHUB_OUTPUT
