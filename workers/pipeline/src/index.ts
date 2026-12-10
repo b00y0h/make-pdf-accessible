@@ -7,7 +7,11 @@ import { handleAudit, isAuditPath } from './audit.ts';
 import { sweepWaiting } from './jobqueue.ts';
 import { sweepRetention } from './retention.ts';
 import { sweepAuditExports } from './auditexport.ts';
-import { expirePageKeys } from './objectkeys.ts';
+import {
+  expirePageKeys,
+  handleSealDiag,
+  isSealDiagPath,
+} from './objectkeys.ts';
 import { HttpError, handleApi, json } from './api.ts';
 import {
   handleDeletions,
@@ -62,6 +66,7 @@ async function route(
     // Public: the Accessible Link (links.ts) needs no key or session.
     if (isLinkPath(pathname)) return await handleLink(request, env);
     if (isAwsDiagPath(pathname)) return await handleAwsDiag(request, env);
+    if (isSealDiagPath(pathname)) return await handleSealDiag(request, env);
     if (isProfilesPath(pathname)) return handleProfiles(request, env);
     if (isCrawlPath(pathname)) return await handleCrawls(request, env);
     if (isInventoryPath(pathname)) return await handleInventory(request, env);

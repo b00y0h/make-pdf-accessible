@@ -88,6 +88,7 @@ describe('pipeline evidence', () => {
         EVIDENCE_RETENTION_DAYS: '1095',
         AUDIT_EXPORT_BUCKET: names.auditExportBucket,
         DATA_KEY_ALIAS_PREFIX: names.dataKeyAliasPrefix,
+        R2_SSEC: '1',
       });
     }
   });

@@ -11,8 +11,11 @@
 // the deploy that turned encryption on), is read without a key. Writes are encrypted only when
 // R2_SSEC is "1", so a deploy first ships code that can read encrypted objects everywhere, and a
 // later one starts writing them.
+import { HttpError, json } from './api.ts';
+import { authenticate, requirePermission } from './auth.ts';
 import { withLookup, withTenant } from './db.ts';
 import type { Env } from './env.ts';
+import { originalKey } from './keys.ts';
 import { callPipeline, ensureOk } from './pipeline.ts';
 
 /** Plaintext keys are kept this long, then fetched again from KMS. */
@@ -257,4 +260,57 @@ export async function expirePageKeys(env: Env): Promise<number> {
     )
   );
   return rows.length;
+}
+
+export const isSealDiagPath = (pathname: string): boolean =>
+  pathname === '/v1/diag/sealed';
+
+/**
+ * GET /v1/diag/sealed?job=<id> (outside prod): is this job's original sealed in R2? Reads it
+ * once without a key, which R2 must refuse, and once with its key. The deploy smoke test
+ * (infra smoke-pipeline.mjs) proves SSE-C with it, since local R2 ignores customer keys.
+ */
+export async function handleSealDiag(
+  request: Request,
+  env: Env
+): Promise<Response> {
+  if (env.ENVIRONMENT === 'prod')
+    throw new HttpError(404, 'NOT_FOUND', 'no such route');
+  if (request.method !== 'GET')
+    throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use GET');
+  const principal = await authenticate(request, env);
+  requirePermission(principal, 'jobs:read');
+  const jobId = new URL(request.url).searchParams.get('job') ?? '';
+  const [job] = await withTenant(env, principal.tenantId, (tx) =>
+    tx.query<{ source_sha256: string }>(
+      'SELECT source_sha256 FROM jobs WHERE id::text = $1',
+      [jobId]
+    )
+  );
+  if (!job) throw new HttpError(404, 'NOT_FOUND', 'no such job');
+  const key = originalKey(principal.tenantId, job.source_sha256);
+  const scope = keyScope(key)!;
+  const ssecKey = await prefixKey(env, scope.tenantId, scope.prefix, false);
+  let plainRead: string;
+  try {
+    const object = await env.ORIGINALS.get(key);
+    plainRead = object ? 'readable' : 'missing';
+  } catch {
+    plainRead = 'refused';
+  }
+  let sealedRead = 'no_key';
+  if (ssecKey) {
+    try {
+      const object = await env.ORIGINALS.get(key, { ssecKey });
+      sealedRead = object ? 'ok' : 'missing';
+    } catch (error) {
+      sealedRead = `error: ${String(error).slice(0, 200)}`;
+    }
+  }
+  return json({
+    sealed_writes: encryptsWrites(env),
+    key_stored: ssecKey !== null,
+    plain_read: plainRead,
+    sealed_read: sealedRead,
+  });
 }
