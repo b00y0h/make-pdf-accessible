@@ -132,15 +132,15 @@ describe('SitePicker output preference', () => {
     const button = screen.getByRole('button', {
       name: 'Save document output',
     });
-    // A native submit would reload the page: the form must cancel it.
-    const submits: boolean[] = [];
-    const record = (event: Event) => submits.push(event.defaultPrevented);
-    document.addEventListener('submit', record);
+    // A native submit would reload the page: the form must cancel it. The listener
+    // keeps the submit event, and React's handler has run by the time click returns.
+    const submits: Event[] = [];
+    select.form!.addEventListener('submit', (event) => submits.push(event));
     await act(async () => {
       fireEvent.click(button);
     });
-    document.removeEventListener('submit', record);
-    expect(submits).toEqual([true]);
+    expect(submits).toHaveLength(1);
+    expect(submits[0]!.defaultPrevented).toBe(true);
     await waitFor(() =>
       expect(screen.getByRole('status')).toHaveTextContent(
         'Documents on this site: Prefer accessible web pages.'
