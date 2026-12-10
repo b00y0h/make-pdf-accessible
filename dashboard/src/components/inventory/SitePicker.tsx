@@ -9,7 +9,9 @@ import { Label } from '@/components/ui/label';
 import {
   ApiError,
   inventoryApi,
+  OUTPUT_PREFERENCES,
   SCHEDULES,
+  type OutputPreference,
   type Schedule,
   type Site,
 } from '@/lib/inventory';
@@ -28,9 +30,16 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
   const selectId = useId();
   const urlId = useId();
   const scheduleId = useId();
+  const outputId = useId();
   const queryClient = useQueryClient();
   const [url, setUrl] = useState('');
   const [message, setMessage] = useState('');
+  // A choice not saved yet, for the site it was made on. The select saves nothing on
+  // change: arrow keys fire change, and each save re-triages the whole site.
+  const [draft, setDraft] = useState<{
+    siteId: string;
+    value: OutputPreference;
+  } | null>(null);
 
   const site = useQuery({
     queryKey: ['site', siteId],
@@ -83,6 +92,31 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
           : 'Could not change the schedule.'
       ),
   });
+
+  const output = useMutation({
+    mutationFn: (value: OutputPreference) =>
+      inventoryApi.updateSite(siteId!, { output_preference: value }),
+    onSuccess: async (updated) => {
+      setDraft(null);
+      setMessage(
+        `Documents on this site: ${OUTPUT_PREFERENCES[updated.output_preference]}.`
+      );
+      // The Worker re-triaged the site: its decisions may have changed.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['site', siteId] }),
+        queryClient.invalidateQueries({ queryKey: ['inventory'] }),
+        queryClient.invalidateQueries({ queryKey: ['triage'] }),
+      ]);
+    },
+    onError: (error) =>
+      setMessage(
+        error instanceof ApiError
+          ? error.message
+          : 'Could not change what happens to the documents.'
+      ),
+  });
+  const stored = site.data?.site.output_preference ?? 'rules';
+  const chosen = draft && draft.siteId === siteId ? draft.value : stored;
 
   const last = site.data?.last_crawl ?? null;
   const running = !!last && ACTIVE.has(last.status);
@@ -151,6 +185,43 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
               ))}
             </select>
           </div>
+          <form
+            className="flex items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!output.isPending) output.mutate(chosen);
+            }}
+          >
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={outputId}>Documents on this site</Label>
+              <select
+                id={outputId}
+                className="h-10 rounded-md border bg-background px-3 text-sm"
+                value={chosen}
+                disabled={!site.data}
+                onChange={(event) =>
+                  setDraft({
+                    siteId,
+                    value: event.target.value as OutputPreference,
+                  })
+                }
+              >
+                {Object.entries(OUTPUT_PREFERENCES).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <Button
+              type="submit"
+              variant="outline"
+              disabled={!site.data}
+              aria-label="Save document output"
+            >
+              Save
+            </Button>
+          </form>
           <Button
             onClick={() => crawl.mutate()}
             disabled={running || crawl.isPending}

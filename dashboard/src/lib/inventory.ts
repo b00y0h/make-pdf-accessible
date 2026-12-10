@@ -40,7 +40,20 @@ export interface Site {
   schedule: Schedule | null;
   next_crawl_at: string | null;
   last_crawled_at: string | null;
+  /** The per-site override of the HTML-first default (ADR-0005). */
+  output_preference: OutputPreference;
 }
+
+/**
+ * What triage does with a site's documents: `rules` lets the triage rules decide; the
+ * other two apply to every document with a text layer, after the exclusion rules.
+ */
+export const OUTPUT_PREFERENCES = {
+  rules: 'Use the triage rules',
+  convert_html: 'Prefer accessible web pages',
+  remediate_pdf: 'Keep as PDF',
+} as const;
+export type OutputPreference = keyof typeof OUTPUT_PREFERENCES;
 
 /** Scheduled re-crawls: the pipeline crawls the site again on this cadence. */
 export const SCHEDULES = {
@@ -173,7 +186,11 @@ export const inventoryApi = {
     }).then((b) => b.site),
   updateSite: (
     siteId: string,
-    changes: { name?: string | null; schedule?: Schedule | null }
+    changes: {
+      name?: string | null;
+      schedule?: Schedule | null;
+      output_preference?: OutputPreference;
+    }
   ) =>
     call<{ site: Site }>(`/v1/sites/${siteId}`, {
       method: 'PATCH',
