@@ -214,8 +214,14 @@ const waitFor = async (path, pick, done, minutes) => {
         "original sealed with its tenant data key",
         JSON.stringify(sealed.json),
       );
+    } else if (sealed.status === 200) {
+      console.log("skip sealed check (writes not sealed here)");
     } else {
-      console.log(`skip sealed check (HTTP ${sealed.status}, writes not sealed here)`);
+      check(
+        false,
+        "original sealed with its tenant data key",
+        `HTTP ${sealed.status} ${sealed.json?.error_code ?? ""} ${sealed.json?.message ?? ""}`,
+      );
     }
   }
 }
