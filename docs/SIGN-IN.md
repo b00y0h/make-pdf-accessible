@@ -78,6 +78,12 @@ there. Client components read the same answer from the dashboard's `/api/session
   (`infra/alchemy/src/platform/auth.ts`). Dev and staging stay on `workers.dev`.
 - **The way back.** The auth Worker returns only to origins in its `TRUSTED_ORIGINS`, so the
   dashboard's address (`NEXT_PUBLIC_APP_URL`) must be listed.
+- **Organization settings.** `/settings/members`, `/settings/sso` and `/settings/billing` call
+  the tenant admin API above and `GET /v1/billing` through the dashboard's `/api/pipeline` proxy
+  (an allow-list in `dashboard/src/lib/pipeline-proxy.ts`); `/settings/api-keys` uses the
+  pipeline Worker's `/v1/api-keys` (`workers/pipeline/src/apikeys.ts`: list, create, revoke;
+  signed-in people with `connectors:manage` only, and a key never gets a scope its maker lacks).
+  Name, password and two-step sign-in stay on the auth Worker's `/account` page.
 - **Platform admins.** The costs and all-users screens are for the operators named in
   `DASHBOARD_ADMIN_EMAILS`. Owning or administering a tenant does not open them.
 - **Settings.** `AUTH_URL` (where the dashboard's server asks), `NEXT_PUBLIC_SIGN_IN_URL` (where
