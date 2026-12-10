@@ -501,7 +501,8 @@ def items_for_triage(
     only_undecided: bool = False,
     limit: int = 1000,
 ) -> list[dict[str, Any]]:
-    """Items to (re-)triage, each with the pages that link to it.
+    """Items to (re-)triage, each with the pages that link to it and its site's
+    output preference (``site_output_preference``, read by the site rules).
 
     Items whose newest decision came from staff are left out: the rules never
     overwrite a person (mpa_triage.store does the same after a crawl).
@@ -524,7 +525,9 @@ def items_for_triage(
                 text(
                     "SELECT i.*, coalesce((SELECT array_agg(from_url) FROM"
                     " inventory_links l WHERE l.inventory_item_id = i.id), '{}')"
-                    " AS linked_from FROM inventory_items i WHERE "
+                    " AS linked_from, (SELECT s.output_preference FROM sites s"
+                    " WHERE s.id = i.site_id) AS site_output_preference"
+                    " FROM inventory_items i WHERE "
                     + " AND ".join(where)
                     + " ORDER BY i.id LIMIT :limit"
                 ),
