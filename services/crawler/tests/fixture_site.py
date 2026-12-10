@@ -30,6 +30,10 @@ LINKED = 44
 EXTERNAL = "https://external.example.org/annual-report.pdf"
 
 
+# What the fixture server sends as every PDF's Last-Modified header.
+LAST_MODIFIED = "Tue, 03 Mar 2026 14:05:00 GMT"
+
+
 def make_pdf(
     label: str,
     *,
@@ -191,6 +195,8 @@ def serve(site: Site) -> Iterator[Site]:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
+            if ctype == "application/pdf":
+                self.send_header("Last-Modified", LAST_MODIFIED)
             self.end_headers()
             self.wfile.write(data)
 

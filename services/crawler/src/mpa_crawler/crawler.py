@@ -26,7 +26,8 @@ import time
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlsplit
 
@@ -36,7 +37,7 @@ from .canonical import canonicalize, host_of, looks_like_pdf, same_site
 from .extract import extract_links, parse_sitemap
 from .frontier import Frontier, MemoryFrontier, add_all
 from .netguard import BlockedAddressError, GuardedTransport, allow_private_from_env
-from .probe import probe_bytes
+from .probe import Probe, first_pages_text, probe_bytes
 from .robots import Robots
 from .sink import MemorySink, Sink
 
@@ -229,6 +230,39 @@ def _retry_after(response: Fetched, default: float) -> float:
             return default
 
 
+Classify = Callable[[str, str | None], str | None]
+
+
+def default_classifier() -> Classify | None:
+    """The document-type classifier ``TRIAGE_CLASSIFIER`` picks (mpa_triage), if
+    that package is installed: its label, or None for ``unknown``."""
+    try:
+        from mpa_triage.classify import classifier_from_env, classify_safely
+    except ImportError:
+        return None
+    classifier = classifier_from_env()
+    if classifier is None:
+        return None
+
+    def classify(text: str, title: str | None) -> str | None:
+        label = classify_safely(classifier, text, title)
+        return None if label == "unknown" else label
+
+    return classify
+
+
+def last_modified(headers: httpx.Headers) -> datetime | None:
+    """The response's Last-Modified time, if it sent a valid one."""
+    value = headers.get("last-modified")
+    if not value:
+        return None
+    try:
+        parsed = parsedate_to_datetime(value)
+    except (TypeError, ValueError, IndexError):
+        return None
+    return parsed if parsed.tzinfo is not None else None
+
+
 class Crawler:
     def __init__(
         self,
@@ -239,6 +273,7 @@ class Crawler:
         client: httpx.Client | None = None,
         clock: HostClock | None = None,
         allow_private: bool | None = None,
+        classify: Classify | None | bool = True,
     ) -> None:
         base = canonicalize(config.base_url)
         if base is None:
@@ -264,6 +299,10 @@ class Crawler:
         self._include = [re.compile(p) for p in config.include]
         self._exclude = [re.compile(p) for p in config.exclude]
         self._sitemap_pdfs: set[str] = set()
+        # True: the classifier the environment picks; False or None: none.
+        self.classify: Classify | None = (
+            default_classifier() if classify is True else (classify or None)
+        )
 
     # -- setup ---------------------------------------------------------------
 
@@ -539,7 +578,7 @@ class Crawler:
         content_type = response.headers.get("content-type", "").split(";")[0].lower()
         body = response.content
         if content_type == "application/pdf" or body[:5] == b"%PDF-":
-            self._found_pdf(url, final, body)
+            self._found_pdf(url, final, body, response.headers)
         elif not on_site:
             # an owned host's page (a sign-in screen, a viewer): not ours to crawl
             self.stats.errors += 1
@@ -551,11 +590,22 @@ class Crawler:
             self._found_page(final, depth, response.text, str(response.url))
         self.frontier.done(url, "fetched")
 
-    def _found_pdf(self, url: str, final: str, body: bytes) -> None:
+    def _found_pdf(
+        self,
+        url: str,
+        final: str,
+        body: bytes,
+        headers: httpx.Headers | None = None,
+    ) -> None:
         if len(body) > self.config.max_pdf_bytes:
             self.stats.errors += 1
             return
         probe = probe_bytes(body)
+        probe = replace(
+            probe,
+            last_modified=last_modified(headers) if headers is not None else None,
+            document_class=self._document_class(probe, body),
+        )
         flags: tuple[str, ...] = ("sitemap",) if url in self._sitemap_pdfs else ()
         if not same_site(final, self.base_host):
             flags += ("owned_host",)
@@ -566,6 +616,20 @@ class Crawler:
             self.sink.record_link(url, page, _clean(text))
         self.stats.pdfs_found += 1
         logger.debug("pdf %s -> %s", url, item)
+
+    def _document_class(self, probe: Probe, body: bytes) -> str | None:
+        """The document type: one already found for these bytes, else the
+        classifier's (triage reads it as a feature; Inventory Spec 3)."""
+        if self.classify is None or probe.error or probe.is_encrypted:
+            return None
+        known = self.sink.known_class(probe.sha256)
+        if known:
+            return known
+        try:
+            return self.classify(first_pages_text(body), probe.title)
+        except Exception:  # noqa: BLE001 - a feature, never a reason to fail
+            logger.warning("classifier failed for %s", probe.sha256)
+            return None
 
     def _found_page(self, page: str, depth: int, html: str, served: str) -> None:
         links, nofollow = extract_links(_clean(html), served)

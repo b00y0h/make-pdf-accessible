@@ -6,7 +6,8 @@ and the marketing PDF check (``services/api/app/services/pdf_check.py``), done
 with pikepdf instead of regular expressions: page count, tags (``/MarkInfo``
 plus ``/StructTreeRoot``), a text layer (fonts or text operators), title (XMP
 ``dc:title``, else ``/Info /Title``), ``/Lang``, form fields, encryption, a
-PDF/UA claim (``pdfuaid:part``).
+PDF/UA claim (``pdfuaid:part``). :func:`first_pages_text` gives the text the
+document-type classifier reads (pdfium, the first two pages).
 
 The crawler fetches the whole file (up to a cap) rather than byte ranges:
 duplicates are merged by SHA-256, which needs every byte.
@@ -17,12 +18,16 @@ from __future__ import annotations
 import hashlib
 import io
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from typing import Any
 
 import pikepdf
+import pypdfium2 as pdfium
 
 _TEXT_OPERATORS = {"Tj", "TJ", "'", '"'}
 _PAGES_SCANNED_FOR_TEXT = 20
+_PAGES_READ_FOR_CLASSIFY = 2
+_CLASSIFY_TEXT_LIMIT = 6000
 
 
 @dataclass(frozen=True)
@@ -37,6 +42,10 @@ class Probe:
     is_form: bool | None = None
     is_encrypted: bool | None = None
     claims_pdfua: bool | None = None
+    # Set by the crawler, not read from the bytes: the server's Last-Modified header and
+    # the classifier's document type (mpa_triage.classify; None when unknown).
+    last_modified: datetime | None = None
+    document_class: str | None = None
     error: str | None = None  # "unreadable" when pikepdf cannot open it
 
     def as_item(self) -> dict[str, Any]:
@@ -129,3 +138,28 @@ def probe_bytes(data: bytes) -> Probe:
             claims_pdfua=_xmp(pdf, "{http://www.aiim.org/pdfua/ns/id/}part")
             is not None,
         )
+
+
+def first_pages_text(data: bytes, pages: int = _PAGES_READ_FOR_CLASSIFY) -> str:
+    """The text of the first pages, for the classifier; empty when unreadable."""
+    try:
+        pdf = pdfium.PdfDocument(data)
+    except Exception:  # noqa: BLE001 - encrypted or broken: nothing to read
+        return ""
+    parts: list[str] = []
+    try:
+        for index in range(min(pages, len(pdf))):
+            page = pdf[index]
+            textpage = page.get_textpage()
+            try:
+                parts.append(textpage.get_text_range())
+            finally:
+                textpage.close()
+                page.close()
+            if sum(len(p) for p in parts) >= _CLASSIFY_TEXT_LIMIT:
+                break
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        pdf.close()
+    return "\n".join(parts)[:_CLASSIFY_TEXT_LIMIT]

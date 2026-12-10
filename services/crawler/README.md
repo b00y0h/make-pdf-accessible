@@ -2,16 +2,16 @@
 
 The website crawler for the document inventory (`docs/INVENTORY-TRIAGE-SPECS.md`, Spec 2). It finds every PDF a site publishes, probes each one, and writes `inventory_items` and `inventory_links` for the triage rules (`services/triage`).
 
-| Module                  | What it does                                                                                                                            |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `mpa_crawler.canonical` | Canonical URLs: scheme and host case, default ports, `//`, trailing slashes, tracking parameters (`utm_*`, `fbclid`, `gclid`...)        |
-| `mpa_crawler.robots`    | robots.txt for `MakePDFAccessibleBot` (RFC 9309 matching, `Crawl-delay`, `Sitemap`)                                                     |
-| `mpa_crawler.extract`   | Links from `href`, `src`, `data` and `data-*` attributes; sitemaps and sitemap indexes (gzip, no DTDs)                                  |
-| `mpa_crawler.probe`     | The WordPress analyzer's checks with pikepdf: pages, tags, text layer, title, language, form fields, encryption, PDF/UA claim           |
-| `mpa_crawler.crawler`   | The crawl: breadth first, 4 requests a second per host at most, backoff on 429 and 503, external PDFs listed and never fetched          |
-| `mpa_crawler.pgsink`    | The Postgres frontier and sink, and `run_batch`, which runs one batch of a crawl as its tenant and updates the `crawls` row             |
-| `mpa_crawler.server`    | The `crawler` Container's HTTP server: `POST /crawl-batch`, and `POST /triage-batch`, which runs the triage rules over the crawl's site |
-| `mpa_crawler.cli`       | `mpa-crawl https://site --max-pages 500` prints a report and stores nothing; `mpa-crawl --tenant T --crawl C` runs a queued crawl       |
+| Module                  | What it does                                                                                                                                                                                   |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mpa_crawler.canonical` | Canonical URLs: scheme and host case, default ports, `//`, trailing slashes, tracking parameters (`utm_*`, `fbclid`, `gclid`...)                                                               |
+| `mpa_crawler.robots`    | robots.txt for `MakePDFAccessibleBot` (RFC 9309 matching, `Crawl-delay`, `Sitemap`)                                                                                                            |
+| `mpa_crawler.extract`   | Links from `href`, `src`, `data` and `data-*` attributes; sitemaps and sitemap indexes (gzip, no DTDs)                                                                                         |
+| `mpa_crawler.probe`     | The WordPress analyzer's checks with pikepdf: pages, tags, text layer, title, language, form fields, encryption, PDF/UA claim; the first pages' text (pdfium) for the document-type classifier |
+| `mpa_crawler.crawler`   | The crawl: breadth first, 4 requests a second per host at most, backoff on 429 and 503, external PDFs listed and never fetched                                                                 |
+| `mpa_crawler.pgsink`    | The Postgres frontier and sink, and `run_batch`, which runs one batch of a crawl as its tenant and updates the `crawls` row                                                                    |
+| `mpa_crawler.server`    | The `crawler` Container's HTTP server: `POST /crawl-batch`, and `POST /triage-batch`, which runs the triage rules over the crawl's site                                                        |
+| `mpa_crawler.cli`       | `mpa-crawl https://site --max-pages 500` prints a report and stores nothing; `mpa-crawl --tenant T --crawl C` runs a queued crawl                                                              |
 
 ## Behaviour
 
@@ -31,3 +31,5 @@ The website crawler for the document inventory (`docs/INVENTORY-TRIAGE-SPECS.md`
 make db-up          # local Postgres, for the batch tests
 make test-crawler
 ```
+
+Each PDF also gets its server's `Last-Modified` time (`inventory_items.last_modified`, which the triage rules compare with the compliance date) and a document type from the triage classifier (`TRIAGE_CLASSIFIER`: `keyword` by default, `bedrock` or `off`; `document_class`). A file whose bytes already have a type is not classified again.

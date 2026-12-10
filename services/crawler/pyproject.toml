@@ -11,6 +11,8 @@ requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.28.1",
     "pikepdf>=10.16",
+    # Text of the first pages for the document-type classifier.
+    "pypdfium2>=5.15",
 ]
 
 [project.optional-dependencies]
@@ -60,7 +62,7 @@ files = ["src", "tests"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["mpa_db", "mpa_db.*", "factories"]
+module = ["mpa_db", "mpa_db.*", "factories", "pypdfium2", "pypdfium2.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
