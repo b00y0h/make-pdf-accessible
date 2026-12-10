@@ -23,6 +23,10 @@ class Sink(Protocol):
         """Store a fetched PDF; returns the item URL (the first URL with the
         same SHA-256 when this is a duplicate)."""
 
+    def known_class(self, sha256: str) -> str | None:
+        """A document type already recorded for these bytes (saves classifying
+        the same file again on every crawl)."""
+
     def record_link(self, pdf_url: str, from_url: str, text: str) -> None:
         """A page links to a fetched PDF (``pdf_url`` as linked, before any
         merge). Links to a PDF not fetched yet wait in the frontier."""
@@ -62,6 +66,10 @@ class MemorySink:
         doc.flags.update(flags)
         self.aliases[url] = item
         return item
+
+    def known_class(self, sha256: str) -> str | None:
+        item = self.by_sha.get(sha256)
+        return self.documents[item].probe.document_class if item else None
 
     def record_link(self, pdf_url: str, from_url: str, text: str) -> None:
         item = self.aliases.get(pdf_url)

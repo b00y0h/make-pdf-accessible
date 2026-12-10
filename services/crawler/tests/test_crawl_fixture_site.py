@@ -95,6 +95,22 @@ def test_probe_results(crawled) -> None:  # type: ignore[no-untyped-def]
     assert doc[13].title == "Document 13"
 
 
+def test_last_modified_and_document_type(crawled) -> None:  # type: ignore[no-untyped-def]
+    from datetime import UTC, datetime
+
+    site, _, sink = crawled
+    doc = {
+        n: sink.documents[f"{site.base}/files/doc{n}.pdf"].probe for n in (10, 11, 13)
+    }
+    assert doc[13].last_modified == datetime(2026, 3, 3, 14, 5, tzinfo=UTC)
+    # the keyword classifier (TRIAGE_CLASSIFIER's default) read "Document 13"
+    assert doc[13].document_class == "other"
+    # a scan has no text, but its title still says something
+    assert doc[11].document_class == "other"
+    # nothing to read in a file that needs a password
+    assert doc[10].document_class is None
+
+
 def test_each_url_fetched_once(crawled) -> None:  # type: ignore[no-untyped-def]
     site, _, _ = crawled
     paths = [p for p, _ in site.requests if p != "/robots.txt"]

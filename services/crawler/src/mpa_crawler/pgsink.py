@@ -192,6 +192,8 @@ _ITEM_COLUMNS = (
     "is_form",
     "is_encrypted",
     "claims_pdfua",
+    "last_modified",
+    "document_class",
 )
 
 
@@ -285,6 +287,17 @@ class PgSink:
         elif previous.sha256 != probe.sha256:
             self.changed += 1
         return url
+
+    def known_class(self, sha256: str) -> str | None:
+        with self._s.tx() as conn:
+            value = conn.execute(
+                text(
+                    "SELECT document_class FROM inventory_items WHERE sha256 = :sha"
+                    " AND document_class <> 'unknown' LIMIT 1"
+                ),
+                {"sha": sha256},
+            ).scalar()
+        return str(value) if value else None
 
     def record_link(self, pdf_url: str, from_url: str, text_: str) -> None:
         with self._s.tx() as conn:

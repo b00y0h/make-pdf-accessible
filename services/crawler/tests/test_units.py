@@ -11,9 +11,11 @@ from fixture_site import build_site, make_pdf, serve
 
 from mpa_crawler import cli, server
 from mpa_crawler.canonical import canonicalize, looks_like_pdf, same_site
+from mpa_crawler.crawler import CrawlConfig, Crawler, last_modified
 from mpa_crawler.extract import extract_links, parse_sitemap
-from mpa_crawler.probe import probe_bytes
+from mpa_crawler.probe import first_pages_text, probe_bytes
 from mpa_crawler.robots import Robots
+from mpa_crawler.sink import MemorySink
 
 
 @pytest.mark.parametrize(
@@ -154,3 +156,41 @@ def test_server_validates(body: dict[str, Any], code: int) -> None:
     with pytest.raises(server.BadRequest):
         server.handle_batch(body)
     assert code == 422
+
+
+def test_first_pages_text_feeds_the_classifier() -> None:
+    assert "Board meeting agenda" in first_pages_text(make_pdf("Board meeting agenda"))
+    assert first_pages_text(b"not a pdf") == ""
+    assert first_pages_text(make_pdf("x", text=False)) == ""
+
+
+def test_last_modified_header() -> None:
+    import httpx
+
+    got = last_modified(
+        httpx.Headers({"last-modified": "Wed, 21 Oct 2025 07:28:00 GMT"})
+    )
+    assert got is not None and got.isoformat() == "2025-10-21T07:28:00+00:00"
+    assert last_modified(httpx.Headers({"last-modified": "yesterday"})) is None
+    assert last_modified(httpx.Headers({})) is None
+
+
+def test_document_class_is_classified_once_per_file() -> None:
+    calls: list[str] = []
+
+    def classify(text: str, title: str | None) -> str | None:
+        calls.append(text)
+        return "agenda"
+
+    sink = MemorySink()
+    crawler = Crawler(
+        CrawlConfig(base_url="https://example.edu/"), sink=sink, classify=classify
+    )
+    body = make_pdf("Board meeting agenda")
+    crawler._found_pdf("https://example.edu/a.pdf", "https://example.edu/a.pdf", body)
+    crawler._found_pdf("https://example.edu/b.pdf", "https://example.edu/b.pdf", body)
+    assert sink.documents["https://example.edu/a.pdf"].probe.document_class == "agenda"
+    assert len(calls) == 1  # the same bytes again: the known type, no second call
+
+    off = Crawler(CrawlConfig(base_url="https://example.edu/"), classify=False)
+    assert off.classify is None
