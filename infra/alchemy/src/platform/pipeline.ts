@@ -226,8 +226,13 @@ export const PipelineWorker = (
     // redeploys keep it; replacing it would make every stored secret unreadable.
     const webhookKek = yield* Random('WebhookKek', { bytes: 32 });
 
+    // Customer data stays in env.jurisdiction where one is set (config.ts).
+    const where = env.jurisdiction
+      ? { jurisdiction: env.jurisdiction }
+      : ({} as const);
     const jobEvents = yield* Cloudflare.Queues.Queue('JobEvents', {
       name: `${prefix}-job-events`,
+      ...where,
     });
 
     const worker = yield* Cloudflare.Worker('Pipeline', {
@@ -235,20 +240,31 @@ export const PipelineWorker = (
       main: repoPath('workers/pipeline/src/index.ts'),
       compatibility: { date: COMPATIBILITY_DATE, flags: ['nodejs_compat'] },
       env: {
-        INCOMING: Cloudflare.R2.Bucket.lookup({ name: buckets.incoming }),
-        ORIGINALS: Cloudflare.R2.Bucket.lookup({ name: buckets.originals }),
-        ARTIFACTS: Cloudflare.R2.Bucket.lookup({ name: buckets.artifacts }),
-        PAGES: Cloudflare.R2.Bucket.lookup({ name: buckets.pages }),
+        INCOMING: Cloudflare.R2.Bucket.lookup({
+          name: buckets.incoming,
+          ...where,
+        }),
+        ORIGINALS: Cloudflare.R2.Bucket.lookup({
+          name: buckets.originals,
+          ...where,
+        }),
+        ARTIFACTS: Cloudflare.R2.Bucket.lookup({
+          name: buckets.artifacts,
+          ...where,
+        }),
+        PAGES: Cloudflare.R2.Bucket.lookup({ name: buckets.pages, ...where }),
         JOB_EVENTS: jobEvents,
         HYPERDRIVE: hyperdrive,
         LINK_LIMITER: Cloudflare.RateLimit('LINK_LIMITER', LINK_RATE_LIMIT),
         REMEDIATE: Cloudflare.Workflow('Remediate', {
           workflowName: `${prefix}-remediate`,
           className: 'RemediateWorkflow',
+          ...where,
         }),
         CRAWL: Cloudflare.Workflow('Crawl', {
           workflowName: `${prefix}-crawl`,
           className: 'CrawlWorkflow',
+          ...where,
         }),
         PIPELINE: Cloudflare.Container('PipelineContainer', {
           name: `${prefix}-pipeline`,
@@ -258,6 +274,9 @@ export const PipelineWorker = (
           instanceType: env.containers.pipeline.instanceType,
           maxInstances: env.containers.pipeline.maxInstances,
           rollout: env.containerRollout,
+          ...(env.jurisdiction
+            ? { constraints: { jurisdiction: env.jurisdiction } }
+            : {}),
         }),
         CRAWLER: Cloudflare.Container('CrawlerContainer', {
           name: `${prefix}-crawler`,
@@ -267,6 +286,9 @@ export const PipelineWorker = (
           instanceType: env.containers.crawler.instanceType,
           maxInstances: env.containers.crawler.maxInstances,
           rollout: env.containerRollout,
+          ...(env.jurisdiction
+            ? { constraints: { jurisdiction: env.jurisdiction } }
+            : {}),
         }),
         // The crawler Container connects to Postgres itself (pooled endpoint, app_rw).
         CRAWLER_DATABASE_URL: Redacted.make(database.pooled),
