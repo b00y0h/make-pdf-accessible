@@ -290,7 +290,17 @@ export async function handleSealDiag(
   if (!job) throw new HttpError(404, 'NOT_FOUND', 'no such job');
   const key = originalKey(principal.tenantId, job.source_sha256);
   const scope = keyScope(key)!;
-  const ssecKey = await prefixKey(env, scope.tenantId, scope.prefix, false);
+  let ssecKey: string | null;
+  try {
+    ssecKey = await prefixKey(env, scope.tenantId, scope.prefix, false);
+  } catch (error) {
+    // Report why the key could not be opened instead of a bare 500.
+    return json({
+      sealed_writes: encryptsWrites(env),
+      key_stored: null,
+      key_error: String(error).slice(0, 300),
+    });
+  }
   let plainRead: string;
   try {
     const object = await env.ORIGINALS.get(key);
