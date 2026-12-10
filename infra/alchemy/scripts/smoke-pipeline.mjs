@@ -119,7 +119,8 @@ const waitFor = async (path, pick, done, minutes) => {
 //    pages send people to this origin's sign-in, and its static assets load
 {
   const page = await fetch(`${base}/dashboard`, { redirect: "manual" }).catch(() => undefined);
-  const location = page?.headers.get("location") ?? "";
+  // Next sends a same-origin redirect as a relative Location.
+  const location = new URL(page?.headers.get("location") ?? "", `${base}/`).href;
   check(
     page?.status === 307 && location.startsWith(`${base}/sign-in?redirect=`),
     "GET /dashboard signed out goes to sign-in here",
