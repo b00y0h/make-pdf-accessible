@@ -9,6 +9,7 @@ const fake = vi.hoisted(() => ({
   permissions: ['inventory:read', 'inventory:write'] as string[],
   crawler: [] as { path: string; body: Record<string, unknown> }[],
   crawlerAnswers: [] as Response[],
+  applied: { matched: 0, added: 0 },
 }));
 
 vi.mock('../src/db.ts', async (original) => ({
@@ -43,6 +44,14 @@ vi.mock('../src/auth.ts', async (original) => ({
     tenantId: '22222222-2222-4222-8222-222222222222',
     userId: '44444444-4444-4444-8444-444444444444',
     permissions: fake.permissions,
+  }),
+}));
+vi.mock('../src/imports.ts', async (original) => ({
+  ...(await original<typeof import('../src/imports.ts')>()),
+  applyImport: async () => ({
+    import_id: '66666666-6666-4666-8666-666666666666',
+    urls: fake.applied.matched + fake.applied.added,
+    ...fake.applied,
   }),
 }));
 vi.mock('../src/crawl.ts', async (original) => ({
@@ -576,5 +585,63 @@ describe("a site's output preference (ADR-0005 per-site override)", () => {
     const error = await refused(patch({ output_preference: 'convert_html' }));
     expect(error.status).toBe(404);
     expect(fake.crawler).toEqual([]);
+  });
+});
+
+describe('an import re-triages the site through the shared helper', () => {
+  const env = { CRAWLER_URL: 'http://crawler.test' } as unknown as Env;
+
+  beforeEach(() => {
+    fake.events = [];
+    fake.queries = [];
+    fake.preference = 'rules';
+    fake.permissions = ['inventory:read', 'inventory:write'];
+    fake.crawler = [];
+    fake.crawlerAnswers = [];
+  });
+
+  const post = () =>
+    handleInventory(
+      new Request(`https://api.test/v1/sites/${SITE}/imports?kind=csv`, {
+        method: 'POST',
+        body: 'url,views\nhttps://www.example.edu/a.pdf,4\n',
+      }),
+      env
+    );
+
+  it.each([[{ matched: 1, added: 0 }], [{ matched: 0, added: 1 }]])(
+    're-triages after an import that touched documents (%j)',
+    async (applied) => {
+      fake.applied = applied;
+      const response = await post();
+      expect(response.status).toBe(201);
+      expect(fake.crawler).toEqual([
+        {
+          path: '/triage-batch',
+          body: {
+            tenant_id: '22222222-2222-4222-8222-222222222222',
+            site_id: SITE,
+            limit: 1000,
+          },
+        },
+      ]);
+      expect(fake.events).toEqual(['tx:begin', 'tx:end', 'crawler']);
+      expect(await response.json()).toMatchObject({
+        import: {
+          ...applied,
+          triage: { items: 3, decided: 2, complete: true },
+        },
+      });
+    }
+  );
+
+  it('does not re-triage when the import matched nothing', async () => {
+    fake.applied = { matched: 0, added: 0 };
+    const response = await post();
+    expect(response.status).toBe(201);
+    expect(fake.crawler).toEqual([]);
+    expect(
+      ((await response.json()) as { import: { triage: unknown } }).import.triage
+    ).toBeNull();
   });
 });
