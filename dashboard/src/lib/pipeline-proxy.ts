@@ -32,7 +32,11 @@ const ALLOWED: Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', RegExp[]> = {
     new RegExp(`^${TENANT}/sso/${PROVIDER}/sp$`),
     /^v1\/jobs$/,
     new RegExp(`^v1/jobs/${UUID}$`),
-    new RegExp(`^v1/jobs/${UUID}/(pages|output|original|validation)$`),
+    new RegExp(`^v1/jobs/${UUID}/(pages|output|original|validation|evidence)$`),
+    new RegExp(`^v1/jobs/${UUID}/pages/[1-9][0-9]{0,4}/(tagged|described)$`),
+    /^v1\/review(\/summary)?$/,
+    /^v1\/reports\/conformance(\.csv)?$/,
+    /^v1\/audit$/,
     /^v1\/sites$/,
     new RegExp(`^v1/sites/${UUID}$`),
     new RegExp(
@@ -44,6 +48,7 @@ const ALLOWED: Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', RegExp[]> = {
     /^v1\/connectors$/,
   ],
   POST: [
+    new RegExp(`^v1/review/${UUID}$`),
     /^v1\/api-keys$/,
     new RegExp(`^v1/api-keys/${UUID}/revoke$`),
     /^v1\/billing\/portal$/,

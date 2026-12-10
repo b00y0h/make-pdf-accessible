@@ -23,6 +23,7 @@ import {
   profileLabel,
   validationSummary,
 } from '@/lib/jobs';
+import { evidenceUrl, reviewApi } from '@/lib/review';
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -102,6 +103,11 @@ export default function DocumentPage({ params }: Params) {
     queryFn: () => jobsApi.get(id),
     refetchInterval: (query) =>
       query.state.data && !isDone(query.state.data.status) ? 3000 : false,
+  });
+  const review = useQuery({
+    queryKey: ['review', 'job', id],
+    queryFn: () => reviewApi.items({ job_id: id, status: 'open' }),
+    enabled: !!job.data && isDone(job.data.status),
   });
 
   if (job.isError) {
@@ -212,6 +218,24 @@ export default function DocumentPage({ params }: Params) {
         </CardContent>
       </Card>
 
+      {review.data && review.data.items.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Waiting for review</CardTitle>
+            <CardDescription>
+              A person needs to check {plural(review.data.items.length, 'item')}
+              {review.data.next_cursor ? ' or more' : ''} on this document
+              before it counts as verified.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild>
+              <Link href={`/review?job=${data.id}`}>Review this document</Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
+
       {failures.length > 0 && (
         <Card>
           <CardHeader>
@@ -246,9 +270,19 @@ export default function DocumentPage({ params }: Params) {
               write-once storage.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
             <p className="break-all font-mono text-sm">
               Manifest SHA-256: {data.evidence.manifest_sha256}
+            </p>
+            <Button asChild variant="outline">
+              <a href={evidenceUrl(data.id)}>
+                <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+                Download evidence pack (ZIP)
+              </a>
+            </Button>
+            <p className="text-sm text-muted-foreground">
+              The ZIP holds the signed manifest, the signature, the public key
+              and a README that shows how to check the signature yourself.
             </p>
           </CardContent>
         </Card>

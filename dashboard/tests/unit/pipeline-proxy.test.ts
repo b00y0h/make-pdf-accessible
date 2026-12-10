@@ -113,6 +113,25 @@ describe('pipeline proxy', () => {
     );
   });
 
+  it('reaches review, reports, audit and evidence', () => {
+    expect(isAllowedPipelinePath('GET', 'v1/review')).toBe(true);
+    expect(isAllowedPipelinePath('GET', 'v1/review/summary')).toBe(true);
+    expect(isAllowedPipelinePath('POST', `v1/review/${SITE}`)).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/review/summary')).toBe(false);
+    expect(isAllowedPipelinePath('GET', 'v1/reports/conformance')).toBe(true);
+    expect(isAllowedPipelinePath('GET', 'v1/reports/conformance.csv')).toBe(
+      true
+    );
+    expect(isAllowedPipelinePath('GET', 'v1/audit')).toBe(true);
+    expect(isAllowedPipelinePath('GET', `v1/jobs/${SITE}/evidence`)).toBe(true);
+    expect(
+      isAllowedPipelinePath('GET', `v1/jobs/${SITE}/pages/3/described`)
+    ).toBe(true);
+    expect(isAllowedPipelinePath('GET', `v1/jobs/${SITE}/pages/0/tagged`)).toBe(
+      false
+    );
+  });
+
   it('refuses everything else', () => {
     expect(isAllowedPipelinePath('GET', 'v1/audit/exports')).toBe(false);
     expect(isAllowedPipelinePath('DELETE', `v1/sites/${SITE}`)).toBe(false);

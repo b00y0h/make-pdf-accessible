@@ -463,3 +463,37 @@ def test_extend_on_plain_files_counts_and_changes_nothing(
     result = service.extend(prefix, NOW + timedelta(days=3000))
     assert result["objects"] > 0
     assert result["extended"] == 0
+
+
+def test_bundle_holds_the_pack_key_and_readme(
+    signer: LocalKeySigner, tmp_path: Path
+) -> None:
+    import io
+    import zipfile
+
+    from mpa_pipeline.evidence.verify import verify_signature
+
+    service = EvidenceService(
+        signer, FilesystemEvidenceStore(tmp_path), clock=lambda: NOW
+    )
+    prefix = handle_evidence(request_body(), service)["evidence_prefix"]
+    archive = zipfile.ZipFile(io.BytesIO(service.bundle(prefix)))
+    names = set(archive.namelist())
+    assert {"manifest.json", "manifest.sig", "public-key.pem", "README.txt"} <= names
+    assert "evidence.json" in names
+    assert not any(name.startswith("artifacts/") for name in names)
+    assert verify_signature(
+        archive.read("public-key.pem"),
+        archive.read("manifest.json"),
+        archive.read("manifest.sig"),
+    )
+    report = service.inspect(prefix)
+    for path in report["checked"]:
+        assert archive.read(path) == (tmp_path / prefix / path).read_bytes()
+
+    with pytest.raises(EvidenceError) as missing:
+        service.bundle(prefix.replace(str(TENANT), "nobody"))
+    assert missing.value.error_code == "NOT_FOUND"
+    with pytest.raises(EvidenceError) as bad:
+        service.bundle("../")
+    assert bad.value.error_code == "INVALID_REQUEST"
