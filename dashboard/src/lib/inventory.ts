@@ -76,6 +76,36 @@ export interface Crawl {
   finished_at: string | null;
 }
 
+/**
+ * Where a document stands after triage (ADR-0005 U2), derived by the pipeline Worker from
+ * the tenant's document and its verified publications: `published` once a publish-back is
+ * verified, `remediated` when the document is done, `in_progress` while a job runs.
+ */
+export const REMEDIATION_LABELS = {
+  published: 'Published',
+  remediated: 'Remediated',
+  in_progress: 'In progress',
+} as const;
+export type RemediationStatus = keyof typeof REMEDIATION_LABELS;
+/** The filter value for items with no remediation status. */
+export const NO_REMEDIATION_LABEL = 'Not remediated yet';
+
+export interface Remediation {
+  status: RemediationStatus;
+  document_id: string;
+  job_id: string | null;
+  /** The published page; set only when the status is `published`. */
+  publication_url: string | null;
+  verified_at: string | null;
+}
+
+export const remediationLabel = (
+  remediation: Remediation | null | undefined
+): string =>
+  remediation
+    ? (REMEDIATION_LABELS[remediation.status] ?? remediation.status)
+    : NO_REMEDIATION_LABEL;
+
 export interface InventoryItem {
   id: string;
   url: string;
@@ -92,6 +122,7 @@ export interface InventoryItem {
   views_90d: number | null;
   inbound_page_count: number;
   last_seen_at: string;
+  remediation: Remediation | null;
 }
 
 export interface DecisionRow {
@@ -202,7 +233,14 @@ export const inventoryApi = {
     call<{ crawl: Crawl }>(`/v1/crawls/${id}`).then((b) => b.crawl),
   items: (
     siteId: string,
-    query: { decision?: string; q?: string; cursor?: string; limit?: number }
+    query: {
+      decision?: string;
+      /** published, remediated, in_progress or none */
+      remediation?: string;
+      q?: string;
+      cursor?: string;
+      limit?: number;
+    }
   ) => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(query)) {

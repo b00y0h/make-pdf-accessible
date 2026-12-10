@@ -21,17 +21,22 @@ import { useSite } from '@/components/inventory/useSite';
 import {
   DECISIONS,
   type InventoryItem,
+  NO_REMEDIATION_LABEL,
+  REMEDIATION_LABELS,
   decisionLabel,
   inventoryApi,
+  remediationLabel,
 } from '@/lib/inventory';
 
 const PAGE = 100;
 
 function InventoryScreen() {
   const decisionId = useId();
+  const remediationId = useId();
   const searchId = useId();
   const { sites, siteId, setSiteId } = useSite();
   const [decision, setDecision] = useState('');
+  const [remediation, setRemediation] = useState('');
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<InventoryItem | null>(null);
@@ -42,10 +47,11 @@ function InventoryScreen() {
   }, [search]);
 
   const items = useInfiniteQuery({
-    queryKey: ['inventory', siteId, decision, q],
+    queryKey: ['inventory', siteId, decision, remediation, q],
     queryFn: ({ pageParam }) =>
       inventoryApi.items(siteId!, {
         decision,
+        remediation,
         q,
         cursor: pageParam || undefined,
         limit: PAGE,
@@ -102,6 +108,23 @@ function InventoryScreen() {
               </select>
             </div>
             <div className="flex flex-col gap-1">
+              <Label htmlFor={remediationId}>Remediation status</Label>
+              <select
+                id={remediationId}
+                className="h-10 rounded-md border bg-background px-3 text-sm"
+                value={remediation}
+                onChange={(event) => setRemediation(event.target.value)}
+              >
+                <option value="">All</option>
+                {Object.entries(REMEDIATION_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+                <option value="none">{NO_REMEDIATION_LABEL}</option>
+              </select>
+            </div>
+            <div className="flex flex-col gap-1">
               <Label htmlFor={searchId}>Search titles and addresses</Label>
               <Input
                 id={searchId}
@@ -131,6 +154,7 @@ function InventoryScreen() {
               <TableRow>
                 <TableHead scope="col">Document</TableHead>
                 <TableHead scope="col">Decision</TableHead>
+                <TableHead scope="col">Status</TableHead>
                 <TableHead scope="col" className="text-right">
                   Priority
                 </TableHead>
@@ -161,6 +185,7 @@ function InventoryScreen() {
                     </button>
                   </TableCell>
                   <TableCell>{decisionLabel(item.decision)}</TableCell>
+                  <TableCell>{remediationLabel(item.remediation)}</TableCell>
                   <TableCell className="text-right">
                     {item.priority ?? '–'}
                   </TableCell>

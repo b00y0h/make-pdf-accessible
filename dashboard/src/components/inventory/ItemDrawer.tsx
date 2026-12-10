@@ -21,6 +21,7 @@ import {
   decisionLabel,
   formatUsd,
   inventoryApi,
+  remediationLabel,
 } from '@/lib/inventory';
 
 interface Props {
@@ -95,6 +96,24 @@ export function ItemDrawer({ item, onClose }: Props) {
             <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
               <dt className="text-muted-foreground">Decision</dt>
               <dd>{decisionLabel(item.decision)}</dd>
+              <dt className="text-muted-foreground">Status</dt>
+              <dd>{remediationLabel(item.remediation)}</dd>
+              {item.remediation?.publication_url && (
+                <>
+                  <dt className="text-muted-foreground">Published page</dt>
+                  <dd className="break-all">
+                    <a
+                      href={item.remediation.publication_url}
+                      className="underline"
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {item.remediation.publication_url}
+                      <span className="sr-only"> (opens in a new tab)</span>
+                    </a>
+                  </dd>
+                </>
+              )}
               <dt className="text-muted-foreground">Pages</dt>
               <dd>{item.page_count ?? 'unknown'}</dd>
               <dt className="text-muted-foreground">Kind</dt>
