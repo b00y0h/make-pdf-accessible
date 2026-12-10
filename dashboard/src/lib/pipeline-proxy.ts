@@ -16,10 +16,20 @@ const PIPELINE_URL = (
 
 const UUID =
   '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
+/** A tenant's admin API on the auth Worker, which the pipeline Worker forwards. */
+const TENANT = `v1/tenants/${UUID}`;
+const DOMAIN =
+  '[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+';
+const PROVIDER = '[a-z0-9][a-z0-9-]{1,39}';
 
 /** The Worker paths the dashboard may reach, by method. */
-const ALLOWED: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', RegExp[]> = {
+const ALLOWED: Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', RegExp[]> = {
   GET: [
+    /^v1\/api-keys$/,
+    /^v1\/billing$/,
+    new RegExp(`^${TENANT}$`),
+    new RegExp(`^${TENANT}/(members|domains|sso)$`),
+    new RegExp(`^${TENANT}/sso/${PROVIDER}/sp$`),
     /^v1\/jobs$/,
     new RegExp(`^v1/jobs/${UUID}$`),
     new RegExp(`^v1/jobs/${UUID}/(pages|output|original|validation)$`),
@@ -34,6 +44,11 @@ const ALLOWED: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', RegExp[]> = {
     /^v1\/connectors$/,
   ],
   POST: [
+    /^v1\/api-keys$/,
+    new RegExp(`^v1/api-keys/${UUID}/revoke$`),
+    /^v1\/billing\/portal$/,
+    new RegExp(`^${TENANT}/(domains|sso)$`),
+    new RegExp(`^${TENANT}/domains/${DOMAIN}/verify$`),
     /^v1\/jobs$/,
     new RegExp(`^v1/jobs/${UUID}/run-now$`),
     /^v1\/sites$/,
@@ -46,11 +61,20 @@ const ALLOWED: Record<'GET' | 'POST' | 'PATCH' | 'DELETE', RegExp[]> = {
     /^v1\/connectors$/,
     new RegExp(`^v1/connectors/${UUID}/revoke$`),
   ],
+  PUT: [new RegExp(`^${TENANT}/members$`)],
   PATCH: [
+    new RegExp(`^${TENANT}$`),
+    new RegExp(`^${TENANT}/domains/${DOMAIN}$`),
+    new RegExp(`^${TENANT}/sso/${PROVIDER}$`),
     new RegExp(`^v1/sites/${UUID}$`),
     new RegExp(`^v1/webhooks/endpoints/${UUID}$`),
   ],
-  DELETE: [new RegExp(`^v1/webhooks/endpoints/${UUID}$`)],
+  DELETE: [
+    new RegExp(`^v1/webhooks/endpoints/${UUID}$`),
+    new RegExp(`^${TENANT}/members/${UUID}$`),
+    new RegExp(`^${TENANT}/domains/${DOMAIN}$`),
+    new RegExp(`^${TENANT}/sso/${PROVIDER}$`),
+  ],
 };
 
 export function isAllowedPipelinePath(method: string, path: string): boolean {
@@ -83,7 +107,7 @@ export async function forwardToPipeline(
   }
   // Bytes, not text: POST /v1/jobs carries a PDF (raw or multipart).
   let body: ArrayBuffer | undefined;
-  if (request.method === 'POST' || request.method === 'PATCH') {
+  if (['POST', 'PUT', 'PATCH'].includes(request.method)) {
     body = await request.arrayBuffer();
     headers.set(
       'content-type',

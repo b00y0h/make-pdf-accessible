@@ -54,3 +54,11 @@ export function formatCurrency(
     maximumFractionDigits: 2,
   }).format(amount);
 }
+
+/**
+ * A count with its noun, singular or plural: `plural(1, 'page')` is "1 page",
+ * `plural(2, 'page')` is "2 pages". Pass the plural when adding "s" is wrong.
+ */
+export function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+}

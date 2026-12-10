@@ -2,9 +2,8 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Bell, Search, User, Settings, ShieldCheck } from 'lucide-react';
+import { User, Settings, ShieldCheck, LifeBuoy } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,8 +13,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
-import { Badge } from '@/components/ui/badge';
 import { useSession, signOut } from '@/lib/auth-client';
+import { accountPageUrl } from '@/lib/session';
 
 interface HeaderProps {
   title?: string;
@@ -31,8 +30,10 @@ export function Header({ title }: HeaderProps) {
   }, []);
 
   const user = session?.user;
-  const userWithRole = user as any;
-  const isAdmin = userWithRole?.role === 'admin';
+  const isAdmin = user?.role === 'admin';
+  const active = session?.active
+    ? session.memberships.find((m) => m.tenantId === session.active?.tenantId)
+    : undefined;
 
   const logout = async () => {
     await signOut();
@@ -95,27 +96,20 @@ export function Header({ title }: HeaderProps) {
           </Link>
         )}
 
-        {/* Search */}
-        <div className="relative hidden md:block">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input placeholder="Search documents..." className="w-64 pl-8" />
-        </div>
-
-        {/* Notifications */}
-        <Button variant="ghost" size="icon" className="relative">
-          <Bell className="h-4 w-4" />
-          <Badge
-            variant="destructive"
-            className="absolute -right-1 -top-1 h-5 w-5 rounded-full p-0 text-xs"
-          >
-            3
-          </Badge>
-        </Button>
+        {active && (
+          <p className="hidden text-sm text-muted-foreground md:block">
+            {active.name}
+          </p>
+        )}
 
         {/* User Menu */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" className="relative h-8 w-8 rounded-full">
+            <Button
+              variant="ghost"
+              className="relative h-8 w-8 rounded-full"
+              aria-label="Your account menu"
+            >
               <Avatar className="h-8 w-8">
                 <AvatarFallback>{getUserInitials()}</AvatarFallback>
               </Avatar>
@@ -130,9 +124,10 @@ export function Header({ title }: HeaderProps) {
                 <p className="text-xs leading-none text-muted-foreground">
                   {user?.email}
                 </p>
-                {userWithRole?.role && (
-                  <p className="text-xs leading-none text-muted-foreground capitalize">
-                    {userWithRole.role} User
+                {active && (
+                  <p className="text-xs leading-none text-muted-foreground">
+                    {active.name},{' '}
+                    <span className="capitalize">{active.role}</span>
                   </p>
                 )}
               </div>
@@ -152,18 +147,30 @@ export function Header({ title }: HeaderProps) {
               </>
             )}
 
-            <DropdownMenuItem>
-              <User className="mr-2 h-4 w-4" />
-              Profile
+            <DropdownMenuItem asChild>
+              <a href={accountPageUrl()} className="w-full cursor-pointer">
+                <User className="mr-2 h-4 w-4" />
+                Profile and password
+              </a>
             </DropdownMenuItem>
-            <DropdownMenuItem>
-              <Settings className="mr-2 h-4 w-4" />
-              Settings
+            <DropdownMenuItem asChild>
+              <Link href="/settings" className="w-full cursor-pointer">
+                <Settings className="mr-2 h-4 w-4" />
+                Settings
+              </Link>
             </DropdownMenuItem>
-            <DropdownMenuItem>Support</DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <a
+                href="https://makepdfaccessible.com/contact"
+                className="w-full cursor-pointer"
+              >
+                <LifeBuoy className="mr-2 h-4 w-4" />
+                Help
+              </a>
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={logout} className="text-red-600">
-              Log out
+              Sign out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { JobStatusBadge } from '@/components/jobs/JobStatusBadge';
-import { formatDate } from '@/lib/utils';
+import { formatDate, plural } from '@/lib/utils';
 import {
   type Job,
   isDone,
@@ -48,7 +48,7 @@ function Progress({ job }: { job: Job }) {
   return (
     <div className="space-y-1">
       <p className="text-sm">
-        {finished} of {job.page_count} pages finished
+        {finished} of {plural(job.page_count, 'page')} finished
       </p>
       <progress
         className="h-2 w-full"

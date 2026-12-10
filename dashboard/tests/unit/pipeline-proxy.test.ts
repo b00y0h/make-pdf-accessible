@@ -74,6 +74,45 @@ describe('pipeline proxy', () => {
     expect(isAllowedPipelinePath('GET', 'v1/jobs/not-a-uuid')).toBe(false);
   });
 
+  it('reaches API keys, billing and the tenant admin API', () => {
+    expect(isAllowedPipelinePath('GET', 'v1/api-keys')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/api-keys')).toBe(true);
+    expect(isAllowedPipelinePath('POST', `v1/api-keys/${SITE}/revoke`)).toBe(
+      true
+    );
+    expect(isAllowedPipelinePath('DELETE', `v1/api-keys/${SITE}`)).toBe(false);
+    expect(isAllowedPipelinePath('GET', 'v1/billing')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/billing/portal')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/billing/webhook')).toBe(false);
+    const t = `v1/tenants/${SITE}`;
+    expect(isAllowedPipelinePath('GET', t)).toBe(true);
+    expect(isAllowedPipelinePath('PATCH', t)).toBe(true);
+    expect(isAllowedPipelinePath('GET', `${t}/members`)).toBe(true);
+    expect(isAllowedPipelinePath('PUT', `${t}/members`)).toBe(true);
+    expect(isAllowedPipelinePath('DELETE', `${t}/members/${SITE}`)).toBe(true);
+    expect(isAllowedPipelinePath('POST', `${t}/domains`)).toBe(true);
+    expect(
+      isAllowedPipelinePath('POST', `${t}/domains/campus.example.edu/verify`)
+    ).toBe(true);
+    expect(isAllowedPipelinePath('PATCH', `${t}/domains/example.edu`)).toBe(
+      true
+    );
+    expect(isAllowedPipelinePath('DELETE', `${t}/domains/example.edu`)).toBe(
+      true
+    );
+    expect(isAllowedPipelinePath('POST', `${t}/sso`)).toBe(true);
+    expect(isAllowedPipelinePath('GET', `${t}/sso/state-u/sp`)).toBe(true);
+    expect(isAllowedPipelinePath('PATCH', `${t}/sso/state-u`)).toBe(true);
+    expect(isAllowedPipelinePath('DELETE', `${t}/sso/state-u`)).toBe(true);
+    expect(isAllowedPipelinePath('GET', 'v1/tenants')).toBe(false);
+    expect(isAllowedPipelinePath('POST', 'v1/tenants')).toBe(false);
+    expect(isAllowedPipelinePath('PUT', `${t}/domains`)).toBe(false);
+    expect(isAllowedPipelinePath('GET', `${t}/domains/../members`)).toBe(false);
+    expect(isAllowedPipelinePath('DELETE', `${t}/domains/localhost`)).toBe(
+      false
+    );
+  });
+
   it('refuses everything else', () => {
     expect(isAllowedPipelinePath('GET', 'v1/audit/exports')).toBe(false);
     expect(isAllowedPipelinePath('DELETE', `v1/sites/${SITE}`)).toBe(false);

@@ -1,16 +1,19 @@
-import { APIKeyManager } from '@/components/api-keys';
+'use client';
+
+import React from 'react';
+import { ApiKeys } from '@/components/settings/ApiKeys';
 
 export default function APIKeysPage() {
   return (
-    <div className="container mx-auto p-6">
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold tracking-tight">API Keys</h1>
+    <div className="space-y-6">
+      <header>
+        <h1 className="text-2xl font-semibold">API keys</h1>
         <p className="text-muted-foreground">
-          Manage API keys for programmatic access to your account.
+          Keys let your own scripts upload documents and fetch results through
+          the jobs API. Each key works only for this organization.
         </p>
-      </div>
-
-      <APIKeyManager />
+      </header>
+      <ApiKeys />
     </div>
   );
 }

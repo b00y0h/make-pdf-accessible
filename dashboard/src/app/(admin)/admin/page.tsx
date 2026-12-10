@@ -3,7 +3,7 @@ import { AdminDashboardStats } from '@/components/admin/AdminDashboardStats';
 import { RecentActivity } from '@/components/admin/RecentActivity';
 
 export const metadata = {
-  title: 'Admin Dashboard - AccessPDF',
+  title: 'Admin - Make PDF Accessible',
   description: 'Admin dashboard for managing users and system overview',
 };
 

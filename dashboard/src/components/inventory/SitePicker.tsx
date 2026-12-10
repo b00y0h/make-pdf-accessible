@@ -1,5 +1,6 @@
 'use client';
 
+import { plural } from '@/lib/utils';
 import React, { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
@@ -158,8 +159,8 @@ export function SitePicker({ sites, siteId, onChange, showCrawl }: Props) {
           </Button>
           {last && (
             <p className="text-sm text-muted-foreground">
-              Last crawl {last.status}: {last.pages_fetched.toLocaleString()}{' '}
-              pages fetched, {last.pdfs_found.toLocaleString()} documents found
+              Last crawl {last.status}: {plural(last.pages_fetched, 'page')}{' '}
+              fetched, {plural(last.pdfs_found, 'document')} found
               {last.pdfs_new ? `, ${last.pdfs_new.toLocaleString()} new` : ''}
               {last.pdfs_changed
                 ? `, ${last.pdfs_changed.toLocaleString()} changed`

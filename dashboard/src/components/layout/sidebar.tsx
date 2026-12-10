@@ -20,10 +20,11 @@ import {
   Plug,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Mark, PRODUCT_NAME } from './Mark';
 
 const sidebarItems = [
   {
-    title: 'Dashboard',
+    title: 'Overview',
     href: '/dashboard',
     icon: LayoutDashboard,
   },
@@ -97,12 +98,18 @@ export function Sidebar({ isCollapsed, onToggle }: SidebarProps) {
       {/* Header */}
       <div className="flex h-16 items-center border-b px-4">
         {!isCollapsed && (
-          <div className="flex items-center gap-2">
-            <div className="h-8 w-8 rounded bg-primary" />
-            <span className="text-lg font-semibold">AccessPDF</span>
-          </div>
+          <Link href="/dashboard" className="flex items-center gap-2">
+            <Mark className="h-7 w-7 shrink-0" />
+            <span className="whitespace-nowrap font-semibold">
+              {PRODUCT_NAME}
+            </span>
+          </Link>
         )}
-        {isCollapsed && <div className="mx-auto h-8 w-8 rounded bg-primary" />}
+        {isCollapsed && (
+          <Link href="/dashboard" className="mx-auto" aria-label={PRODUCT_NAME}>
+            <Mark className="h-7 w-7" />
+          </Link>
+        )}
       </div>
 
       {/* Navigation */}

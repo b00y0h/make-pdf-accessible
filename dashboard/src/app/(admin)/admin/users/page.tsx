@@ -2,7 +2,7 @@ import React from 'react';
 import { UsersList } from '@/components/admin/UsersList';
 
 export const metadata = {
-  title: 'User Management - Admin - AccessPDF',
+  title: 'User management - Admin - Make PDF Accessible',
   description: 'Manage users, view details, and perform admin actions',
 };
 

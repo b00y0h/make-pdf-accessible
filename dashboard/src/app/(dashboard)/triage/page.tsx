@@ -1,5 +1,6 @@
 'use client';
 
+import { plural } from '@/lib/utils';
 import React, { Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -76,7 +77,7 @@ function TriageScreen() {
                 <CardTitle>{data.items.toLocaleString()}</CardTitle>
               </CardHeader>
               <CardContent className="text-sm text-muted-foreground">
-                {data.pages.toLocaleString()} known pages
+                {plural(data.pages, 'known page')}
               </CardContent>
             </Card>
             <Card>
@@ -87,7 +88,7 @@ function TriageScreen() {
                 <CardTitle>{formatUsd(whatIf.cost)}</CardTitle>
               </CardHeader>
               <CardContent className="text-sm text-muted-foreground">
-                {whatIf.pages.toLocaleString()} pages to fix
+                {plural(whatIf.pages, 'page')} to fix
               </CardContent>
             </Card>
             <Card>

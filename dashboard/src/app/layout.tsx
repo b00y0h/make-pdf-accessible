@@ -7,8 +7,8 @@ import './globals.css';
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'AccessPDF Admin Dashboard',
-  description: 'Admin dashboard for PDF accessibility processing',
+  title: 'Make PDF Accessible',
+  description: 'Find, fix and prove accessible documents',
 };
 
 export default function RootLayout({

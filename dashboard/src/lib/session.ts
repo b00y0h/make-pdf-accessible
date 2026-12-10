@@ -79,6 +79,14 @@ export function signInPageUrl(
   return url.href;
 }
 
+/**
+ * The auth Worker's account page: name, password, two-step sign-in and where
+ * the person is signed in. The dashboard has no copy of those settings.
+ */
+export function accountPageUrl(): string {
+  return new URL('/account', signInOrigin()).href;
+}
+
 /** Lower-cased e-mail addresses of the platform's operators. */
 export function platformAdminEmails(
   value = process.env.DASHBOARD_ADMIN_EMAILS
