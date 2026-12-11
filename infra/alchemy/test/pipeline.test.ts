@@ -13,6 +13,7 @@ import {
   pipelineVars,
   SCHEDULE_CRONS,
   stripeSecretsFromEnv,
+  turnstileDomains,
 } from '../src/platform/pipeline.ts';
 import * as Redacted from 'effect/Redacted';
 
@@ -180,5 +181,17 @@ describe('pipeline AWS credentials (Roles Anywhere)', () => {
     } finally {
       ROLES_ANYWHERE_PROFILE_IDS.staging = recorded;
     }
+  });
+});
+
+describe('the free crawl Turnstile widget', () => {
+  it('runs on the marketing site of each environment', () => {
+    expect(turnstileDomains(ENVIRONMENTS.prod)).toEqual([
+      'makepdfaccessible.com',
+      'www.makepdfaccessible.com',
+    ]);
+    expect(turnstileDomains(ENVIRONMENTS.staging)).toEqual([
+      'pdf-accessibility-staging-marketing.pdf-accessible-nonprod.workers.dev',
+    ]);
   });
 });

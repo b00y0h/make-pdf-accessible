@@ -8,6 +8,8 @@
 //   Queue       <prefix>-job-events, consumed by the same Worker
 //   Hyperdrive  the environment's Neon branch as app_rw (row-level security applies)
 //   Random      WEBHOOK_KEK, which encrypts webhook signing secrets (workers/pipeline webhooks.ts)
+//   Turnstile   the widget on the marketing site's free crawl form; the Worker checks its tokens
+//               (workers/pipeline freecrawl.ts). Needs Account > Turnstile > Edit on the token.
 //
 // The R2 buckets belong to the platform stack (src/platform/r2.ts) and are bound by name here.
 // The database URLs come from the deploy's environment: `mpa-db app-env` (services/db) derives
@@ -24,16 +26,22 @@ import { Random } from 'alchemy/Random';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import {
-  accountOf,
   awsSliceNames,
   domainsFor,
   type EnvironmentConfig,
   namePrefix,
   r2BucketNames,
   ROOT_DOMAIN,
+  marketingOrigins,
+  pipelinePublicUrl,
   rolesAnywhereRuntime,
 } from '../config.ts';
 import { COMPATIBILITY_DATE } from './marketing.ts';
+
+/** The hosts the free crawl Turnstile widget runs on: the marketing site's. */
+export const turnstileDomains = (env: EnvironmentConfig): string[] => [
+  ...new Set(marketingOrigins(env).map((origin) => new URL(origin).hostname)),
+];
 
 const repoPath = (relative: string) =>
   fileURLToPath(new URL(`../../../../${relative}`, import.meta.url));
@@ -184,12 +192,9 @@ export const LINK_RATE_LIMIT = {
   simple: { limit: 120, period: 60 as const },
 };
 
-/** The pipeline Worker's public origin, for links in webhook payloads (none yet on prod). */
-export const pipelinePublicUrl = (env: EnvironmentConfig): string => {
-  if (env.account === 'prod') return `https://${domainsFor(env).app}`;
-  const host = accountOf(env).cloudflare.workersDevSubdomain;
-  return host ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev` : '';
-};
+// The pipeline Worker's public origin lives in config.ts (the marketing site's CSP needs it
+// too); re-exported here, where its callers look for it.
+export { pipelinePublicUrl } from '../config.ts';
 
 /**
  * The pipeline Worker's custom domain: prod only (a nonprod Worker cannot use the prod zone).
@@ -225,6 +230,17 @@ export const PipelineWorker = (
     // Encrypts webhook signing secrets at rest. Minted once and kept in Alchemy's state, so
     // redeploys keep it; replacing it would make every stored secret unreadable.
     const webhookKek = yield* Random('WebhookKek', { bytes: 32 });
+
+    // Bots must not start free crawls (Bob, 2026-12-11): the marketing form shows this widget
+    // and the Worker checks each token with its secret before recording a request.
+    const freeCrawlTurnstile = yield* Cloudflare.Turnstile.Widget(
+      'FreeCrawlTurnstile',
+      {
+        name: `${prefix}-free-crawl`,
+        domains: turnstileDomains(env),
+        mode: 'managed',
+      }
+    );
 
     // Customer data stays in env.jurisdiction where one is set (config.ts).
     const where = env.jurisdiction
@@ -302,6 +318,10 @@ export const PipelineWorker = (
         // The customer dashboard (platform/dashboard.ts) answers every other path.
         ...(dashboard ? { DASHBOARD: dashboard } : {}),
         PUBLIC_URL: pipelinePublicUrl(env),
+        // The marketing site may start a free crawl here (workers/pipeline freecrawl.ts).
+        MARKETING_ORIGINS: marketingOrigins(env).join(','),
+        TURNSTILE_SITE_KEY: freeCrawlTurnstile.sitekey,
+        TURNSTILE_SECRET_KEY: freeCrawlTurnstile.secret,
         // Customer notices (workers/pipeline notify.ts): only where a sending domain exists.
         ...(env.customerEmail
           ? {

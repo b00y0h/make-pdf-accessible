@@ -319,6 +319,17 @@ export const apiOrigin = (env: EnvironmentConfig) =>
     : workersDevOrigin(env, 'api');
 
 /** The marketing site's origins, which may call the API's public routes (CORS). */
+/**
+ * The pipeline Worker's public origin: the app (sign-in, dashboard, checkout, the jobs API)
+ * and the marketing site's free crawls. Empty in nonprod until the account's workers.dev
+ * subdomain is recorded.
+ */
+export const pipelinePublicUrl = (env: EnvironmentConfig): string => {
+  if (env.account === 'prod') return `https://${domainsFor(env).app}`;
+  const host = accountOf(env).cloudflare.workersDevSubdomain;
+  return host ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev` : '';
+};
+
 export const marketingOrigins = (env: EnvironmentConfig): string[] =>
   env.account === 'prod'
     ? domainsFor(env).marketingAliases.map((host) => `https://${host}`)

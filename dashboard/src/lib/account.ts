@@ -216,6 +216,12 @@ export const accountApi = {
   billing: () => call<Billing>('/v1/billing'),
   billingPortal: () =>
     call<{ url: string }>('/v1/billing/portal', { method: 'POST' }),
+  /** A Stripe Checkout link that puts this organization on a self-serve plan. */
+  upgrade: (plan = 'starter', interval: 'month' | 'year' = 'month') =>
+    call<{ url: string }>('/v1/billing/upgrade', {
+      method: 'POST',
+      ...json({ plan, interval }),
+    }),
 
   apiKeys: () => call<{ keys: ApiKey[]; scopes: string[] }>('/v1/api-keys'),
   createApiKey: (input: {

@@ -83,6 +83,9 @@ describe('pipeline proxy', () => {
     expect(isAllowedPipelinePath('DELETE', `v1/api-keys/${SITE}`)).toBe(false);
     expect(isAllowedPipelinePath('GET', 'v1/billing')).toBe(true);
     expect(isAllowedPipelinePath('POST', 'v1/billing/portal')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/billing/upgrade')).toBe(true);
+    expect(isAllowedPipelinePath('GET', 'v1/billing/upgrade')).toBe(false);
+    expect(isAllowedPipelinePath('POST', 'v1/billing/start')).toBe(false);
     expect(isAllowedPipelinePath('POST', 'v1/billing/webhook')).toBe(false);
     const t = `v1/tenants/${SITE}`;
     expect(isAllowedPipelinePath('GET', t)).toBe(true);
