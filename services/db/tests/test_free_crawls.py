@@ -24,7 +24,7 @@ def _request(app: Engine, host: str, ip: str, verify: str) -> uuid.UUID:
     """What POST /v1/public/free-crawls does: a request with no tenant yet."""
     with app.begin() as conn:
         _setting(conn, "app.free_crawl_verify", verify)
-        return conn.execute(
+        row_id: uuid.UUID = conn.execute(
             text(
                 "INSERT INTO free_crawls (site_url, host, email, ip_sha256,"
                 " verify_token_sha256)"
@@ -33,10 +33,11 @@ def _request(app: Engine, host: str, ip: str, verify: str) -> uuid.UUID:
             ),
             {"u": f"https://{host}", "h": host, "ip": ip, "v": verify},
         ).scalar_one()
+        return row_id
 
 
 def _verify(app: Engine, verify: str, claim: str) -> uuid.UUID:
-    """What POST /v1/public/free-crawls/verify does: tenant, site, crawl, then the row."""
+    """What pressing Start on /free-crawl/verify does: tenant, site, crawl, then the row."""
     tenant_id = uuid.uuid4()
     with tenant_transaction(app, tenant_id) as conn:
         _setting(conn, "app.free_crawl_verify", verify)
