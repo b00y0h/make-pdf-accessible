@@ -54,7 +54,7 @@ const ALLOWED: Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', RegExp[]> = {
     new RegExp(`^v1/review/${UUID}$`),
     /^v1\/api-keys$/,
     new RegExp(`^v1/api-keys/${UUID}/revoke$`),
-    /^v1\/billing\/portal$/,
+    /^v1\/billing\/(portal|upgrade)$/,
     new RegExp(`^${TENANT}/(domains|sso)$`),
     new RegExp(`^${TENANT}/domains/${DOMAIN}/verify$`),
     /^v1\/jobs$/,

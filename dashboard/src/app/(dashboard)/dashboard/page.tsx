@@ -12,7 +12,9 @@ import {
 } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { JobTable } from '@/components/jobs/JobTable';
+import { ActiveCrawls } from '@/components/overview/ActiveCrawls';
 import { SiteSummary } from '@/components/overview/SiteSummary';
+import { UpgradePrompt } from '@/components/overview/UpgradePrompt';
 import { inventoryApi } from '@/lib/inventory';
 import { type Job, isDone, jobsApi } from '@/lib/jobs';
 
@@ -75,6 +77,11 @@ export default function DashboardPage() {
           </Button>
         </div>
       </div>
+
+      {siteList.length > 0 && <ActiveCrawls sites={siteList.slice(0, 20)} />}
+      {siteList.length > 0 && (
+        <UpgradePrompt sites={siteList.slice(0, SITES_SHOWN)} />
+      )}
 
       <section aria-labelledby="sites-heading" className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">

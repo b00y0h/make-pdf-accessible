@@ -22,6 +22,7 @@ import { resendable, throughRestarts } from './restarts.ts';
 import type { Env } from './env.ts';
 import { ensureOk, errorCodeOf, errorMessageOf } from './pipeline.ts';
 import { deliveriesFor, publicBase, sendAttempts } from './webhooks.ts';
+import { notifyFreeCrawlReady } from './freecrawl.ts';
 
 export interface CrawlParams {
   tenantId: string;
@@ -80,6 +81,11 @@ export interface CrawlDeps {
   triage(after: string | null, limit: number): Promise<TriageAnswer>;
   /** Sends `inventory.drift` when the crawl found changes; the deliveries queued. */
   announce(): Promise<number>;
+  /**
+   * After a completed crawl: tells the visitor of a free crawl (freecrawl.ts) that the
+   * inventory is ready. True when an e-mail went out. Optional so tests can leave it out.
+   */
+  ready?(): Promise<boolean>;
 }
 
 export interface CrawlOutcome {
@@ -130,6 +136,14 @@ export async function runCrawl(
   } catch (error) {
     // The crawl is complete either way; only the receivers miss this one.
     console.error('inventory.drift failed', error);
+  }
+  if (deps.ready) {
+    // The last step, so instances already running when this shipped simply run it too.
+    try {
+      await step.do('free crawl ready', BATCH_STEP, () => deps.ready!());
+    } catch (error) {
+      console.error('free crawl ready notice failed', error);
+    }
   }
   return { status, batches, triaged, drift };
 }
@@ -282,6 +296,7 @@ export class CrawlWorkflow extends WorkflowEntrypoint<Env, CrawlParams> {
         await sendAttempts(env, sends);
         return sends.length;
       },
+      ready: () => notifyFreeCrawlReady(env, tenantId, crawlId),
       async fail(code, message) {
         console.error(`crawl ${crawlId} failed: ${code} ${message ?? ''}`);
         await withTenant(env, tenantId, (tx) =>

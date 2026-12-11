@@ -2,14 +2,15 @@
 
 import Link from 'next/link';
 import { FormEvent, useId, useState } from 'react';
-import { Button } from '@/components/Button';
+import { Button, ButtonLink } from '@/components/Button';
 import { FormField, inputClass } from '@/components/FormField';
+import { freeCrawlBase } from '@/content/site';
 import { postJson } from '@/lib/api';
 
 type State =
   | { kind: 'idle' }
   | { kind: 'submitting' }
-  | { kind: 'done'; email: string }
+  | { kind: 'done'; email: string; claimUrl: string | null }
   | { kind: 'error'; message: string };
 
 const INSTITUTION_TYPES = [
@@ -37,6 +38,28 @@ function normalizeUrl(value: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Start the crawl itself where the app is live (freeCrawlBase), and return the link that
+ * lets the visitor create an account and watch it. Null when it could not start: the
+ * report request above still went through, so the visitor is not told of a failure.
+ */
+async function startCrawl(
+  site: string,
+  email: string,
+  institutionType: string
+): Promise<string | null> {
+  const base = freeCrawlBase();
+  if (!base) return null;
+  const crawl = await postJson<{ claim_url: string }>(
+    '/v1/public/free-crawls',
+    { site_url: site, email, institution_type: institutionType, consent: true },
+    base
+  );
+  return crawl.ok && /^https?:\/\//.test(crawl.data.claim_url)
+    ? crawl.data.claim_url
+    : null;
 }
 
 export function SiteReportForm() {
@@ -74,7 +97,7 @@ export function SiteReportForm() {
     }
     if (honeypot) {
       // Bots fill hidden fields; humans never see this one. Pretend success without a request.
-      setState({ kind: 'done', email });
+      setState({ kind: 'done', email, claimUrl: null });
       return;
     }
 
@@ -90,7 +113,11 @@ export function SiteReportForm() {
       }
     );
     if (result.ok) {
-      setState({ kind: 'done', email });
+      setState({
+        kind: 'done',
+        email,
+        claimUrl: await startCrawl(site!, email, institutionType),
+      });
       return;
     }
     if (result.status === 429) {
@@ -113,19 +140,40 @@ export function SiteReportForm() {
         <h3 className="font-display text-[1.5rem] font-medium leading-tight">
           We are crawling your site
         </h3>
-        <p className="mt-2">
-          Your report will arrive at <strong>{state.email}</strong> within two
-          hours. It lists every PDF we found, how many pages, which ones look
-          scanned or untagged, and an estimated cost for each path. We keep only
-          the metadata needed for the report.
-        </p>
-        <p className="mt-4">
-          Want them fixed, not just counted?{' '}
-          <Link href="/pilot/" className="text-link font-semibold">
-            Join the pilot
-          </Link>
-          .
-        </p>
+        {state.claimUrl ? (
+          <>
+            <p className="mt-2">
+              Create a free account to watch it live: the PDFs we find, then a
+              plan that sorts each one into fix, convert, retire or leave alone,
+              with an estimated cost. No credit card.
+            </p>
+            <p className="mt-5">
+              <ButtonLink href={state.claimUrl}>
+                Create your free account and watch the crawl
+              </ButtonLink>
+            </p>
+            <p className="mt-4 text-[0.9375rem] text-muted">
+              We also sent this link to <strong>{state.email}</strong>, and we
+              will e-mail you again when the inventory is ready.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="mt-2">
+              Your report will arrive at <strong>{state.email}</strong> within
+              two hours. It lists every PDF we found, how many pages, which ones
+              look scanned or untagged, and an estimated cost for each path. We
+              keep only the metadata needed for the report.
+            </p>
+            <p className="mt-4">
+              Want them fixed, not just counted?{' '}
+              <Link href="/pilot/" className="text-link font-semibold">
+                Join the pilot
+              </Link>
+              .
+            </p>
+          </>
+        )}
       </div>
     );
   }

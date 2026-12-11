@@ -130,6 +130,11 @@ export interface Env {
   DASHBOARD_URL?: string;
   /** This Worker's public base URL, for links in webhook payloads. */
   PUBLIC_URL?: string;
+  /**
+   * Comma-separated origins of the marketing site, which may start a free crawl
+   * (freecrawl.ts, CORS). Unset: no browser origin may (locally any localhost may).
+   */
+  MARKETING_ORIGINS?: string;
   /** Customer notices (notify.ts): the Email Sending binding and its sender, prod only. */
   EMAIL?: SendEmail;
   EMAIL_FROM?: string;

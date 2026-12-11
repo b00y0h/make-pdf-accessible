@@ -5,8 +5,15 @@
 //   POST /v1/billing/webhook                                  Stripe events (signed)
 //   GET  /v1/billing                                          the tenant's plan and usage
 //   POST /v1/billing/portal                                   a Stripe customer portal link
+//   POST /v1/billing/upgrade {plan?, interval?}               signed in, billing:manage: a
+//                                                             Checkout link that puts the
+//                                                             caller's own tenant on a plan
 //   GET  /v1/billing/run-now/done?job=...                     public: after paying to run a
 //                                                             waiting job now (jobqueue.ts)
+//
+// An existing tenant (a free account, often a claimed free crawl: freecrawl.ts) upgrades
+// through /upgrade instead: its Checkout Session names the tenant in client_reference_id and
+// metadata, and the webhook attaches the subscription to that tenant rather than creating one.
 //
 // The marketing site's Starter button links to /start. Stripe Checkout takes the payment
 // before the buyer has an account, so the webhook creates the tenant (plan `starter`, no
@@ -169,6 +176,111 @@ export function checkoutParams(
     metadata: { plan: planName, interval },
     subscription_data: { metadata: { plan: planName } },
   };
+}
+
+/**
+ * The Checkout Session parameters for upgrading tenant `tenantId`, already set up: no
+ * organization field, back to the dashboard's billing page afterwards.
+ */
+export function upgradeParams(
+  plan: PlanPrices,
+  planName: string,
+  interval: Interval,
+  prices: Record<string, string>,
+  tenantId: string,
+  returnUrl: string,
+  customer: string | null
+) {
+  const { custom_fields: _ignored, ...params } = checkoutParams(
+    plan,
+    planName,
+    interval,
+    prices,
+    '',
+    `${returnUrl}?upgrade=cancelled`
+  );
+  return {
+    ...params,
+    success_url: `${returnUrl}?upgrade=done`,
+    client_reference_id: tenantId,
+    ...(customer ? { customer } : {}),
+    metadata: { plan: planName, interval, tenant_id: tenantId },
+    subscription_data: { metadata: { plan: planName, tenant_id: tenantId } },
+  };
+}
+
+/** Subscription statuses that still hold a plan: change it in the portal, not a new one. */
+const LIVE_SUBSCRIPTION = new Set(['active', 'trialing', 'past_due', 'unpaid']);
+
+async function upgrade(request: Request, env: Env): Promise<Response> {
+  const call = stripeApi(env);
+  const principal = await authenticate(request, env);
+  requirePermission(principal, 'billing:manage');
+  const body = (await request.json().catch(() => ({}))) as Record<
+    string,
+    unknown
+  >;
+  const planName = typeof body.plan === 'string' ? body.plan : 'starter';
+  const plan = SELF_SERVE[planName];
+  if (!plan) {
+    throw new HttpError(
+      400,
+      'UNKNOWN_PLAN',
+      `${planName} is not sold online; contact sales`
+    );
+  }
+  const interval = (
+    typeof body.interval === 'string' ? body.interval : 'month'
+  ) as Interval;
+  if (interval !== 'month' && interval !== 'year') {
+    throw new HttpError(400, 'INVALID_INTERVAL', 'interval: month or year');
+  }
+  const rows = await withTenant(env, principal.tenantId, (tx) =>
+    tx.query<{
+      plan: string;
+      stripe_customer_id: string | null;
+      status: string | null;
+    }>(
+      `SELECT t.plan, b.stripe_customer_id, b.status
+         FROM tenants t LEFT JOIN billing_accounts b ON b.tenant_id = t.id
+        WHERE t.id = $1`,
+      [principal.tenantId]
+    )
+  );
+  const row = rows[0];
+  if (!row) throw new HttpError(404, 'NOT_FOUND', 'no such tenant');
+  if (row.stripe_customer_id && LIVE_SUBSCRIPTION.has(row.status ?? '')) {
+    throw new HttpError(
+      409,
+      'ALREADY_SUBSCRIBED',
+      'this organization already has a plan; change it from the billing portal'
+    );
+  }
+  if (row.plan !== 'free' && !row.stripe_customer_id) {
+    throw new HttpError(
+      409,
+      'INVOICED',
+      'this organization is billed by invoice; contact us to change its plan'
+    );
+  }
+  const prices = await priceIdsFor(call, [
+    plan.base[interval],
+    plan.overage[interval],
+  ]);
+  const session = await call<{ url: string }>(
+    'POST',
+    '/v1/checkout/sessions',
+    upgradeParams(
+      plan,
+      planName,
+      interval,
+      prices,
+      principal.tenantId,
+      `${baseUrl(env, request)}/settings/billing`,
+      row.stripe_customer_id
+    )
+  );
+  return json({ url: session.url });
 }
 
 async function start(request: Request, env: Env): Promise<Response> {
@@ -378,6 +490,55 @@ async function applySubscription(
   );
 }
 
+/**
+ * The tenant an upgrade's Checkout Session names (upgradeParams). Only this Worker creates
+ * sessions with that metadata, and the webhook is signed, so the id can be trusted.
+ */
+export function upgradeTenantOf(
+  session: Record<string, unknown>
+): string | null {
+  const metadata = (session.metadata ?? {}) as Record<string, string>;
+  const id = metadata.tenant_id ?? session.client_reference_id;
+  return typeof id === 'string' && isUuid(id) ? id : null;
+}
+
+/** checkout.session.completed for an upgrade: the subscription joins the tenant it names. */
+async function attach(
+  env: Env,
+  call: StripeCall,
+  tenantId: string,
+  customer: string,
+  subscriptionId: string,
+  session: Record<string, unknown>
+): Promise<string | null> {
+  const sub = await call<Subscription>(
+    'GET',
+    `/v1/subscriptions/${encodeURIComponent(subscriptionId)}`
+  );
+  const details = (session.customer_details ?? {}) as { email?: string };
+  return withTenant(env, tenantId, async (tx) => {
+    const found = await tx.query('SELECT 1 FROM tenants WHERE id = $1', [
+      tenantId,
+    ]);
+    if (!found.length) {
+      console.error('upgrade for a tenant that is gone', tenantId);
+      return null;
+    }
+    // A tenant that had a plan before keeps one billing account: the new customer and
+    // subscription replace the old ones, and the allowance year starts again.
+    await tx.query(
+      `INSERT INTO billing_accounts (tenant_id, stripe_customer_id, buyer_email, claimed_at)
+       VALUES ($1, $2, $3, now())
+       ON CONFLICT (tenant_id) DO UPDATE
+         SET stripe_customer_id = EXCLUDED.stripe_customer_id,
+             stripe_subscription_id = NULL, allowance_start = now(), pages_used = 0`,
+      [tenantId, customer, details.email ?? null]
+    );
+    await applySubscription(tx, tenantId, sub);
+    return tenantId;
+  });
+}
+
 /** checkout.session.completed: create the tenant the buyer paid for (once per customer). */
 async function provision(
   env: Env,
@@ -389,6 +550,8 @@ async function provision(
   const subscriptionId =
     typeof session.subscription === 'string' ? session.subscription : '';
   if (!customer || !subscriptionId) return null;
+  const named = upgradeTenantOf(session);
+  if (named) return attach(env, call, named, customer, subscriptionId, session);
   const existing = await tenantForCustomer(env, customer);
   if (existing) return existing;
 
@@ -725,6 +888,9 @@ export async function handleBilling(
     }
     if (pathname === '/v1/billing/portal' && request.method === 'POST') {
       return await portal(request, env);
+    }
+    if (pathname === '/v1/billing/upgrade' && request.method === 'POST') {
+      return await upgrade(request, env);
     }
   } catch (error) {
     if (error instanceof StripeError) {

@@ -18,10 +18,11 @@ async function readMessage(response: Response): Promise<string> {
 
 export async function postJson<T>(
   path: string,
-  payload: unknown
+  payload: unknown,
+  base: string = SITE.apiBaseUrl
 ): Promise<ApiResult<T>> {
   try {
-    const response = await fetch(`${SITE.apiBaseUrl}${path}`, {
+    const response = await fetch(`${base}${path}`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

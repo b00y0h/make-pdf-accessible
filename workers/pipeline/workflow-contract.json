@@ -48,6 +48,7 @@
     "steps": [
       "do: announce drift",
       "do: batch *",
+      "do: free crawl ready",
       "do: mark failed",
       "do: triage *"
     ],

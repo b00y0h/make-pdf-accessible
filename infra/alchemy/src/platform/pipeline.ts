@@ -24,13 +24,14 @@ import { Random } from 'alchemy/Random';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import {
-  accountOf,
   awsSliceNames,
   domainsFor,
   type EnvironmentConfig,
   namePrefix,
   r2BucketNames,
   ROOT_DOMAIN,
+  marketingOrigins,
+  pipelinePublicUrl,
   rolesAnywhereRuntime,
 } from '../config.ts';
 import { COMPATIBILITY_DATE } from './marketing.ts';
@@ -184,12 +185,9 @@ export const LINK_RATE_LIMIT = {
   simple: { limit: 120, period: 60 as const },
 };
 
-/** The pipeline Worker's public origin, for links in webhook payloads (none yet on prod). */
-export const pipelinePublicUrl = (env: EnvironmentConfig): string => {
-  if (env.account === 'prod') return `https://${domainsFor(env).app}`;
-  const host = accountOf(env).cloudflare.workersDevSubdomain;
-  return host ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev` : '';
-};
+// The pipeline Worker's public origin lives in config.ts (the marketing site's CSP needs it
+// too); re-exported here, where its callers look for it.
+export { pipelinePublicUrl } from '../config.ts';
 
 /**
  * The pipeline Worker's custom domain: prod only (a nonprod Worker cannot use the prod zone).
@@ -302,6 +300,8 @@ export const PipelineWorker = (
         // The customer dashboard (platform/dashboard.ts) answers every other path.
         ...(dashboard ? { DASHBOARD: dashboard } : {}),
         PUBLIC_URL: pipelinePublicUrl(env),
+        // The marketing site may start a free crawl here (workers/pipeline freecrawl.ts).
+        MARKETING_ORIGINS: marketingOrigins(env).join(','),
         // Customer notices (workers/pipeline notify.ts): only where a sending domain exists.
         ...(env.customerEmail
           ? {

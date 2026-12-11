@@ -10,27 +10,36 @@
 //   - `_headers`: the security headers of the CloudFront response headers policy, generated per
 //     environment because the CSP names the environment's API origin
 //   - prod's `www` host 301-redirects to the apex through a zone redirect rule
-import { existsSync } from "node:fs";
-import * as Cloudflare from "@alchemy.run/cloudflare";
-import * as Effect from "effect/Effect";
+import { existsSync } from 'node:fs';
+import * as Cloudflare from '@alchemy.run/cloudflare';
+import * as Effect from 'effect/Effect';
 import {
   apiOrigin,
   domainsFor,
   type EnvironmentConfig,
   namePrefix,
+  pipelinePublicUrl,
   publicUploadOrigin,
   ROOT_DOMAIN,
-} from "../config.ts";
-import { contentSecurityPolicy, headersFile } from "../constructs/security-headers.ts";
+} from '../config.ts';
+import {
+  contentSecurityPolicy,
+  headersFile,
+} from '../constructs/security-headers.ts';
 
 /** Pinned so a deploy never changes runtime behaviour by itself. */
-export const COMPATIBILITY_DATE = "2026-12-01";
+export const COMPATIBILITY_DATE = '2026-12-01';
 
 export const marketingCsp = (env: EnvironmentConfig) =>
   contentSecurityPolicy({
     apiOrigin: apiOrigin(env),
-    // The free PDF check PUTs the file straight to R2 with a URL the API presigned.
-    extraConnectSrc: [publicUploadOrigin(env), ...env.marketingCsp.connectSrc],
+    // The free PDF check PUTs the file straight to R2 with a URL the API presigned; the free
+    // report starts its crawl on the app (workers/pipeline freecrawl.ts).
+    extraConnectSrc: [
+      publicUploadOrigin(env),
+      ...(pipelinePublicUrl(env) ? [pipelinePublicUrl(env)] : []),
+      ...env.marketingCsp.connectSrc,
+    ],
     extraFrameSrc: env.marketingCsp.frameSrc,
     extraScriptSrc: env.marketingCsp.scriptSrc,
   });
@@ -42,7 +51,7 @@ export const marketingCsp = (env: EnvironmentConfig) =>
  * in the nonprod account.
  */
 export const marketingDomain = (env: EnvironmentConfig) => {
-  if (env.account !== "prod") return undefined;
+  if (env.account !== 'prod') return undefined;
   const domains = domainsFor(env);
   return {
     name: domains.root,
@@ -57,22 +66,25 @@ export const MarketingSite = (env: EnvironmentConfig, siteDirectory: string) =>
     if (!existsSync(`${siteDirectory}/index.html`)) {
       return yield* Effect.die(
         new Error(
-          `No static export at ${siteDirectory}. Build it first: pnpm --filter mpa-marketing build (from the repository root).`,
-        ),
+          `No static export at ${siteDirectory}. Build it first: pnpm --filter mpa-marketing build (from the repository root).`
+        )
       );
     }
-    return yield* Cloudflare.Worker("MarketingSite", {
+    return yield* Cloudflare.Worker('MarketingSite', {
       name: `${namePrefix(env)}-marketing`,
       assets: {
         directory: siteDirectory,
-        htmlHandling: "force-trailing-slash",
-        notFoundHandling: "404-page",
+        htmlHandling: 'force-trailing-slash',
+        notFoundHandling: '404-page',
         headers: headersFile(marketingCsp(env)),
       },
       domain: marketingDomain(env),
       // Non-production serves on workers.dev (see marketingDomain).
-      workersDev: env.name !== "prod",
+      workersDev: env.name !== 'prod',
       compatibility: { date: COMPATIBILITY_DATE },
-      observability: { enabled: true, logs: { enabled: true, invocationLogs: true } },
+      observability: {
+        enabled: true,
+        logs: { enabled: true, invocationLogs: true },
+      },
     });
   });

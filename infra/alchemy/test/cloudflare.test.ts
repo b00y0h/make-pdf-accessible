@@ -89,11 +89,14 @@ describe('marketing Worker (Deployment Spec 11)', () => {
     );
     expect(file).toContain(
       "connect-src 'self' https://pdf-accessibility-staging-api.pdf-accessible-nonprod.workers.dev " +
-        'https://pdf-accessibility-staging-public.8bdf17844823b3a670768deba26d5021.r2.cloudflarestorage.com'
+        'https://pdf-accessibility-staging-public.8bdf17844823b3a670768deba26d5021.r2.cloudflarestorage.com ' +
+        'https://pdf-accessibility-staging-pipeline.pdf-accessible-nonprod.workers.dev'
     );
     expect(headersFile(marketingCsp(ENVIRONMENTS.prod))).toContain(
       "connect-src 'self' https://api.makepdfaccessible.com " +
         'https://pdf-accessibility-prod-public.d752af9db393a2e9fac43f60af3edcf8.r2.cloudflarestorage.com ' +
+        // The free report starts its crawl on the app.
+        'https://app.makepdfaccessible.com ' +
         'https://cloudflareinsights.com'
     );
     // Cloudflare Web Analytics runs in prod only.
