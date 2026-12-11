@@ -7,8 +7,9 @@ the crawl has shown what needs work.
 ## The journey
 
 1. **Marketing form** (`apps/marketing` `SiteReportForm`). Where the app is live (the build's
-   `NEXT_PUBLIC_CHECKOUT_BASE_URL`, the pipeline Worker's origin), the form reads
-   `GET /v1/public/free-crawls/config` for the Turnstile site key, shows the widget, and sends
+   `NEXT_PUBLIC_CHECKOUT_BASE_URL`, the pipeline Worker's origin), the form's first focus loads
+   `FreeCrawl.tsx`, which reads `GET /v1/public/free-crawls/config` for the Turnstile site key
+   and loads the widget (so pages carry none of this code until then), and sends
    `POST /v1/public/free-crawls` with its token. Errors (bad e-mail, limits) show on the form.
    The lead then goes to `POST /v1/public/site-report` on the API (CRM, lead alert), and the
    form says **Check your e-mail to start the crawl**. Without the app URL (prod today) the

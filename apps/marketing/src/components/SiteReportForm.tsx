@@ -1,10 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useEffect, useId, useState } from 'react';
-import { Button, ButtonLink } from '@/components/Button';
+import { FormEvent, useId, useRef, useState } from 'react';
+import { Button } from '@/components/Button';
 import { FormField, inputClass } from '@/components/FormField';
-import { Turnstile } from '@/components/Turnstile';
 import { freeCrawlBase } from '@/content/site';
 import { postJson } from '@/lib/api';
 
@@ -17,8 +16,7 @@ type State =
   | { kind: 'done'; email: string }
   | { kind: 'error'; message: string };
 
-/** The free crawl's settings from the app: Turnstile's site key (null where none, locally). */
-type CrawlConfig = { turnstile_site_key: string | null };
+type FreeCrawl = typeof import('@/components/FreeCrawl');
 
 const INSTITUTION_TYPES = [
   'Public university or college',
@@ -51,28 +49,19 @@ export function SiteReportForm() {
   const id = useId();
   const base = freeCrawlBase();
   const [state, setState] = useState<State>({ kind: 'idle' });
-  const [config, setConfig] = useState<CrawlConfig | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [resetKey, setResetKey] = useState(0);
+  const [siteKey, setSiteKey] = useState<string | null>(null);
+  const prepared = useRef(false);
+  const freeCrawl = useRef<FreeCrawl | null>(null);
 
-  useEffect(() => {
-    if (!base) return;
-    let cancelled = false;
-    fetch(`${base}/v1/public/free-crawls/config`, {
-      headers: { Accept: 'application/json' },
-    })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body: CrawlConfig | null) => {
-        if (!cancelled) setConfig(body ?? { turnstile_site_key: null });
-      })
-      .catch(() => {
-        if (!cancelled) setConfig({ turnstile_site_key: null });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [base]);
-  const siteKey = config?.turnstile_site_key ?? null;
+  // Where the app is live, the first focus in the form loads the free crawl's code and the
+  // Turnstile widget (FreeCrawl.tsx).
+  function prepare() {
+    if (!base || prepared.current) return;
+    prepared.current = true;
+    void import('@/components/FreeCrawl')
+      .then((m) => m.prepareFreeCrawl(base))
+      .then(setSiteKey);
+  }
   const [errors, setErrors] = useState<{
     site?: string;
     email?: string;
@@ -88,6 +77,7 @@ export function SiteReportForm() {
     const institutionType = String(data.get('institution_type') ?? '');
     const consent = data.get('consent') === 'on';
     const honeypot = String(data.get('company_website') ?? '');
+    const token = String(data.get('cf-turnstile-response') ?? '');
 
     const next: typeof errors = {};
     if (!site)
@@ -108,14 +98,6 @@ export function SiteReportForm() {
       setState({ kind: 'done', email });
       return;
     }
-    if (base && siteKey && !token) {
-      setState({
-        kind: 'error',
-        message:
-          'Please wait for the check above the button to finish, then send the form again.',
-      });
-      return;
-    }
 
     setState({ kind: 'submitting' });
     const lead = {
@@ -128,30 +110,23 @@ export function SiteReportForm() {
     if (base) {
       // The crawl request first: its checks (Turnstile, e-mail, limits) decide what the
       // visitor sees. The lead then goes to the API for the CRM, whatever it answers.
-      const crawl = await postJson<{ verify_url?: string }>(
-        '/v1/public/free-crawls',
-        {
-          site_url: site,
-          email,
-          institution_type: institutionType,
-          consent: true,
-          turnstile_token: token ?? '',
-        },
-        base
-      );
-      // Each token is good for one check.
-      setResetKey((n) => n + 1);
+      freeCrawl.current = await import('@/components/FreeCrawl');
+      const crawl = await freeCrawl.current.requestFreeCrawl(base, siteKey, {
+        site_url: site,
+        email,
+        institution_type: institutionType,
+        consent: true,
+        turnstile_token: token,
+      });
       if (!crawl.ok) {
         setState({ kind: 'error', message: crawl.message });
         return;
       }
       await postJson('/v1/public/site-report', lead);
-      const verifyUrl = crawl.data?.verify_url;
       setState({
         kind: 'verify',
         email,
-        verifyUrl:
-          verifyUrl && /^https?:\/\//.test(verifyUrl) ? verifyUrl : null,
+        verifyUrl: crawl.data?.verify_url ?? null,
       });
       return;
     }
@@ -174,32 +149,9 @@ export function SiteReportForm() {
     setState({ kind: 'error', message: result.message });
   }
 
-  if (state.kind === 'verify') {
-    return (
-      <div
-        className="rounded-sm border-l-4 border-accent bg-tint p-6"
-        role="status"
-      >
-        <h3 className="font-display text-[1.5rem] font-medium leading-tight">
-          Check your e-mail to start the crawl
-        </h3>
-        <p className="mt-2">
-          We sent a link to <strong>{state.email}</strong>. Open it and press
-          Start: the crawl begins then, and you can create a free account to
-          watch it live. The link works for 24 hours.
-        </p>
-        <p className="mt-4 text-[0.9375rem] text-muted">
-          Nothing there in a few minutes? Check your spam folder, or email us.
-        </p>
-        {state.verifyUrl ? (
-          <p className="mt-5">
-            <ButtonLink href={state.verifyUrl}>
-              Test build: open the link here
-            </ButtonLink>
-          </p>
-        ) : null}
-      </div>
-    );
+  const Sent = freeCrawl.current?.CrawlEmailSent;
+  if (state.kind === 'verify' && Sent) {
+    return <Sent email={state.email} verifyUrl={state.verifyUrl} />;
   }
 
   if (state.kind === 'done') {
@@ -231,6 +183,7 @@ export function SiteReportForm() {
   return (
     <form
       onSubmit={onSubmit}
+      onFocus={prepare}
       noValidate
       className="space-y-5"
       aria-describedby={`${id}-intro`}
@@ -323,7 +276,11 @@ export function SiteReportForm() {
       ) : null}
 
       {siteKey ? (
-        <Turnstile siteKey={siteKey} onToken={setToken} resetKey={resetKey} />
+        <div
+          className="cf-turnstile min-h-[65px]"
+          data-sitekey={siteKey}
+          data-action="free-crawl"
+        />
       ) : null}
 
       {state.kind === 'error' ? (
