@@ -101,9 +101,16 @@ describe('marketing Worker (Deployment Spec 11)', () => {
     );
     // Cloudflare Web Analytics runs in prod only.
     expect(headersFile(marketingCsp(ENVIRONMENTS.prod))).toContain(
-      "script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com"
+      "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://static.cloudflareinsights.com"
     );
     expect(file).not.toContain('cloudflareinsights');
+    // The free report's Turnstile widget, everywhere.
+    expect(file).toContain(
+      "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com;"
+    );
+    expect(file).toMatch(
+      /frame-src [^;]*https:\/\/challenges\.cloudflare\.com/
+    );
     expect(file).toContain(
       '/_next/static/*\n  Cache-Control: public, max-age=31536000, immutable'
     );

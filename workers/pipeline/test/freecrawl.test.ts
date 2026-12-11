@@ -2,16 +2,26 @@ import { describe, expect, it } from 'vitest';
 import { HttpError } from '../src/api.ts';
 import { type BatchAnswer, runCrawl } from '../src/crawl.ts';
 import {
+  checkTurnstile,
   claimToken,
   claimUrl,
   corsHeaders,
+  handleFreeCrawls,
   inviteMail,
+  isDisposableEmail,
   isFreeCrawlPath,
+  newToken,
   normalizeSite,
   parseFreeCrawl,
   readyMail,
+  TURNSTILE_VERIFY_URL,
+  verifyMail,
+  verifyPage,
+  verifyUrl,
   visitorKey,
 } from '../src/freecrawl.ts';
+import type { Env } from '../src/env.ts';
+import { FREE_CRAWL_MAX_PAGES } from '../src/limits.ts';
 import { SELF_SERVE, upgradeParams, upgradeTenantOf } from '../src/billing.ts';
 import { isUuid } from '../src/keys.ts';
 
@@ -49,12 +59,14 @@ describe('the free crawl request', () => {
       email: ' Web@Example.EDU ',
       consent: true,
       institution_type: 'Community college',
+      turnstile_token: ' tok ',
     });
     expect(ok).toEqual({
       siteUrl: 'https://example.edu',
       host: 'example.edu',
       email: 'web@example.edu',
       institutionType: 'Community college',
+      turnstileToken: 'tok',
     });
     const fails = (body: unknown) => {
       try {
@@ -74,11 +86,170 @@ describe('the free crawl request', () => {
       'CONSENT_REQUIRED'
     );
     expect(fails(null)).toBe('INVALID_SITE');
+    expect(
+      fails({ site_url: 'x.edu', email: 'me@mailinator.com', consent: true })
+    ).toBe('DISPOSABLE_EMAIL');
   });
 
-  it('is served on one public path', () => {
+  it('refuses throwaway e-mail domains and the domains under them', () => {
+    expect(isDisposableEmail('a@mailinator.com')).toBe(true);
+    expect(isDisposableEmail('a@MAILINATOR.com')).toBe(true);
+    expect(isDisposableEmail('a@inbox.mailinator.com')).toBe(true);
+    expect(isDisposableEmail('a@guerrillamail.com')).toBe(true);
+    expect(isDisposableEmail('web@example.edu')).toBe(false);
+    expect(isDisposableEmail('someone@gmail.com')).toBe(false);
+    expect(isDisposableEmail('a@com')).toBe(false);
+  });
+
+  it('is served on its public paths only', () => {
     expect(isFreeCrawlPath('/v1/public/free-crawls')).toBe(true);
+    expect(isFreeCrawlPath('/v1/public/free-crawls/config')).toBe(true);
+    expect(isFreeCrawlPath('/free-crawl/verify')).toBe(true);
     expect(isFreeCrawlPath('/v1/public/free-crawls/x')).toBe(false);
+    expect(isFreeCrawlPath('/free-crawl/claim')).toBe(false);
+  });
+
+  it('crawls up to 10,000 pages', () => {
+    expect(FREE_CRAWL_MAX_PAGES).toBe(10_000);
+  });
+});
+
+describe('Turnstile', () => {
+  const answer =
+    (body: unknown, seen: FormData[] = []): typeof fetch =>
+    async (url, init) => {
+      expect(String(url)).toBe(TURNSTILE_VERIFY_URL);
+      seen.push(init!.body as FormData);
+      return new Response(JSON.stringify(body));
+    };
+  const env = { TURNSTILE_SECRET_KEY: 'secret', ENVIRONMENT: 'dev' };
+  const code = async (p: Promise<void>) =>
+    p.then(
+      () => null,
+      (e: HttpError) => e.errorCode
+    );
+
+  it('passes a token Cloudflare accepts, sending the secret and the visitor IP', async () => {
+    const seen: FormData[] = [];
+    await checkTurnstile(
+      env,
+      'tok',
+      '203.0.113.9',
+      answer({ success: true, action: 'free-crawl' }, seen)
+    );
+    expect(seen[0]!.get('secret')).toBe('secret');
+    expect(seen[0]!.get('response')).toBe('tok');
+    expect(seen[0]!.get('remoteip')).toBe('203.0.113.9');
+  });
+
+  it('refuses a missing, failed or other-page token', async () => {
+    expect(
+      await code(checkTurnstile(env, '', null, answer({ success: true })))
+    ).toBe('TURNSTILE_FAILED');
+    expect(
+      await code(checkTurnstile(env, 't', null, answer({ success: false })))
+    ).toBe('TURNSTILE_FAILED');
+    expect(
+      await code(
+        checkTurnstile(
+          env,
+          't',
+          null,
+          answer({ success: true, action: 'login' })
+        )
+      )
+    ).toBe('TURNSTILE_FAILED');
+  });
+
+  it('refuses free crawls on a deployed stage without a secret, skips the check locally', async () => {
+    const never: typeof fetch = async () => {
+      throw new Error('not called');
+    };
+    expect(
+      await code(checkTurnstile({ ENVIRONMENT: 'staging' }, 't', null, never))
+    ).toBe('FREE_CRAWLS_DISABLED');
+    expect(
+      await code(checkTurnstile({ ENVIRONMENT: 'local' }, '', null, never))
+    ).toBeNull();
+  });
+
+  it('says so when Cloudflare cannot be reached', async () => {
+    const down: typeof fetch = async () => {
+      throw new Error('down');
+    };
+    expect(await code(checkTurnstile(env, 't', null, down))).toBe(
+      'TURNSTILE_UNAVAILABLE'
+    );
+  });
+
+  it('serves the site key to the form', async () => {
+    const response = await handleFreeCrawls(
+      new Request('https://app.example/v1/public/free-crawls/config', {
+        headers: { origin: 'https://makepdfaccessible.com' },
+      }),
+      {
+        TURNSTILE_SITE_KEY: '0x4AAA',
+        MARKETING_ORIGINS: 'https://makepdfaccessible.com',
+        ENVIRONMENT: 'prod',
+      } as unknown as Env,
+      {} as ExecutionContext
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('access-control-allow-origin')).toBe(
+      'https://makepdfaccessible.com'
+    );
+    expect(await response.json()).toEqual({
+      turnstile_site_key: '0x4AAA',
+      max_pages: 10_000,
+    });
+  });
+});
+
+describe('the verification link', () => {
+  it('is random, URL safe and 43 characters', () => {
+    const a = newToken();
+    expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(newToken()).not.toBe(a);
+    expect(verifyUrl('https://app', a)).toBe(
+      `https://app/free-crawl/verify?token=${a}`
+    );
+  });
+
+  it('is e-mailed with what the crawl will do', () => {
+    const mail = verifyMail(
+      'web@example.edu',
+      'example.edu',
+      'https://app/v?token=t',
+      'dev'
+    );
+    expect(mail.subject).toBe('[dev] Start your free PDF crawl of example.edu');
+    expect(mail.text).toContain('up to 10,000 pages of your site');
+    expect(mail.html).toContain('href="https://app/v?token=t"');
+  });
+
+  it('opens a page with a Start button, so a mail scanner starts nothing', () => {
+    const html = verifyPage({
+      kind: 'start',
+      host: 'ex<ample>.edu',
+      token: 'abc',
+    });
+    expect(html).toContain('<form method="post" action="/free-crawl/verify">');
+    expect(html).toContain('name="token" value="abc"');
+    expect(html).toContain('ex&#60;ample&#62;.edu');
+    expect(html).not.toContain('<script');
+  });
+
+  it('answers a malformed token without touching the database', async () => {
+    const response = await handleFreeCrawls(
+      new Request('https://app.example/free-crawl/verify?token=nope'),
+      { ENVIRONMENT: 'prod' } as unknown as Env,
+      {} as ExecutionContext
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get('content-security-policy')).toContain(
+      "form-action 'self'"
+    );
+    expect(await response.text()).toContain('This link is not valid');
   });
 });
 

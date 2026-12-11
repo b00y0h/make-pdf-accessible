@@ -8,6 +8,8 @@
 //   Queue       <prefix>-job-events, consumed by the same Worker
 //   Hyperdrive  the environment's Neon branch as app_rw (row-level security applies)
 //   Random      WEBHOOK_KEK, which encrypts webhook signing secrets (workers/pipeline webhooks.ts)
+//   Turnstile   the widget on the marketing site's free crawl form; the Worker checks its tokens
+//               (workers/pipeline freecrawl.ts). Needs Account > Turnstile > Edit on the token.
 //
 // The R2 buckets belong to the platform stack (src/platform/r2.ts) and are bound by name here.
 // The database URLs come from the deploy's environment: `mpa-db app-env` (services/db) derives
@@ -35,6 +37,11 @@ import {
   rolesAnywhereRuntime,
 } from '../config.ts';
 import { COMPATIBILITY_DATE } from './marketing.ts';
+
+/** The hosts the free crawl Turnstile widget runs on: the marketing site's. */
+export const turnstileDomains = (env: EnvironmentConfig): string[] => [
+  ...new Set(marketingOrigins(env).map((origin) => new URL(origin).hostname)),
+];
 
 const repoPath = (relative: string) =>
   fileURLToPath(new URL(`../../../../${relative}`, import.meta.url));
@@ -224,6 +231,17 @@ export const PipelineWorker = (
     // redeploys keep it; replacing it would make every stored secret unreadable.
     const webhookKek = yield* Random('WebhookKek', { bytes: 32 });
 
+    // Bots must not start free crawls (Bob, 2026-12-11): the marketing form shows this widget
+    // and the Worker checks each token with its secret before recording a request.
+    const freeCrawlTurnstile = yield* Cloudflare.Turnstile.Widget(
+      'FreeCrawlTurnstile',
+      {
+        name: `${prefix}-free-crawl`,
+        domains: turnstileDomains(env),
+        mode: 'managed',
+      }
+    );
+
     // Customer data stays in env.jurisdiction where one is set (config.ts).
     const where = env.jurisdiction
       ? { jurisdiction: env.jurisdiction }
@@ -302,6 +320,8 @@ export const PipelineWorker = (
         PUBLIC_URL: pipelinePublicUrl(env),
         // The marketing site may start a free crawl here (workers/pipeline freecrawl.ts).
         MARKETING_ORIGINS: marketingOrigins(env).join(','),
+        TURNSTILE_SITE_KEY: freeCrawlTurnstile.sitekey,
+        TURNSTILE_SECRET_KEY: freeCrawlTurnstile.secret,
         // Customer notices (workers/pipeline notify.ts): only where a sending domain exists.
         ...(env.customerEmail
           ? {

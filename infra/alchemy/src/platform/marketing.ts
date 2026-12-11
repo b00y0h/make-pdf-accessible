@@ -40,9 +40,12 @@ export const marketingCsp = (env: EnvironmentConfig) =>
       ...(pipelinePublicUrl(env) ? [pipelinePublicUrl(env)] : []),
       ...env.marketingCsp.connectSrc,
     ],
-    extraFrameSrc: env.marketingCsp.frameSrc,
-    extraScriptSrc: env.marketingCsp.scriptSrc,
+    // The free report's form shows a Turnstile widget (pipeline.ts): its script and frame.
+    extraFrameSrc: [TURNSTILE_ORIGIN, ...env.marketingCsp.frameSrc],
+    extraScriptSrc: [TURNSTILE_ORIGIN, ...env.marketingCsp.scriptSrc],
   });
+
+export const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
 
 /**
  * The Worker's custom domain: the canonical host, plus the hosts that redirect to it. A custom

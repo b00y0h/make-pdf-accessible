@@ -187,7 +187,7 @@ export const PLANS: Plan[] = [
     features: [
       '50 pages to try, with an evidence pack',
       'WordPress inventory plugin',
-      'One free website inventory report (up to 5,000 PDFs)',
+      'One free website inventory report (we crawl up to 10,000 pages)',
       '5 single-PDF checks per day',
       'No credit card',
     ],

@@ -1,17 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useId, useState } from 'react';
+import { FormEvent, useEffect, useId, useState } from 'react';
 import { Button, ButtonLink } from '@/components/Button';
 import { FormField, inputClass } from '@/components/FormField';
+import { Turnstile } from '@/components/Turnstile';
 import { freeCrawlBase } from '@/content/site';
 import { postJson } from '@/lib/api';
 
 type State =
   | { kind: 'idle' }
   | { kind: 'submitting' }
-  | { kind: 'done'; email: string; claimUrl: string | null }
+  /** The crawl waits for the visitor to open the link we e-mailed (freecrawl.ts). */
+  | { kind: 'verify'; email: string; verifyUrl: string | null }
+  /** Where the app is not live: the report request only. */
+  | { kind: 'done'; email: string }
   | { kind: 'error'; message: string };
+
+/** The free crawl's settings from the app: Turnstile's site key (null where none, locally). */
+type CrawlConfig = { turnstile_site_key: string | null };
 
 const INSTITUTION_TYPES = [
   'Public university or college',
@@ -40,31 +47,32 @@ function normalizeUrl(value: string): string | null {
   }
 }
 
-/**
- * Start the crawl itself where the app is live (freeCrawlBase), and return the link that
- * lets the visitor create an account and watch it. Null when it could not start: the
- * report request above still went through, so the visitor is not told of a failure.
- */
-async function startCrawl(
-  site: string,
-  email: string,
-  institutionType: string
-): Promise<string | null> {
-  const base = freeCrawlBase();
-  if (!base) return null;
-  const crawl = await postJson<{ claim_url: string }>(
-    '/v1/public/free-crawls',
-    { site_url: site, email, institution_type: institutionType, consent: true },
-    base
-  );
-  return crawl.ok && /^https?:\/\//.test(crawl.data.claim_url)
-    ? crawl.data.claim_url
-    : null;
-}
-
 export function SiteReportForm() {
   const id = useId();
+  const base = freeCrawlBase();
   const [state, setState] = useState<State>({ kind: 'idle' });
+  const [config, setConfig] = useState<CrawlConfig | null>(null);
+  const [token, setToken] = useState<string | null>(null);
+  const [resetKey, setResetKey] = useState(0);
+
+  useEffect(() => {
+    if (!base) return;
+    let cancelled = false;
+    fetch(`${base}/v1/public/free-crawls/config`, {
+      headers: { Accept: 'application/json' },
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: CrawlConfig | null) => {
+        if (!cancelled) setConfig(body ?? { turnstile_site_key: null });
+      })
+      .catch(() => {
+        if (!cancelled) setConfig({ turnstile_site_key: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [base]);
+  const siteKey = config?.turnstile_site_key ?? null;
   const [errors, setErrors] = useState<{
     site?: string;
     email?: string;
@@ -97,27 +105,62 @@ export function SiteReportForm() {
     }
     if (honeypot) {
       // Bots fill hidden fields; humans never see this one. Pretend success without a request.
-      setState({ kind: 'done', email, claimUrl: null });
+      setState({ kind: 'done', email });
+      return;
+    }
+    if (base && siteKey && !token) {
+      setState({
+        kind: 'error',
+        message:
+          'Please wait for the check above the button to finish, then send the form again.',
+      });
       return;
     }
 
     setState({ kind: 'submitting' });
+    const lead = {
+      site_url: site,
+      email,
+      institution_type: institutionType,
+      consent: true,
+      source: 'marketing-site',
+    };
+    if (base) {
+      // The crawl request first: its checks (Turnstile, e-mail, limits) decide what the
+      // visitor sees. The lead then goes to the API for the CRM, whatever it answers.
+      const crawl = await postJson<{ verify_url?: string }>(
+        '/v1/public/free-crawls',
+        {
+          site_url: site,
+          email,
+          institution_type: institutionType,
+          consent: true,
+          turnstile_token: token ?? '',
+        },
+        base
+      );
+      // Each token is good for one check.
+      setResetKey((n) => n + 1);
+      if (!crawl.ok) {
+        setState({ kind: 'error', message: crawl.message });
+        return;
+      }
+      await postJson('/v1/public/site-report', lead);
+      const verifyUrl = crawl.data?.verify_url;
+      setState({
+        kind: 'verify',
+        email,
+        verifyUrl:
+          verifyUrl && /^https?:\/\//.test(verifyUrl) ? verifyUrl : null,
+      });
+      return;
+    }
     const result = await postJson<{ report_id: string }>(
       '/v1/public/site-report',
-      {
-        site_url: site,
-        email,
-        institution_type: institutionType,
-        consent: true,
-        source: 'marketing-site',
-      }
+      lead
     );
     if (result.ok) {
-      setState({
-        kind: 'done',
-        email,
-        claimUrl: await startCrawl(site!, email, institutionType),
-      });
+      setState({ kind: 'done', email });
       return;
     }
     if (result.status === 429) {
@@ -131,6 +174,34 @@ export function SiteReportForm() {
     setState({ kind: 'error', message: result.message });
   }
 
+  if (state.kind === 'verify') {
+    return (
+      <div
+        className="rounded-sm border-l-4 border-accent bg-tint p-6"
+        role="status"
+      >
+        <h3 className="font-display text-[1.5rem] font-medium leading-tight">
+          Check your e-mail to start the crawl
+        </h3>
+        <p className="mt-2">
+          We sent a link to <strong>{state.email}</strong>. Open it and press
+          Start: the crawl begins then, and you can create a free account to
+          watch it live. The link works for 24 hours.
+        </p>
+        <p className="mt-4 text-[0.9375rem] text-muted">
+          Nothing there in a few minutes? Check your spam folder, or email us.
+        </p>
+        {state.verifyUrl ? (
+          <p className="mt-5">
+            <ButtonLink href={state.verifyUrl}>
+              Test build: open the link here
+            </ButtonLink>
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
   if (state.kind === 'done') {
     return (
       <div
@@ -140,40 +211,19 @@ export function SiteReportForm() {
         <h3 className="font-display text-[1.5rem] font-medium leading-tight">
           We are crawling your site
         </h3>
-        {state.claimUrl ? (
-          <>
-            <p className="mt-2">
-              Create a free account to watch it live: the PDFs we find, then a
-              plan that sorts each one into fix, convert, retire or leave alone,
-              with an estimated cost. No credit card.
-            </p>
-            <p className="mt-5">
-              <ButtonLink href={state.claimUrl}>
-                Create your free account and watch the crawl
-              </ButtonLink>
-            </p>
-            <p className="mt-4 text-[0.9375rem] text-muted">
-              We also sent this link to <strong>{state.email}</strong>, and we
-              will e-mail you again when the inventory is ready.
-            </p>
-          </>
-        ) : (
-          <>
-            <p className="mt-2">
-              Your report will arrive at <strong>{state.email}</strong> within
-              two hours. It lists every PDF we found, how many pages, which ones
-              look scanned or untagged, and an estimated cost for each path. We
-              keep only the metadata needed for the report.
-            </p>
-            <p className="mt-4">
-              Want them fixed, not just counted?{' '}
-              <Link href="/pilot/" className="text-link font-semibold">
-                Join the pilot
-              </Link>
-              .
-            </p>
-          </>
-        )}
+        <p className="mt-2">
+          Your report will arrive at <strong>{state.email}</strong> within two
+          hours. It lists every PDF we found, how many pages, which ones look
+          scanned or untagged, and an estimated cost for each path. We keep only
+          the metadata needed for the report.
+        </p>
+        <p className="mt-4">
+          Want them fixed, not just counted?{' '}
+          <Link href="/pilot/" className="text-link font-semibold">
+            Join the pilot
+          </Link>
+          .
+        </p>
       </div>
     );
   }
@@ -186,8 +236,8 @@ export function SiteReportForm() {
       aria-describedby={`${id}-intro`}
     >
       <p id={`${id}-intro`} className="text-muted">
-        Free, no credit card. We crawl up to 5,000 PDFs from your public site,
-        following your robots.txt, and email you the inventory.
+        Free, no credit card. We crawl up to 10,000 pages of your site and list
+        every PDF we find, following your robots.txt.
       </p>
 
       <FormField
@@ -272,6 +322,10 @@ export function SiteReportForm() {
         </p>
       ) : null}
 
+      {siteKey ? (
+        <Turnstile siteKey={siteKey} onToken={setToken} resetKey={resetKey} />
+      ) : null}
+
       {state.kind === 'error' ? (
         <p
           className="rounded-sm border-l-4 border-warn bg-surface p-4 text-warn"
@@ -282,9 +336,7 @@ export function SiteReportForm() {
       ) : null}
 
       <Button disabled={state.kind === 'submitting'}>
-        {state.kind === 'submitting'
-          ? 'Starting the crawl…'
-          : 'Send me the free report'}
+        {state.kind === 'submitting' ? 'Sending…' : 'Send me the free report'}
       </Button>
     </form>
   );

@@ -191,6 +191,8 @@ export function upgradeParams(
   returnUrl: string,
   customer: string | null
 ) {
+  // The tenant exists already, so Checkout asks for no organization name.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { custom_fields: _ignored, ...params } = checkoutParams(
     plan,
     planName,
