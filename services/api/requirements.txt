@@ -14,7 +14,7 @@ python-magic>=0.4.27
 pypdf>=6.19.0
 pikepdf>=10.16.0
 # PDF preview generation
-pdf2image>=1.17.0
+pdf2image>=1.17.1
 Pillow>=12.3.0
 # Postgres driver comes with services/db (mpa-db)
 pytest>=9.1.1
