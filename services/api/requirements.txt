@@ -15,7 +15,7 @@ pypdf>=6.19.0
 pikepdf>=10.16.0
 # PDF preview generation
 pdf2image>=1.17.0
-Pillow>=12.3.0
+Pillow>=13.0.0
 # Postgres driver comes with services/db (mpa-db)
 pytest>=9.1.1
 pytest-asyncio>=1.4.0
