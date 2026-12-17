@@ -12,6 +12,14 @@ export type Article = {
 
 export const ARTICLES: readonly Article[] = [
   {
+    slug: 'title-ii-countdown',
+    title: 'Title II countdown: days left and your weekly pace',
+    description:
+      'Days left until the ADA Title II web rule applies in 2027 and 2028, and how many PDFs a week it takes to get your backlog ready in time.',
+    published: '2026-12-17',
+    updated: '2026-12-17',
+  },
+  {
     slug: 'title-ii-pdf-requirements',
     title: 'ADA Title II accessibility requirements for PDFs',
     description:
