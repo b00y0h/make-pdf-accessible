@@ -118,6 +118,9 @@ function ReviewScreen() {
             <option value="">All kinds</option>
             <option value="alt_text">{REVIEW_KINDS.alt_text}</option>
             <option value="ocr_page">{REVIEW_KINDS.ocr_page}</option>
+            <option value="heading_level">{REVIEW_KINDS.heading_level}</option>
+            <option value="table_header">{REVIEW_KINDS.table_header}</option>
+            <option value="reading_order">{REVIEW_KINDS.reading_order}</option>
           </select>
         </div>
         <div className="space-y-1">

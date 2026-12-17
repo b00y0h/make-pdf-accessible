@@ -97,6 +97,9 @@ export const pipelineVars = (env: EnvironmentConfig) => ({
   OCR_ENGINE: 'ocrmypdf-17',
   OCR_REVIEW_CONFIDENCE: '0.85',
   ALT_TEXT_MODE: 'stub',
+  // Semantic QA after merge: deterministic checks only until Bedrock access is in place.
+  QA_MODE: 'rules',
+  QA_CONFIDENCE_THRESHOLD: '0.6',
   BEDROCK_MODEL_ALT_TEXT: 'us.anthropic.claude-opus-5-5',
   BEDROCK_MODEL_SEMANTIC_QA: 'us.anthropic.claude-opus-5-5',
   BEDROCK_MODEL_CLASSIFY: 'us.anthropic.claude-haiku-5-5',

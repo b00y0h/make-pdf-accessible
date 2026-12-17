@@ -25,6 +25,9 @@ so requests and responses carry bytes and small JSON only.
                                   ...; X-Fonts-Fitted: the same for width-fitted
                                   stand-ins; X-Fonts-Unembedded: fonts still not
                                   embedded)
+    POST /qa?lang=                merged tagged PDF body -> {elements, qa}: semantic
+                                  QA of headings, tables and reading order
+                                  (QA_MODE: rules, bedrock or off)
     POST /export-html?title=&lang=
                                   tagged PDF body (the merged output) -> {html,
                                   builder_version, title, lang, headings, tables,
@@ -62,6 +65,7 @@ can ask for, so a job can be tagged by two engines side by side.
 ``MPA_DEBUG_FAULTS=1``
 lets a request ask for a failure with ``fail=1``, for testing partial jobs.
 ``ALT_TEXT_MODE`` picks the describer (``mpa_pipeline.describe.describers``).
+``QA_MODE`` picks the semantic QA judge (``mpa_pipeline.qa.judges``).
 """
 
 from __future__ import annotations
@@ -105,6 +109,7 @@ from mpa_pipeline.tasks.split import split_pdf
 
 if TYPE_CHECKING:
     from mpa_pipeline.describe.describers import Describer
+    from mpa_pipeline.qa.judges import Judge
 
 log = logging.getLogger("mpa_pipeline.server")
 
@@ -246,11 +251,13 @@ class PipelineApp:
         audit_export: AuditExportHandler | None = None,
         data_keys: DataKeyHandler | None = None,
         describer: Describer | None = None,
+        judge: Judge | None = None,
         compare: list[EngineAdapter] | None = None,
     ) -> None:
         self.engine = engine
         self.compare = {e.name: e for e in compare or [] if e.name != engine.name}
         self.describer = describer
+        self.judge = judge
         self.debug_faults = debug_faults
         self.evidence = evidence
         self.evidence_inspector = evidence_inspector
@@ -278,6 +285,7 @@ class PipelineApp:
                 ),
             },
             "describer": self.describer_info(),
+            "qa": self.qa_info(),
             "html_builder_version": HTML_BUILDER_VERSION,
         }
 
@@ -288,6 +296,27 @@ class PipelineApp:
             "mode": self.describer.mode,
             "model": self.describer.model,
             "prompt_version": self.describer.prompt_version,
+        }
+
+    def qa_info(self) -> dict[str, str]:
+        if self.judge is None:
+            return {"mode": "off"}
+        return {
+            "mode": self.judge.mode,
+            "model": self.judge.model,
+            "prompt_version": self.judge.prompt_version,
+        }
+
+    def qa(self, body: bytes, query: dict[str, str]) -> dict[str, Any]:
+        """Semantic QA over a merged file: headings, tables, reading order."""
+        if self.judge is None:
+            raise RequestError("QA_OFF", "QA_MODE is off")
+        from mpa_pipeline.qa.run import run_qa
+
+        elements = run_qa(body, lang=query.get("lang") or "en", judge=self.judge)
+        return {
+            "elements": [e.model_dump(mode="json") for e in elements],
+            "qa": self.qa_info(),
         }
 
     def ocr_page(self, body: bytes, query: dict[str, str]) -> dict[str, Any]:
@@ -640,6 +669,8 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     self._send_json(HTTPStatus.OK, app.ocr_page(body, query))
                 elif parts.path == "/describe-page":
                     self._send_json(HTTPStatus.OK, app.describe_page(body, query))
+                elif parts.path == "/qa":
+                    self._send_json(HTTPStatus.OK, app.qa(body, query))
                 elif parts.path == "/apply-review":
                     self._send_json(HTTPStatus.OK, app.apply_review(body))
                 elif parts.path == "/merge":
@@ -710,12 +741,14 @@ def build_app() -> PipelineApp:
         loaded = load_evidence()
     from mpa_pipeline.datakeys import data_keys_from_env
     from mpa_pipeline.describe.describers import describer_from_env
+    from mpa_pipeline.qa.judges import judge_from_env
 
     keys = data_keys_from_env(os.environ)
 
     return PipelineApp(
         engine,
         describer=describer_from_env(),
+        judge=judge_from_env(),
         compare=compare,
         debug_faults=os.environ.get("MPA_DEBUG_FAULTS") == "1",
         evidence=loaded[0] if loaded else None,

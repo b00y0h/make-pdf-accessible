@@ -464,7 +464,8 @@ export async function setPageAltTextCount(
   );
 }
 
-export type ReviewKind = 'alt_text' | 'ocr_page';
+export type ReviewKind =
+  'alt_text' | 'ocr_page' | 'heading_level' | 'table_header' | 'reading_order';
 
 export interface NewReviewItem {
   elementRef: string;
@@ -499,6 +500,38 @@ export async function replaceReviewItems(
         ids.jobId,
         item.elementRef,
         kind,
+        JSON.stringify(item.proposed),
+        item.confidence,
+      ]
+    );
+  }
+}
+
+/**
+ * Replace a job's open semantic QA items (headings, tables, reading order): the QA step
+ * runs once over the merged file, so a retry writes the whole set again.
+ */
+export async function replaceQaReviewItems(
+  tx: Tx,
+  ids: { tenantId: string; documentId: string; jobId: string },
+  items: readonly (NewReviewItem & { kind: ReviewKind })[]
+): Promise<void> {
+  await tx.query(
+    `DELETE FROM review_items
+     WHERE job_id = $1 AND status = 'open'
+       AND kind IN ('heading_level', 'table_header', 'reading_order')`,
+    [ids.jobId]
+  );
+  for (const item of items) {
+    await tx.query(
+      `INSERT INTO review_items (tenant_id, document_id, job_id, element_ref, kind, proposed, confidence)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [
+        ids.tenantId,
+        ids.documentId,
+        ids.jobId,
+        item.elementRef,
+        item.kind,
         JSON.stringify(item.proposed),
         item.confidence,
       ]

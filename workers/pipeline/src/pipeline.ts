@@ -35,6 +35,9 @@ export class PipelineContainer extends Container<Env> {
       // The describe step must run the mode the recipe names (remediate.ts checks it).
       ALT_TEXT_MODE: env.ALT_TEXT_MODE || 'stub',
       BEDROCK_MODEL_ALT_TEXT: env.BEDROCK_MODEL_ALT_TEXT,
+      // The semantic QA step likewise (QA_MODE; remediate.ts checks it).
+      QA_MODE: env.QA_MODE || 'rules',
+      BEDROCK_MODEL_SEMANTIC_QA: env.BEDROCK_MODEL_SEMANTIC_QA,
     };
   }
 

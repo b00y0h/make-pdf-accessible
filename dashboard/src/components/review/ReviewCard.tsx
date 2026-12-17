@@ -93,7 +93,7 @@ export function ReviewCard({
             <p className="text-muted-foreground">Note: {item.proposed.note}</p>
           )}
         </div>
-      ) : (
+      ) : item.kind === 'ocr_page' ? (
         <p className="text-sm">
           The text recognized on this scanned page may be wrong
           {typeof item.proposed.words === 'number'
@@ -101,6 +101,18 @@ export function ReviewCard({
             : ''}
           . Check the page and approve it, or reject it to flag the page.
         </p>
+      ) : (
+        <div className="space-y-1 text-sm">
+          <p>
+            {typeof item.proposed.finding === 'string' && item.proposed.finding
+              ? `Possible problem: ${item.proposed.finding.replace(/\.$/, '')}.`
+              : 'The automatic check was not sure about this element.'}
+          </p>
+          <p className="text-muted-foreground">
+            Check it on the page. Approve it if it reads correctly, or reject it
+            to record that it needs fixing.
+          </p>
+        </div>
       )}
 
       {!open && item.resolution && (
