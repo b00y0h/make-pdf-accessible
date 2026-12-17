@@ -50,7 +50,7 @@ the crawl has shown what needs work.
 
 ## Setup
 
-- Database: migration `0027_free_crawls` (`free_crawls`, `free_crawl_days`,
+- Database: migration `0028_free_crawls` (`free_crawls`, `free_crawl_days`,
   `memberships.preferred_at`). Run it
   before deploying the Workers.
 - Pipeline Worker: `MARKETING_ORIGINS`, `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, all set

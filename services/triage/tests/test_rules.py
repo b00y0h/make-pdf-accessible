@@ -45,6 +45,8 @@ def test_every_rule_has_a_test() -> None:
         "R-LAYOUT-01",
         "R-SCAN-01",
         "R-STEM-01",
+        "R-SITE-PDF-01",
+        "R-SITE-HTML-01",
         "R-HTML-01",
         "R-PDF-01",
         "R-UNK-01",
@@ -295,3 +297,132 @@ def test_features_are_json_ready() -> None:
     import json
 
     json.dumps(run().features)
+
+
+# -- the site's output preference (ADR-0005 per-site override, migration 0027) --
+
+PREFERENCES = [None, "rules", "convert_html", "remediate_pdf"]
+
+
+def with_preference(preference: str | None, **changes: Any) -> Any:
+    item = {**BASE, **changes}
+    if preference is not None:
+        item["site_output_preference"] = preference
+    return triage_item(item, TENANT, plan="team")
+
+
+def test_site_preference_is_a_feature() -> None:
+    assert run().features["site_output_preference"] is None
+    assert (
+        with_preference("convert_html").features["site_output_preference"]
+        == "convert_html"
+    )
+
+
+def test_r_site_pdf_01_keeps_a_short_policy_as_pdf() -> None:
+    item = {"page_count": 10, "document_class": "policy"}
+    assert run(**item).rule_id == "R-HTML-01"  # what the rules alone decide
+    result = with_preference("remediate_pdf", **item)
+    assert (result.decision, result.rule_id) == ("remediate_pdf", "R-SITE-PDF-01")
+    assert result.priority == 3
+
+
+def test_r_site_html_01_converts_a_long_report() -> None:
+    item = {"page_count": 60, "document_class": "report"}
+    assert run(**item).rule_id == "R-PDF-01"  # what the rules alone decide
+    result = with_preference("convert_html", **item)
+    assert (result.decision, result.rule_id) == ("convert_html", "R-SITE-HTML-01")
+    assert result.priority == 3
+
+
+@pytest.mark.parametrize("preference", [None, "rules"])
+@pytest.mark.parametrize(
+    "changes, rule_id",
+    [
+        ({"page_count": 10, "document_class": "policy"}, "R-HTML-01"),
+        ({"page_count": 60, "document_class": "report"}, "R-PDF-01"),
+        ({}, "R-PDF-01"),
+    ],
+)
+def test_rules_preference_decides_as_today(
+    preference: str | None, changes: dict[str, Any], rule_id: str
+) -> None:
+    assert with_preference(preference, **changes).rule_id == rule_id
+
+
+@pytest.mark.parametrize("preference", ["convert_html", "remediate_pdf"])
+def test_site_rules_need_a_known_text_layer(preference: str) -> None:
+    # Nothing known about the file: a person looks at it, whatever the preference.
+    result = triage_item(
+        {"url": "https://www.example.edu/x.pdf", "site_output_preference": preference},
+        TENANT,
+    )
+    assert result.rule_id == "R-UNK-01"
+    assert with_preference(preference, has_text_layer=None).rule_id == "R-UNK-01"
+
+
+@pytest.mark.parametrize("preference", ["html", "pdf", "", "RULES"])
+def test_an_unknown_preference_fires_neither_site_rule(preference: str) -> None:
+    item = {"page_count": 60, "document_class": "report"}
+    assert with_preference(preference, **item).rule_id == "R-PDF-01"
+    item = {"page_count": 10, "document_class": "policy"}
+    assert with_preference(preference, **item).rule_id == "R-HTML-01"
+
+
+# Each exclusion rule's item has a text layer (except the scanned one), so a site rule
+# placed ahead of it would catch the item and change the decision.
+EXCLUSIONS: dict[str, tuple[dict[str, Any], str]] = {
+    "third_party": ({"url": "https://vendor.example.com/x.pdf"}, "R-3P-01"),
+    "delete": ({"inbound_page_count": 0, "views_90d": 0}, "R-DEL-01"),
+    "archived": (
+        {
+            "url": "https://www.example.edu/board/minutes-2019-03.pdf",
+            "last_modified": "2019-03-15",
+            "views_90d": 0,
+        },
+        "R-ARCH-01",
+    ),
+    "encrypted": ({"is_encrypted": True}, "R-ENC-01"),
+    "form": ({"is_form": True, "document_class": "policy"}, "R-FORM-01"),
+    "layout_heavy": ({"document_class": "brochure"}, "R-LAYOUT-01"),
+    "scanned": ({"has_text_layer": False}, "R-SCAN-01"),
+    "stem": ({"document_class": "math"}, "R-STEM-01"),
+}
+
+
+@pytest.mark.parametrize("preference", PREFERENCES)
+@pytest.mark.parametrize("kind", sorted(EXCLUSIONS))
+def test_exclusions_win_over_every_preference(
+    kind: str, preference: str | None
+) -> None:
+    changes, rule_id = EXCLUSIONS[kind]
+    baseline = with_preference(None, **changes)
+    result = with_preference(preference, **changes)
+    # the preference was read, and the exclusion still decided
+    assert result.features["site_output_preference"] == preference
+    assert result.rule_id == rule_id
+    assert (result.decision, result.proposal, result.rule_id) == (
+        baseline.decision,
+        baseline.proposal,
+        baseline.rule_id,
+    )
+
+
+@pytest.mark.parametrize(
+    "rule_id, ok",
+    [
+        ("R-SITE-PDF-01", True),
+        ("R-HTML-01", True),
+        ("R-SITE-PDF-1", False),
+        ("R-site-PDF-01", False),
+        ("R--01", False),
+        ("R-SITE--01", False),
+    ],
+)
+def test_rule_ids_may_name_an_area_in_parts(rule_id: str, ok: bool) -> None:
+    text = f"version: t\nrules:\n  - {{id: {rule_id}, when: 'true', decision: delete, rationale: x}}"
+    if ok:
+        assert parse_rules(text).rules[0].id == rule_id
+    else:
+        with pytest.raises(ValueError):
+            parse_rules(text)

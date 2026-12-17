@@ -23,7 +23,7 @@
 //
 // The claim token is an HMAC of the free crawl's id under WEBHOOK_KEK (label
 // `free-crawl-claim`), so the "inventory ready" e-mail at the end of the crawl can carry the
-// same link without the token being stored; services/db 0027 keeps only its SHA-256, and only
+// same link without the token being stored; services/db 0028 keeps only its SHA-256, and only
 // the SHA-256 of the verification token.
 //
 // Limits: one started free crawl per site a day, FREE_CRAWLS_PER_VISITOR requests a day from
