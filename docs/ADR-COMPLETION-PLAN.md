@@ -254,7 +254,7 @@ The Cognito plan this section used to carry is superseded. Landed: `workers/auth
 
 - Invitations for people who have not signed in yet.
 - Encrypted SAML assertions; scheduled IdP metadata refresh; SP key rotation with both certificates published; passkeys.
-- Remove HS256 and `DASHBOARD_INTERNAL_SECRET` from `services/api` and `services/shared/auth.py`, the shared secret in `dashboard/src/lib/dashboard-api-proxy.ts`, and `BetterAuthJWTBearer` from `openapi.yaml`.
+- Remove HS256 and `DASHBOARD_INTERNAL_SECRET` from `services/api` and `services/shared/auth.py`, and `BetterAuthJWTBearer` from `openapi.yaml`. (The dashboard's side, `dashboard-api-proxy.ts` and the old documents routes, is gone.)
 - Pin samlify directly (it arrives through `@better-auth/sso`).
 - Fix the stale header comment in `infra/alchemy/src/platform/auth.ts`.
 - **Owner:** Entra test tenants (Prototype 2); SCIM or WorkOS bought per deal.
