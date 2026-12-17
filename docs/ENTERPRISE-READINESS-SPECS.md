@@ -125,7 +125,7 @@ Three identity systems. Target: Cognito hosted UI (PKCE) in the dashboard, RS256
 
 ## Spec 4 — Audit log, usage metering and plan enforcement
 
-**Usage meters (2026-12-17):** `usage_meters` (migration 0027) keeps running totals per job, stage, meter and model: pages (tag, ocr, and `job` for pages delivered), figures, QA elements, busy time in milliseconds and model input/output tokens. The pipeline Worker's event consumer meters each job event the first time it is stored (`workers/pipeline/src/usage.ts`), so a redelivery adds nothing. `GET /v1/usage?days=` serves the tenant's totals to the dashboard's Settings > Usage by stage; operators see every tenant on the admin overview through the auth Worker's `GET /v1/admin/overview` (platform_admin_read on usage_meters, jobs and documents). No prices are applied yet: the meters are quantities, and a per-page cost needs the PDFix and Bedrock rates once they are known.
+**Usage meters (2026-12-17):** `usage_meters` (migration 0028) keeps running totals per job, stage, meter and model: pages (tag, ocr, and `job` for pages delivered), figures, QA elements, busy time in milliseconds and model input/output tokens. The pipeline Worker's event consumer meters each job event the first time it is stored (`workers/pipeline/src/usage.ts`), so a redelivery adds nothing. `GET /v1/usage?days=` serves the tenant's totals to the dashboard's Settings > Usage by stage; operators see every tenant on the admin overview through the auth Worker's `GET /v1/admin/overview` (platform_admin_read on usage_meters, jobs and documents). No prices are applied yet: the meters are quantities, and a per-page cost needs the PDFix and Bedrock rates once they are known.
 
 ### Problem
 

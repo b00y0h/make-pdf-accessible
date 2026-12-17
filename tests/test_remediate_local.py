@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -175,6 +176,17 @@ def test_ingest_rejects_what_it_cannot_process() -> None:
     assert status == 400 and body["error_code"] == "INVALID_PROFILE"
 
 
+def assert_html_reports_in_the_evidence_pack(job: Any) -> None:
+    """The signed pack of an html_first job carries both validators' raw reports
+    (mpa_pipeline.evidence.assemble adds them at the pack's top level)."""
+    if job["evidence"] is None:
+        pytest.skip("evidence store not configured")
+    status, body = _request("GET", f"{API}/v1/jobs/{job['id']}/evidence")
+    assert status == 200, body[:500]
+    names = set(zipfile.ZipFile(io.BytesIO(body)).namelist())
+    assert {"validator/axe.json", "validator/html-validator.json"} <= names, names
+
+
 def test_html_first_makes_an_html_page_beside_the_tagged_pdf() -> None:
     """ADR-0005: the output is HTML built from the merged file's structure tree."""
     pdf = unique((FIXTURES / "born-digital-40p.pdf").read_bytes())
@@ -189,12 +201,17 @@ def test_html_first_makes_an_html_page_beside_the_tagged_pdf() -> None:
     assert "<main>" in page and "</html>" in page
     validation = job["validation"]
     if validation["status"] == "run":  # the validator container is up (make local, CI)
+        # Pipeline Spec 8 AC-1: axe finds no violations and Nu no errors.
         assert validation["validator"]["name"] == "axe-core+nu", validation
+        assert validation["compliant"] is True, validation
+        assert validation["failed_rules"] == 0, validation
     else:
         assert validation["status"] == "not_run", validation
     # Its own cache entry: the same bytes as a PDF job get a different recipe.
     _, as_pdf = submit(pdf)
     assert as_pdf["recipe"] != job["recipe"]
+    if validation["status"] == "run":  # last: it skips without an evidence store
+        assert_html_reports_in_the_evidence_pack(job)
 
 
 def test_validation_and_evidence_are_recorded() -> None:

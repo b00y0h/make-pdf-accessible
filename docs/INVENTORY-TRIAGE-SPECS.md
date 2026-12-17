@@ -71,7 +71,7 @@ No crawler. Target: a Cloudflare Container under `services/crawler/`, started by
 
 ## Spec 3 — Triage rules engine
 
-**Status (2026-12-07):** the engine is built as the package `services/triage` (import `mpa_triage`, `src/` layout, own CI job `triage-tests`), with `rules/v1.yaml`, the keyword and Bedrock classifiers and the cost model. `POST /v1/triage/run` runs it in the request for up to 5,000 items; after a crawl the `crawl` Workflow triages the site in pages (`mpa_triage.store`), skipping items a person decided and writing no row when a result is unchanged; the Bedrock IAM row is still to come. Rule order puts `R-ENC-01` (new) and `R-STEM-01` before the text-layer rules so every rule can fire.
+**Status (2026-12-07):** the engine is built as the package `services/triage` (import `mpa_triage`, `src/` layout, own CI job `triage-tests`), with `rules/v1.yaml`, the keyword and Bedrock classifiers and the cost model. `POST /v1/triage/run` runs it in the request for up to 5,000 items; after a crawl the `crawl` Workflow triages the site in pages (`mpa_triage.store`), skipping items a person decided and writing no row when a result is unchanged; the Bedrock IAM row is still to come. Rule order puts `R-ENC-01` (new) and `R-STEM-01` before the text-layer rules so every rule can fire. Site rules (2026-12-10): each site has an output preference (`sites.output_preference`, migration `0027`: `rules`, `convert_html` or `remediate_pdf`), applied by rules `R-SITE-PDF-01` and `R-SITE-HTML-01` after the exclusion rules and ahead of `R-HTML-01`; `rules` triages exactly as before, exclusions and staff decisions still win, and `PATCH /v1/sites/:id` re-triages the site when the value changes (the ADR-0005 run's U1, `6ba510c`).
 
 ### Problem
 

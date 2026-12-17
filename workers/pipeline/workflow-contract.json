@@ -20,6 +20,7 @@
       "do: qa",
       "do: review apply",
       "do: review evidence",
+      "do: review export html",
       "do: review finish",
       "do: review load",
       "do: review start",
