@@ -2,7 +2,8 @@
 
 Inputs are an inventory item (the ``inventory_items`` columns, as a mapping),
 what is known about the tenant (its domains, CMS file hosts, compliance date)
-and, optionally, the classifier's document type. Anything not known is
+and, optionally, the classifier's document type. The item may also carry its
+site's ``site_output_preference``. Anything not known is
 ``None`` (``null`` in a rule), never a guess: the rules decide what a missing
 value means (Inventory Spec 3, 3B).
 """
@@ -166,4 +167,7 @@ def build_features(
         "layout_heavy": (
             None if doc_type_value is None else doc_type_value in LAYOUT_TYPES
         ),
+        # The item's site's sites.output_preference (rules, convert_html or
+        # remediate_pdf); null when the item was read without it.
+        "site_output_preference": item.get("site_output_preference"),
     }
