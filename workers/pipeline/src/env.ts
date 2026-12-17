@@ -78,6 +78,14 @@ export interface Env {
    */
   ALT_TEXT_MODE?: string;
   /**
+   * Who checks headings, tables and reading order after merge: "rules" (deterministic
+   * checks, no cost; the default), "bedrock" (the rules plus Claude, BEDROCK_MODEL_SEMANTIC_QA)
+   * or "off". The pipeline service must run with the same QA_MODE.
+   */
+  QA_MODE?: string;
+  /** Semantic QA elements scored below this become review items (default 0.6). */
+  QA_CONFIDENCE_THRESHOLD?: string;
+  /**
    * The auth Worker (workers/auth), which checks session cookies and bearer session tokens.
    * Unset: only API keys work.
    */
@@ -238,6 +246,28 @@ export function altTextModel(env: Env): string {
   const mode = altTextMode(env);
   if (mode === 'bedrock') return env.BEDROCK_MODEL_ALT_TEXT;
   return mode === 'stub' ? 'stub' : 'none';
+}
+
+export type QaMode = 'off' | 'rules' | 'bedrock';
+
+export function qaMode(env: Env): QaMode {
+  const mode = env.QA_MODE || 'rules';
+  if (mode !== 'off' && mode !== 'rules' && mode !== 'bedrock') {
+    throw new Error(`QA_MODE must be off, rules or bedrock, got ${mode}`);
+  }
+  return mode;
+}
+
+/** The semantic QA model the recipe names: the Bedrock model id, "rules" or "none". */
+export function qaModel(env: Env): string {
+  const mode = qaMode(env);
+  if (mode === 'bedrock') return env.BEDROCK_MODEL_SEMANTIC_QA;
+  return mode === 'rules' ? 'rules' : 'none';
+}
+
+export function qaConfidenceThreshold(env: Env): number {
+  const value = Number(env.QA_CONFIDENCE_THRESHOLD ?? '0.6');
+  return Number.isFinite(value) ? value : 0.6;
 }
 
 /** COMPARE_ENGINES as a list, without the main engine and duplicates. */

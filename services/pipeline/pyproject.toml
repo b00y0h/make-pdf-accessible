@@ -69,6 +69,7 @@ mpa_pipeline = [
     "py.typed",
     "evidence/schema/*.json",
     "describe/prompts/*.md",
+    "qa/prompts/*.md",
     "font_data/*.ttf",
     "font_data/OFL.txt",
 ]

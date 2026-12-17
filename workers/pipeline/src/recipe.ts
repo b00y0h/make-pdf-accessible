@@ -1,7 +1,7 @@
 // The recipe fingerprint (ADR-0001), mirroring services/pipeline/src/mpa_pipeline/recipe.py:
 // lowercase hex SHA-256 of the canonical JSON (sorted keys, no whitespace, UTF-8) of every
 // input that changes a job's output. test/recipe.test.ts checks the Python golden values.
-import { type Env, altTextModel } from './env.ts';
+import { type Env, altTextModel, qaModel } from './env.ts';
 
 export type Profile =
   'pdf_ua1_standard' | 'pdf_ua2_math' | 'html_first' | 'forms';
@@ -103,7 +103,7 @@ export function recipeInputsFor(env: Env, profile: Profile): RecipeInputs {
         ? env.HTML_VALIDATOR_VERSION
         : env.VALIDATOR_VERSION,
     model_alt_text: altTextModel(env),
-    model_semantic_qa: env.BEDROCK_MODEL_SEMANTIC_QA,
+    model_semantic_qa: qaModel(env),
     model_classify: env.BEDROCK_MODEL_CLASSIFY,
     prompt_versions: JSON.parse(env.PROMPT_VERSIONS) as Record<string, string>,
     guardrail_version: env.GUARDRAIL_VERSION || null,

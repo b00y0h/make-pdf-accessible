@@ -29,6 +29,8 @@ import {
   ocrEnabled,
   ocrReviewConfidence,
   pageConcurrency,
+  qaConfidenceThreshold,
+  qaMode,
 } from './env.ts';
 import { jobEvent } from './events.ts';
 import { planLimits } from './limits.ts';
@@ -63,6 +65,7 @@ import {
   insertEvidencePack,
   insertPageTasks,
   recordArtifact,
+  replaceQaReviewItems,
   replaceReviewItems,
   setPageAltTextCount,
   setPageOcr,
@@ -125,9 +128,9 @@ interface PageOutcome {
 interface QaEntry {
   element_id: string;
   page_number: number;
-  kind: 'figure';
+  kind: 'figure' | 'heading' | 'table' | 'reading_order';
   confidence: number;
-  finding: string;
+  finding: string | null;
   model: string;
   prompt_version: string;
 }
@@ -457,6 +460,20 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         )
       );
 
+      // Spec 6: headings, tables and reading order of the merged file, scored by rules (and
+      // Claude when QA_MODE=bedrock); low scores go to the review queue.
+      const semantic =
+        qaMode(env) === 'off'
+          ? null
+          : await step.do(
+              'qa',
+              STEP_RETRIES,
+              this.timed(p, 'qa', () =>
+                this.semanticQa(p, `${prefix}${output.path}`, lang)
+              )
+            );
+      qa.push(...(semantic?.elements ?? []));
+
       const docTitle = p.title ?? split.title ?? 'Untitled document';
       // html_first: the HTML page built from the merged file's structure is the output; the
       // tagged PDF stays beside it (Campus and System plans get it with the conversion).
@@ -525,6 +542,20 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
                 detail: { succeeded: succeeded.length, failed },
               },
               { at: output.at, step: 'merge', status: 'done' },
+              ...(semantic
+                ? [
+                    {
+                      at: semantic.at,
+                      step: 'qa',
+                      status: 'done',
+                      detail: {
+                        elements: semantic.elements.length,
+                        needs_review: semantic.needsReview,
+                        mode: semantic.mode,
+                      },
+                    },
+                  ]
+                : []),
               ...(html
                 ? [
                     {
@@ -1116,6 +1147,74 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
         }
       );
     }
+  }
+
+  /** Semantic QA of the merged file (Spec 6); low-confidence elements become review items. */
+  private async semanticQa(
+    p: RemediateParams,
+    key: string,
+    lang: string
+  ): Promise<{
+    elements: QaEntry[];
+    needsReview: number;
+    mode: string;
+    at: string;
+  }> {
+    const env = this.env;
+    const mode = qaMode(env);
+    const merged = await sealed(env, env.ARTIFACTS).get(key);
+    if (!merged) throw new StepError('OUTPUT_MISSING', `${key} is not in R2`);
+    const response = await ensureOk(
+      await callPipeline(env, `/qa?${new URLSearchParams({ lang })}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/pdf' },
+        body: await merged.arrayBuffer(),
+      }),
+      'qa'
+    );
+    const result = (await response.json()) as {
+      elements: QaEntry[];
+      qa: { mode: string; model?: string; prompt_version?: string };
+    };
+    if (result.qa.mode !== mode) {
+      // The recipe names the QA model; output from another one must not be cached.
+      throw permanent(
+        'QA_MISMATCH',
+        `expected QA_MODE ${mode}, the pipeline service runs ${result.qa.mode}`
+      );
+    }
+    const threshold = qaConfidenceThreshold(env);
+    const kindOf = {
+      heading: 'heading_level',
+      table: 'table_header',
+      reading_order: 'reading_order',
+    } as const;
+    const flagged = result.elements.filter(
+      (e) => e.kind !== 'figure' && e.confidence < threshold
+    );
+    await withTenant(env, p.tenantId, (tx) =>
+      replaceQaReviewItems(
+        tx,
+        { tenantId: p.tenantId, documentId: p.documentId, jobId: p.jobId },
+        flagged.map((e) => ({
+          elementRef: e.element_id,
+          kind: kindOf[e.kind as keyof typeof kindOf],
+          confidence: e.confidence,
+          proposed: {
+            finding: e.finding,
+            page: e.page_number,
+            model: e.model,
+            prompt_version: e.prompt_version,
+          },
+        }))
+      )
+    );
+    return {
+      elements: result.elements,
+      needsReview: flagged.length,
+      mode,
+      at: now(),
+    };
   }
 
   /** Alt text for the page's figures (Spec 6), written to /Alt and to review_items. */
