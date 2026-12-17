@@ -31,6 +31,7 @@ from mpa_pipeline.qa.sample import (
     collect,
 )
 from mpa_pipeline.tasks.server import PipelineApp, RequestError
+from mpa_pipeline.usage import TokenUsage
 
 # (structure type, text) per block; "Table" takes rows of (cell type, text).
 Block = tuple[str, Any]
@@ -232,9 +233,15 @@ class FakeMessages:
     def parse(self, **kwargs: Any) -> Any:
         self.requests.append(kwargs)
 
+        class Usage:
+            input_tokens = 700
+            cache_read_input_tokens = 200
+            output_tokens = 40
+
         class Message:
             stop_reason = self.stop
             parsed_output = self.verdicts
+            usage = Usage()
 
         return Message()
 
@@ -270,7 +277,9 @@ def test_bedrock_judge_takes_the_lower_confidence() -> None:
             ]
         )
     )
-    out = by_id(bedrock(messages).judge(SAMPLES, "en"))
+    usage = TokenUsage()
+    out = by_id(bedrock(messages).judge(SAMPLES, "en", usage))
+    assert usage.as_dict() == {"input_tokens": 900, "output_tokens": 40}
     assert out["page:1/heading:0"].confidence == rules.OK  # the rule's lower score
     assert out["page:1/heading:1"].confidence == 0.2
     assert out["page:1/heading:1"].finding == "body text tagged as a heading"
@@ -323,6 +332,7 @@ def test_qa_route() -> None:
         "page:1/heading:0",
         "page:1/heading:1",
     ]
+    assert result["usage"] == {"input_tokens": 0, "output_tokens": 0}
     assert app.info()["qa"]["mode"] == "rules"
     with pytest.raises(RequestError):
         PipelineApp(FakeEngine()).qa(data, {})

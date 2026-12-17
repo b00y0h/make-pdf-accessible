@@ -145,8 +145,11 @@ def test_platform_admin_read_is_for_auth_rw_only(
             )
         ).all()
     assert [(r[0], list(r[1])) for r in rows] == [
+        ("documents", ["auth_rw"]),
+        ("jobs", ["auth_rw"]),
         ("memberships", ["auth_rw"]),
         ("tenants", ["auth_rw"]),
+        ("usage_meters", ["auth_rw"]),
         ("user_identities", ["auth_rw"]),
         ("users", ["auth_rw"]),
     ]

@@ -14,7 +14,7 @@ whole page otherwise.
 from __future__ import annotations
 
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pikepdf
 import pypdfium2 as pdfium
@@ -26,6 +26,7 @@ from mpa_pipeline.describe.models import CropKind, FigureDescription
 from mpa_pipeline.engines.base import EngineError
 from mpa_pipeline.engines.fake import SCANNED_PAGE_ALT
 from mpa_pipeline.pdfium_lock import PDFIUM
+from mpa_pipeline.usage import TokenUsage
 
 # Alt text that engines write as a stand-in; the describe step replaces it.
 PLACEHOLDER_ALTS = frozenset({"", SCANNED_PAGE_ALT})
@@ -40,6 +41,7 @@ Box = tuple[float, float, float, float]  # left, bottom, right, top in PDF point
 class DescribeResult:
     pdf: bytes
     figures: list[FigureDescription]
+    usage: TokenUsage = field(default_factory=TokenUsage)
 
 
 def _children(node: object) -> list[Dictionary]:
@@ -143,6 +145,7 @@ def describe_page(
             ]
             textpage = page.get_textpage()
             page_text = textpage.get_text_range()
+        usage = TokenUsage()
         try:
             plan = _crop_plan(figures, images)  # type: ignore[arg-type]
             outcomes: list[FigureDescription] = []
@@ -193,7 +196,7 @@ def describe_page(
                     "crop": crop,
                 }
                 try:
-                    proposal = describer.describe(png, context)
+                    proposal = describer.describe(png, context, usage)
                 except Refused as exc:
                     outcomes.append(
                         FigureDescription(**common, status="refused", note=str(exc))
@@ -217,4 +220,4 @@ def describe_page(
 
         buffer = io.BytesIO()
         pdf.save(buffer, deterministic_id=True)
-        return DescribeResult(pdf=buffer.getvalue(), figures=outcomes)
+        return DescribeResult(pdf=buffer.getvalue(), figures=outcomes, usage=usage)

@@ -38,6 +38,7 @@ import { handleConnect, isConnectPath } from './connect.ts';
 import { handleApiKeys, isApiKeyPath } from './apikeys.ts';
 import { handleReview, isReviewPath } from './review.ts';
 import { handleReports, isReportPath } from './reports.ts';
+import { handleUsage, isUsagePath } from './usage.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
@@ -87,6 +88,7 @@ async function route(
     if (isApiKeyPath(pathname)) return await handleApiKeys(request, env);
     if (isReviewPath(pathname)) return await handleReview(request, env);
     if (isReportPath(pathname)) return await handleReports(request, env);
+    if (isUsagePath(pathname)) return await handleUsage(request, env);
     if (pathname.startsWith('/v1/')) return await handleApi(request, env);
     // Everything else is the dashboard's (dashboard.ts), where it is bound.
     if (isDashboardPath(pathname, env))

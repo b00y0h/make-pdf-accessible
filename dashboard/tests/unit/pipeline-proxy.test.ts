@@ -119,6 +119,9 @@ describe('pipeline proxy', () => {
     expect(isAllowedPipelinePath('POST', `v1/review/${SITE}`)).toBe(true);
     expect(isAllowedPipelinePath('POST', 'v1/review/summary')).toBe(false);
     expect(isAllowedPipelinePath('GET', 'v1/reports/conformance')).toBe(true);
+    expect(isAllowedPipelinePath('GET', 'v1/usage')).toBe(true);
+    expect(isAllowedPipelinePath('GET', 'v1/admin/overview')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/usage')).toBe(false);
     expect(isAllowedPipelinePath('GET', 'v1/reports/conformance.csv')).toBe(
       true
     );

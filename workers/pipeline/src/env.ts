@@ -211,6 +211,7 @@ export interface JobEvent {
     | 'page.describe_failed'
     | 'engine.compared'
     | 'engine.compare_failed'
+    | 'qa.scored'
     | 'job.completed'
     | 'job.partial'
     | 'job.failed';

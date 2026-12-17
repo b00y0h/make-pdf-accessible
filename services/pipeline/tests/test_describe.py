@@ -29,6 +29,7 @@ from mpa_pipeline.engines.base import EngineError
 from mpa_pipeline.engines.fake import SCANNED_PAGE_ALT, FakeEngine
 from mpa_pipeline.engines.inhouse import InhouseEngine
 from mpa_pipeline.models import DocMeta, Profile, TaggedPage, TagOptions
+from mpa_pipeline.usage import TokenUsage
 
 
 def _image(pdf: Pdf, shade: int) -> Stream:
@@ -103,8 +104,13 @@ class Recording:
         self.calls: list[tuple[bytes, FigureContext]] = []
         self.refuse = refuse
 
-    def describe(self, png: bytes, context: FigureContext) -> AltTextProposal:
+    def describe(
+        self, png: bytes, context: FigureContext, usage: TokenUsage | None = None
+    ) -> AltTextProposal:
         self.calls.append((png, context))
+        if usage is not None:
+            usage.input_tokens += 100
+            usage.output_tokens += 10
         if self.refuse:
             raise Refused("declined")
         return AltTextProposal(
@@ -138,9 +144,10 @@ def test_stub_writes_placeholder_alt_and_flags_review() -> None:
 
 def test_crops_are_the_figures_images() -> None:
     describer = Recording()
-    describe_page(
+    result = describe_page(
         tagged_page([None, None]), page_number=1, lang="fr", describer=describer
     )
+    assert result.usage.as_dict() == {"input_tokens": 200, "output_tokens": 20}
     assert [c.index for _, c in describer.calls] == [0, 1]
     assert {c.lang for _, c in describer.calls} == {"fr"}
     from PIL import Image
@@ -296,10 +303,13 @@ def test_bedrock_describer_request_and_parse() -> None:
         return httpx2.Response(200, json=_message(json.dumps(answer)))
 
     describer = BedrockDescriber(_bedrock(handler), "us.anthropic.claude-opus-5-5")
+    usage = TokenUsage()
     proposal = describer.describe(
         b"\x89PNG fake",
         FigureContext(page_number=2, index=0, lang="en", page_text="Enrolment"),
+        usage,
     )
+    assert usage.as_dict() == {"input_tokens": 1200, "output_tokens": 60}
     assert proposal.alt == "Bar chart of enrolment by year."
     assert proposal.confidence == 1.0  # clamped
     (request,) = seen

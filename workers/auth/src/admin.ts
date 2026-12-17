@@ -6,6 +6,8 @@
 //   GET  /v1/admin/users                 ?q=&offset=&limit=  users, newest first
 //   GET  /v1/admin/users/:id             one user: organizations, sign-in methods, sessions
 //   POST /v1/admin/users/:id/sign-out    end all of the user's sessions
+//   GET  /v1/admin/overview              ?days=30  counts across tenants: users, tenants,
+//                                        documents, jobs by status, usage by stage
 //
 // An operator needs a verified address and two-step sign-in on: these routes reach every
 // tenant's people. The rows come through the platform_admin_read policies (services/db 0026),
@@ -117,6 +119,27 @@ export function listQuery(params: URLSearchParams) {
   return { q, offset, limit };
 }
 
+interface OverviewCounts extends Record<string, unknown> {
+  users: number;
+  new_users: number;
+  tenants: number;
+  documents: number;
+}
+
+/** The overview's window: ?days=, 1 to 400, default 30. */
+export function overviewDays(params: URLSearchParams): number {
+  const raw = params.get('days');
+  if (raw === null) return 30;
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 1 || days > 400)
+    throw new HttpError(
+      400,
+      'INVALID_DAYS',
+      'days is a whole number from 1 to 400'
+    );
+  return days;
+}
+
 /** A LIKE pattern that matches the text literally. */
 export const likePattern = (text: string): string =>
   `%${text.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -130,6 +153,66 @@ export async function handleAdminRoutes(
   const url = new URL(request.url);
   const admin = <T>(fn: Parameters<typeof withContext<T>>[2]) =>
     withContext(pool, { platformAdmin: 'on' }, fn);
+
+  if (
+    segments[0] === 'overview' &&
+    segments.length === 1 &&
+    request.method === 'GET'
+  ) {
+    const days = overviewDays(url.searchParams);
+    const since = new Date(Date.now() - days * 86_400_000).toISOString();
+    const result = await admin(async (tx) => ({
+      counts: (
+        await tx.query<OverviewCounts>(
+          `SELECT (SELECT count(*)::int FROM users) AS users,
+                  (SELECT count(*)::int FROM users WHERE created_at >= $1) AS new_users,
+                  (SELECT count(*)::int FROM tenants WHERE status <> 'deleted') AS tenants,
+                  (SELECT count(*)::int FROM documents) AS documents`,
+          [since]
+        )
+      )[0],
+      jobs: await tx.query<{ status: string; jobs: number; pages: number }>(
+        `SELECT status, count(*)::int AS jobs, coalesce(sum(page_count), 0)::int AS pages
+           FROM jobs WHERE created_at >= $1 GROUP BY status ORDER BY status`,
+        [since]
+      ),
+      usage: await tx.query<{
+        stage: string;
+        meter: string;
+        model: string;
+        quantity: string;
+      }>(
+        `SELECT stage, meter, model, sum(quantity)::text AS quantity
+           FROM usage_meters WHERE created_at >= $1
+          GROUP BY stage, meter, model ORDER BY stage, meter, model`,
+        [since]
+      ),
+      recent: await tx.query<{
+        id: string;
+        status: string;
+        page_count: number | null;
+        created_at: string;
+        tenant: string | null;
+      }>(
+        `SELECT j.id, j.status, j.page_count, j.created_at, t.name AS tenant
+           FROM jobs j LEFT JOIN tenants t ON t.id = j.tenant_id
+          ORDER BY j.created_at DESC LIMIT 10`
+      ),
+    }));
+    return json({
+      days,
+      since,
+      ...(result.counts ?? {
+        users: 0,
+        new_users: 0,
+        tenants: 0,
+        documents: 0,
+      }),
+      jobs: result.jobs,
+      usage: result.usage.map((r) => ({ ...r, quantity: Number(r.quantity) })),
+      recent_jobs: result.recent,
+    });
+  }
 
   // segments: ['users'] | ['users', id] | ['users', id, 'sign-out']
   if (segments[0] !== 'users')

@@ -1175,6 +1175,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     const result = (await response.json()) as {
       elements: QaEntry[];
       qa: { mode: string; model?: string; prompt_version?: string };
+      usage?: { input_tokens: number; output_tokens: number };
     };
     if (result.qa.mode !== mode) {
       // The recipe names the QA model; output from another one must not be cached.
@@ -1208,6 +1209,21 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
           },
         }))
       )
+    );
+    // The usage meters (usage.ts) count QA elements and model tokens from this event.
+    await this.send(
+      jobEvent({
+        type: 'qa.scored',
+        job_id: p.jobId,
+        tenant_id: p.tenantId,
+        step: 'qa',
+        detail: {
+          ...result.qa,
+          elements: result.elements.length,
+          needs_review: flagged.length,
+          usage: result.usage ?? null,
+        },
+      })
     );
     return {
       elements: result.elements,
@@ -1262,6 +1278,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               model?: string;
               prompt_version?: string;
             };
+            usage?: { input_tokens: number; output_tokens: number };
           };
           if (result.describer.mode !== mode) {
             // The recipe names the alt text model; output from another one must not be cached.
@@ -1316,6 +1333,7 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
               duration_ms: Date.now() - began,
               detail: {
                 ...result.describer,
+                usage: result.usage ?? null,
                 needs_review: review.length,
                 figures: result.figures.map((f) => ({
                   ...f,

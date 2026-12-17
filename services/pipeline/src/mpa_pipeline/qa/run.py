@@ -9,9 +9,16 @@ import pikepdf
 from mpa_pipeline.models import QAElement
 from mpa_pipeline.qa.judges import Judge
 from mpa_pipeline.qa.sample import sample_pdf
+from mpa_pipeline.usage import TokenUsage
 
 
-def run_qa(merged_pdf: bytes, *, lang: str, judge: Judge) -> list[QAElement]:
+def run_qa(
+    merged_pdf: bytes,
+    *,
+    lang: str,
+    judge: Judge,
+    usage: TokenUsage | None = None,
+) -> list[QAElement]:
     with pikepdf.open(io.BytesIO(merged_pdf)) as pdf:
         samples = sample_pdf(pdf, merged_pdf)
-    return judge.judge(samples, lang)
+    return judge.judge(samples, lang, usage)

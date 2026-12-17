@@ -57,6 +57,7 @@ TENANT_TABLES = (
     "publications",
     "billing_accounts",
     "billing_usage",
+    "usage_meters",
 )
 
 # Tables app_rw may only insert into and read (no UPDATE or DELETE grant).
@@ -291,5 +292,10 @@ def build_tenant(engine: Engine, label: str) -> TenantGraph:
             conn,
             "INSERT INTO billing_usage (job_id, tenant_id, pages, overage_pages)"
             " VALUES (:j, :t, 3, 0)",
+        )
+        run(
+            conn,
+            "INSERT INTO usage_meters (tenant_id, job_id, stage, meter, quantity)"
+            " VALUES (:t, :j, 'tag', 'pages', 3)",
         )
     return TenantGraph(tenant_id, user_id, document_id, job_id, api_key)

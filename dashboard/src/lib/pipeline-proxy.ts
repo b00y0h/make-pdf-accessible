@@ -37,6 +37,7 @@ const ALLOWED: Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', RegExp[]> = {
     /^v1\/review(\/summary)?$/,
     /^v1\/reports\/conformance(\.csv)?$/,
     /^v1\/audit$/,
+    /^v1\/usage$/,
     /^v1\/sites$/,
     new RegExp(`^v1/sites/${UUID}$`),
     new RegExp(
@@ -47,6 +48,7 @@ const ALLOWED: Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', RegExp[]> = {
     /^v1\/webhooks\/(endpoints|deliveries)$/,
     /^v1\/connectors$/,
     /^v1\/admin\/users$/,
+    /^v1\/admin\/overview$/,
     new RegExp(`^v1/admin/users/${UUID}$`),
   ],
   POST: [
