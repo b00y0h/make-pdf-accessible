@@ -16,8 +16,14 @@ import {
 } from '@/components/ui/table';
 import { ErrorText, NotAllowed, Section } from '@/components/settings/Section';
 import { useTenant } from '@/components/settings/useTenant';
-import { ROLES, ROLE_HELP, type Role, accountApi } from '@/lib/account';
-import { signInPageUrl } from '@/lib/session';
+import {
+  ROLES,
+  ROLE_HELP,
+  type Invited,
+  type Role,
+  accountApi,
+  isInvited,
+} from '@/lib/account';
 
 const when = (value: string | null) =>
   value ? new Date(value).toLocaleDateString() : 'Never';
@@ -63,21 +69,49 @@ export default function MembersPage() {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('editor');
   const [message, setMessage] = useState('');
+  // The link of an invitation we could not e-mail, to pass on by hand.
+  const [link, setLink] = useState<Invited | null>(null);
 
   const members = useQuery({
     queryKey: ['members', tenantId],
     queryFn: () => accountApi.members(tenantId!),
     enabled: allowed && !!tenantId,
   });
-  const refresh = () =>
+  const invitations = useQuery({
+    queryKey: ['invitations', tenantId],
+    queryFn: () => accountApi.invitations(tenantId!),
+    enabled: allowed && !!tenantId,
+  });
+  const refresh = () => {
     queryClient.invalidateQueries({ queryKey: ['members', tenantId] });
+    queryClient.invalidateQueries({ queryKey: ['invitations', tenantId] });
+  };
 
   const put = useMutation({
     mutationFn: (input: { email: string; role: Role }) =>
       accountApi.putMember(tenantId!, input.email, input.role),
-    onSuccess: (_, input) => {
-      setMessage(`${input.email} is now ${articled(input.role)}.`);
+    onSuccess: (result, input) => {
+      if (isInvited(result)) {
+        setMessage(
+          result.emailed
+            ? `Invited ${result.email} as ${articled(result.role)}. We e-mailed them a link that works for ${INVITE_DAYS} days.`
+            : `Invited ${result.email} as ${articled(result.role)}. Send them the link below; it works once, for ${INVITE_DAYS} days.`
+        );
+        setLink(result.emailed ? null : result);
+      } else {
+        setMessage(`${input.email} is now ${articled(input.role)}.`);
+        setLink(null);
+      }
       setEmail('');
+      refresh();
+    },
+  });
+  const revoke = useMutation({
+    mutationFn: (invitation: { id: string; email: string }) =>
+      accountApi.revokeInvitation(tenantId!, invitation.id),
+    onSuccess: (_, invitation) => {
+      setMessage(`Withdrew the invitation for ${invitation.email}.`);
+      setLink(null);
       refresh();
     },
   });
@@ -89,8 +123,6 @@ export default function MembersPage() {
       refresh();
     },
   });
-
-  const signUpLink = signInPageUrl('/dashboard', { signUp: true });
 
   return (
     <div className="space-y-8">
@@ -111,13 +143,10 @@ export default function MembersPage() {
             title="Add someone"
             description={
               <>
-                They need an account first: send them{' '}
-                <a className="underline" href={signUpLink}>
-                  the sign-up page
-                </a>
-                , then add their e-mail here. People from a campus that signs in
-                with SSO join on their first sign-in, with the role set under
-                Sign-in and SSO.
+                Someone who already has an account joins straight away. Anyone
+                else gets an invitation link by e-mail. People from a campus
+                that signs in with SSO join on their first sign-in, with the
+                role set under Sign-in and SSO.
               </>
             }
           >
@@ -145,7 +174,7 @@ export default function MembersPage() {
                 <RoleSelect id={roleId} value={role} onChange={setRole} />
               </div>
               <Button type="submit" disabled={!email.trim() || put.isPending}>
-                Add
+                Add or invite
               </Button>
             </form>
             <p className="text-sm text-muted-foreground">{ROLE_HELP[role]}</p>
@@ -154,7 +183,65 @@ export default function MembersPage() {
           <p role="status" aria-live="polite" className="text-sm">
             {message}
           </p>
-          <ErrorText error={members.error ?? put.error ?? remove.error} />
+          {link && <InviteLink invited={link} />}
+          <ErrorText
+            error={
+              members.error ??
+              invitations.error ??
+              put.error ??
+              remove.error ??
+              revoke.error
+            }
+          />
+
+          {!!invitations.data?.length && (
+            <Section title="Invitations not yet accepted">
+              <Table>
+                <TableCaption>
+                  An invitation link works once. Withdrawing one stops its link
+                  from working; inviting the same address again replaces it.
+                </TableCaption>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead scope="col">E-mail</TableHead>
+                    <TableHead scope="col">Role</TableHead>
+                    <TableHead scope="col">Invited by</TableHead>
+                    <TableHead scope="col">Expires</TableHead>
+                    <TableHead scope="col">
+                      <span className="sr-only">Actions</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {invitations.data.map((invitation) => (
+                    <TableRow key={invitation.id}>
+                      <TableCell>{invitation.email}</TableCell>
+                      <TableCell className="capitalize">
+                        {invitation.role}
+                      </TableCell>
+                      <TableCell>{invitation.invitedBy ?? '—'}</TableCell>
+                      <TableCell>{when(invitation.expiresAt)}</TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={revoke.isPending}
+                          onClick={() => revoke.mutate(invitation)}
+                        >
+                          Withdraw
+                          <span className="sr-only">
+                            {' '}
+                            the invitation for {invitation.email}
+                          </span>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </Section>
+          )}
 
           <Section title="Members">
             {members.isLoading && <p>Loading…</p>}
@@ -242,6 +329,36 @@ export default function MembersPage() {
   );
 }
 
+/** The link of an invitation we could not e-mail, with a button to copy it. */
+function InviteLink({ invited }: { invited: Invited }) {
+  const id = useId();
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex max-w-2xl flex-wrap items-end gap-3">
+      <div className="grow space-y-1">
+        <Label htmlFor={id}>Invitation link for {invited.email}</Label>
+        <Input
+          id={id}
+          readOnly
+          value={invited.inviteUrl}
+          onFocus={(event) => event.target.select()}
+        />
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={async () => {
+          await navigator.clipboard.writeText(invited.inviteUrl);
+          setCopied(true);
+        }}
+      >
+        {copied ? 'Copied' : 'Copy link'}
+      </Button>
+    </div>
+  );
+}
+
+const INVITE_DAYS = 14;
 const plural = (n: number) => (n === 1 ? '1 person' : `${n} people`);
 const articled = (role: Role) =>
   `${role === 'owner' || role === 'admin' ? 'an' : 'a'} ${role}`;

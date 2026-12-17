@@ -49,6 +49,27 @@ export interface Member {
   lastLoginAt: string | null;
 }
 
+export interface Invitation {
+  id: string;
+  email: string;
+  role: Role;
+  invitedBy: string | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** PUT /members for someone who has never signed in: an invitation was made instead. */
+export interface Invited {
+  invited: true;
+  email: string;
+  role: Role;
+  emailed: boolean;
+  inviteUrl: string;
+}
+
+export const isInvited = (value: unknown): value is Invited =>
+  !!value && (value as { invited?: unknown }).invited === true;
+
 export interface Domain {
   domain: string;
   verified: boolean;
@@ -150,6 +171,7 @@ export const accountApi = {
     call<{ members: Member[] }>(tenantPath(tenantId, '/members')).then(
       (b) => b.members
     ),
+  /** Adds or changes a member; someone who has never signed in is invited instead. */
   putMember: (tenantId: string, email: string, role: Role) =>
     call<unknown>(tenantPath(tenantId, '/members'), {
       method: 'PUT',
@@ -157,6 +179,15 @@ export const accountApi = {
     }),
   removeMember: (tenantId: string, userId: string) =>
     call<unknown>(tenantPath(tenantId, `/members/${userId}`), {
+      method: 'DELETE',
+    }),
+
+  invitations: (tenantId: string) =>
+    call<{ invitations: Invitation[] }>(
+      tenantPath(tenantId, '/invitations')
+    ).then((b) => b.invitations),
+  revokeInvitation: (tenantId: string, invitationId: string) =>
+    call<unknown>(tenantPath(tenantId, `/invitations/${invitationId}`), {
       method: 'DELETE',
     }),
 

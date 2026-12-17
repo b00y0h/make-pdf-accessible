@@ -21,6 +21,11 @@ export interface Env {
    * the dashboard's admin screens. Set per stage at deploy time, not in the repository.
    */
   PLATFORM_ADMIN_EMAILS?: string;
+  /** The dashboard's address, where the invitation page sends people once they join. */
+  DASHBOARD_URL?: string;
+  /** Invitation e-mails (invitations.ts), where a sending domain exists. */
+  EMAIL?: SendEmail;
+  EMAIL_FROM?: string;
   /**
    * Our SAML service provider's signing key and certificate (PEM), one pair per stage. We
    * sign every AuthnRequest with it and publish the certificate in our SP metadata. Locally

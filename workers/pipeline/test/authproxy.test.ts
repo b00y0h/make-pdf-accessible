@@ -13,6 +13,8 @@ describe('sign-in on the app origin', () => {
       '/v1/session',
       '/v1/sign-in/discover',
       '/v1/billing/claim',
+      '/invite',
+      '/v1/invitations/accept',
       '/v1/tenants',
       '/v1/tenants/abc/sso',
       '/v1/admin/users',
@@ -28,6 +30,8 @@ describe('sign-in on the app origin', () => {
       '/api/authx',
       '/sign-in/../v1/jobs',
       '/v1/admin',
+      '/v1/invitations',
+      '/invites',
       '/v1/administrators',
     ])
       expect(isAuthPath(path), path).toBe(false);

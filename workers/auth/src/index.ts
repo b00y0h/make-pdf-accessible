@@ -7,15 +7,18 @@
 //                                   through a service binding
 //   POST /v1/sign-in/discover       {email}: SSO or password for this address
 //   /v1/tenants/...                 tenant administration (tenants.ts)
+//   POST /v1/invitations/accept     {token}: join the tenant an invitation link names
 //   POST /v1/billing/claim          {sessionId}: own the tenant a Stripe checkout bought
 //   /v1/admin/users...              platform operators: every user and their tenants (admin.ts)
 //   GET  /billing/claim             the page a buyer lands on after paying (billing.ts)
+//   GET  /invite                    the page an invitation link opens (invitations.ts)
 //   GET  /                          the sign-in page; GET /account shows who is signed in
 import { handleAdminRoutes, isAdminPath } from './admin.ts';
 import { BASE_PATH, createAuth, type Auth } from './auth.ts';
 import { claimPage, claimTenant } from './billing.ts';
 import { makePool } from './db.ts';
 import { emailDomain } from './domains.ts';
+import { acceptInvitation, invitePage } from './invitations.ts';
 import { type Env, isLocal, list } from './env.ts';
 import { HttpError, errorResponse, json, readJson, str } from './http.ts';
 import {
@@ -132,6 +135,14 @@ async function route(
       headers: { 'content-type': 'text/html; charset=utf-8' },
     });
   }
+  if (request.method === 'GET' && url.pathname === '/invite') {
+    return new Response(invitePage(env.DASHBOARD_URL || undefined), {
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'referrer-policy': 'no-referrer',
+      },
+    });
+  }
   if (url.pathname === '/health') return json({ ok: true });
 
   checkOrigin(env, request);
@@ -212,6 +223,16 @@ async function route(
         },
       },
       url.pathname.split('/').slice(3).filter(Boolean)
+    );
+  }
+
+  if (url.pathname === '/v1/invitations/accept') {
+    if (request.method !== 'POST')
+      throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use POST');
+    const { caller: who } = await caller(auth, request, pool);
+    const body = await readJson(request);
+    return json(
+      await acceptInvitation(pool, who.userId, String(body.token ?? ''))
     );
   }
 

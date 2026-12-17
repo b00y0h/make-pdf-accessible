@@ -62,7 +62,9 @@ describe('auth Worker', () => {
       COOKIE_DOMAIN: 'makepdfaccessible.com',
       TRUSTED_ORIGINS:
         'https://app.makepdfaccessible.com,https://dashboard.makepdfaccessible.com',
+      DASHBOARD_URL: 'https://dashboard.makepdfaccessible.com',
     });
+    expect(authVars(ENVIRONMENTS.dev, []).DASHBOARD_URL).toBeUndefined();
     expect(authTrustedOrigins(ENVIRONMENTS.dev)).toEqual([
       pipelinePublicUrl(ENVIRONMENTS.dev),
     ]);
