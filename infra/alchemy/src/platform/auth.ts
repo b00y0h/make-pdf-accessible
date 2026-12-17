@@ -19,6 +19,7 @@ import { Random } from 'alchemy/Random';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import {
+  awsSliceNames,
   domainsFor,
   type EnvironmentConfig,
   namePrefix,
@@ -81,6 +82,8 @@ export const authVars = (env: EnvironmentConfig, trustedOrigins: string[]) => ({
   TRUSTED_IDP_ORIGINS: '',
   LOCAL_VERIFIED_DOMAINS: '',
   ...platformAdminVars(),
+  // System tenants' own keys are named under this prefix (platform/kms.ts).
+  DATA_KEY_ALIAS_PREFIX: awsSliceNames(env).dataKeyAliasPrefix,
 });
 
 /**

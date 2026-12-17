@@ -155,3 +155,36 @@ def test_platform_admin_read_is_for_auth_rw_only(
         conn.execute(text("SELECT set_config('app.platform_admin', 'on', true)"))
         for table in ("users", "memberships", "tenants", "user_identities"):
             assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar() == 0
+
+
+def test_auth_rw_sets_a_tenant_key_only_inside_that_tenant(
+    owner: Engine, campus: TenantGraph
+) -> None:
+    """The platform admin data-key route (workers/auth admin.ts) as auth_rw."""
+    other = uuid.uuid4()
+    with owner.begin() as conn:
+        conn.execute(text("GRANT auth_rw TO current_user"))
+    with owner.connect() as conn, conn.begin() as tx:
+        conn.execute(text("SET LOCAL ROLE auth_rw"))
+        conn.execute(
+            text("SELECT set_config('app.tenant_id', :t, true)"),
+            {"t": str(campus.tenant_id)},
+        )
+        conn.execute(text("SELECT set_config('app.platform_admin', 'on', true)"))
+        changed = conn.execute(
+            text("UPDATE tenants SET kms_key_arn = 'alias/k' WHERE id = :t"),
+            {"t": str(campus.tenant_id)},
+        ).rowcount
+        assert changed == 1
+        # Another tenant's row is readable to an operator but never writable.
+        conn.execute(
+            text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(other)}
+        )
+        assert (
+            conn.execute(
+                text("UPDATE tenants SET kms_key_arn = 'alias/x' WHERE id = :t"),
+                {"t": str(campus.tenant_id)},
+            ).rowcount
+            == 0
+        )
+        tx.rollback()

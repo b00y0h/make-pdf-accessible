@@ -73,3 +73,74 @@ export const TenantDataKeys = (
     }
     return keys;
   });
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The alias of a System tenant's own key: the tier prefix, so the pipeline's role covers it. */
+export const systemTenantKeyAlias = (
+  env: EnvironmentConfig,
+  tenantId: string
+): `alias/${string}` =>
+  `${awsSliceNames(env).dataKeyAliasPrefix}tenant-${tenantId}` as `alias/${string}`;
+
+/**
+ * The key policy of a System tenant's key. The account keeps administering it (without that
+ * statement a key can be locked out for good), but no principal can use it for data unless the
+ * call carries this tenant's id as `tenant_id` in the encryption context. IAM already demands
+ * some tenant id; the key itself demands this one.
+ */
+export const systemTenantKeyPolicy = (accountId: string, tenantId: string) => ({
+  Version: '2012-10-17' as const,
+  Statement: [
+    {
+      Sid: 'AccountAdministers',
+      Effect: 'Allow' as const,
+      Principal: { AWS: `arn:aws:iam::${accountId}:root` },
+      Action: ['kms:*'],
+      Resource: '*',
+    },
+    {
+      Sid: 'OnlyThisTenant',
+      Effect: 'Deny' as const,
+      Principal: '*',
+      Action: [
+        'kms:Encrypt',
+        'kms:Decrypt',
+        'kms:ReEncrypt*',
+        'kms:GenerateDataKey*',
+      ],
+      Resource: '*',
+      Condition: {
+        StringNotEquals: { 'kms:EncryptionContext:tenant_id': tenantId },
+      },
+    },
+  ],
+});
+
+/** One key per System tenant listed in the environment's `systemTenantKeys`. */
+export const SystemTenantKeys = (
+  env: EnvironmentConfig,
+  accountId: string,
+  tags: Record<string, string>
+) =>
+  Effect.gen(function* () {
+    const keys: Record<string, { keyArn: unknown; aliasName: unknown }> = {};
+    for (const tenantId of env.systemTenantKeys ?? []) {
+      if (!UUID.test(tenantId))
+        throw new Error(`systemTenantKeys: not a tenant id: ${tenantId}`);
+      const id = `DataKeyTenant${tenantId.replace(/-/g, '')}`;
+      const key = yield* AWS.KMS.Key(id, {
+        description: `${namePrefix(env)} data keys for System tenant ${tenantId} (ADR-0008)`,
+        enableKeyRotation: true,
+        deletionWindow: '30 days',
+        policy: systemTenantKeyPolicy(accountId, tenantId),
+        tags: { ...tags, TenantId: tenantId },
+      });
+      const alias = yield* AWS.KMS.Alias(`${id}Alias`, {
+        aliasName: systemTenantKeyAlias(env, tenantId),
+        targetKeyId: key.keyId,
+      });
+      keys[tenantId] = { keyArn: key.keyArn, aliasName: alias.aliasName };
+    }
+    return keys;
+  });
