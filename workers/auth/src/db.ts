@@ -18,7 +18,7 @@ export interface Context {
   claimToken?: string;
   /** 'on' for a checked platform operator (admin.ts; services/db 0026). */
   platformAdmin?: 'on';
-  /** free_crawls lookup by the address someone proved with a sign-in link (services/db 0028). */
+  /** free_crawls lookup by the address someone proved with a sign-in link (services/db 0029). */
   claimEmail?: string;
 }
 

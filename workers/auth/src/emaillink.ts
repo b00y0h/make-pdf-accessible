@@ -1,5 +1,5 @@
 // Signing in with a link sent by e-mail (BetterAuth's magic link plugin, auth.ts), and
-// claiming the crawls recorded for that address (services/db 0028).
+// claiming the crawls recorded for that address (services/db 0029).
 //
 // Who it is for: someone whose site we crawled before they had an account. A free crawl from
 // the marketing site, or a prospect crawl an operator started (workers/pipeline prospects.ts),

@@ -1401,7 +1401,10 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     prefix: string,
     outputPath: string,
     status: JobStatus,
-    meta: { title: string; lang: string | null }
+    /** Without a title or lang the builder takes the PDF's own metadata title and /Lang. */
+    meta: { title: string | null; lang: string | null },
+    /** Where the page goes; by default the cached (or the partial job's own) output.html. */
+    destination?: string
   ): Promise<FileEntry & { at: string; stats: Record<string, number> }> {
     const env = this.env;
     const merged = await sealed(env, env.ARTIFACTS).get(
@@ -1409,7 +1412,8 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     );
     if (!merged)
       throw new StepError('OUTPUT_MISSING', 'the merged output is not in R2');
-    const query = new URLSearchParams({ title: meta.title });
+    const query = new URLSearchParams();
+    if (meta.title) query.set('title', meta.title);
     if (meta.lang) query.set('lang', meta.lang);
     const response = await ensureOk(
       await callPipeline(env, `/export-html?${query}`, {
@@ -1437,7 +1441,10 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       );
     }
     const path =
-      status === 'completed' ? 'output.html' : `partial/${p.jobId}/output.html`;
+      destination ??
+      (status === 'completed'
+        ? 'output.html'
+        : `partial/${p.jobId}/output.html`);
     const bytes = new TextEncoder().encode(result.html);
     await sealed(env, env.ARTIFACTS).put(`${prefix}${path}`, bytes, {
       httpMetadata: { contentType: 'text/html; charset=utf-8' },
@@ -1463,7 +1470,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
    * The review run: once a person has answered every review item of a finished job, the
    * edited alt text goes into the delivered PDF (a new object, so the cached artifact other
    * jobs share is unchanged), the PDF/UA check runs on it again and a new revision of the
-   * evidence pack records the answers. The job keeps its status throughout.
+   * evidence pack records the answers. For html_first the edits go into the tagged PDF beside
+   * the page, and the page is rebuilt from it and checked by the HTML validator. The job keeps
+   * its status throughout.
    */
   private async reviewRun(
     p: RemediateParams,
@@ -1535,15 +1544,22 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
       (i) => i.kind === 'alt_text' && i.status === 'edited' && i.resolution
     );
     const isPdf = !!load.outputKey?.endsWith('.pdf');
+    // html_first: the edits go into the tagged PDF the page was built from, which always sits
+    // beside it (written by merge, or by an earlier review run), and the page is rebuilt.
+    const isHtml = !!load.outputKey?.endsWith('/output.html');
     const output = await step.do(
       'review apply',
       STEP_RETRIES,
       async (): Promise<
         (FileEntry & { applied: string[]; missing: string[] }) | null
       > => {
-        if (!load.outputKey || !isPdf || !load.outputKey.startsWith(prefix))
-          return null;
-        const object = await sealed(env, env.ARTIFACTS).get(load.outputKey);
+        if (!load.outputKey || !load.outputKey.startsWith(prefix)) return null;
+        // With no edits an html_first page is left as it is, with no file in the revision.
+        if (!isPdf && !(isHtml && edits.length > 0)) return null;
+        const source = isHtml
+          ? `${load.outputKey.slice(0, -'html'.length)}pdf`
+          : load.outputKey;
+        const object = await sealed(env, env.ARTIFACTS).get(source);
         if (!object)
           throw new StepError(
             'OUTPUT_MISSING',
@@ -1599,10 +1615,37 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     );
     const changed = !!output && output.applied.length > 0;
 
-    // The changed file is checked again; an unchanged one keeps its report.
+    // html_first: the page is rebuilt from the reviewed PDF into the revision's own folder,
+    // so the cached page other jobs share is never overwritten.
+    const revisionDir = `reviewed/${p.jobId}/${revision}`;
+    const page =
+      changed && isHtml
+        ? await step.do('review export html', STEP_RETRIES, () =>
+            this.exportHtml(
+              p,
+              prefix,
+              output.path,
+              load.status,
+              { title: p.title || null, lang: p.lang || null },
+              `${revisionDir}/output.html`
+            )
+          )
+        : null;
+
+    // The changed file is checked again (the page, for html_first); an unchanged one keeps its
+    // report.
     const validation: ValidationSummary = changed
       ? await step.do('review validate', STEP_RETRIES, () =>
-          this.validate(p, prefix, output.path, load.status, true)
+          page
+            ? this.validate(
+                p,
+                prefix,
+                page.path,
+                load.status,
+                true,
+                `${revisionDir}/validator/html.json`
+              )
+            : this.validate(p, prefix, output.path, load.status, true)
         )
       : (load.validation ?? {
           status: 'not_run',
@@ -1632,6 +1675,16 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
                     sha256: output.sha256,
                     bytes: output.bytes,
                   },
+                  ...(page
+                    ? [
+                        {
+                          path: page.path,
+                          sha256: page.sha256,
+                          bytes: page.bytes,
+                        },
+                        ...(validation.file ? [validation.file] : []),
+                      ]
+                    : []),
                 ]
               : [],
             validation,
@@ -1684,7 +1737,11 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
           await tx.query(
             `UPDATE jobs SET output_key = $2, validation = $3, updated_at = now()
               WHERE id = $1`,
-            [p.jobId, `${prefix}${output.path}`, JSON.stringify(summary)]
+            [
+              p.jobId,
+              `${prefix}${(page ?? output).path}`,
+              JSON.stringify(summary),
+            ]
           );
         }
         // Each edit records whether it reached the file, for the review screen.
@@ -1725,7 +1782,9 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     outputPath: string,
     status: JobStatus,
     /** A review run leaves the finished job's status alone. */
-    quiet = false
+    quiet = false,
+    /** Where the report goes; by default beside the cached (or partial) output. */
+    reportPath?: string
   ): Promise<ValidationSummary> {
     const env = this.env;
     if (!env.VALIDATOR_URL) {
@@ -1775,7 +1834,8 @@ export class RemediateWorkflow extends WorkflowEntrypoint<
     // A partial job's report sits beside its own output, so it never overwrites the cache's.
     const report = isHtml ? 'validator/html.json' : 'validator/verapdf.json';
     const path =
-      status === 'completed' ? report : `partial/${p.jobId}/${report}`;
+      reportPath ??
+      (status === 'completed' ? report : `partial/${p.jobId}/${report}`);
     const bytes = new TextEncoder().encode(text);
     await sealed(env, env.ARTIFACTS).put(`${prefix}${path}`, bytes, {
       httpMetadata: { contentType: 'application/json' },

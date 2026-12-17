@@ -23,7 +23,7 @@
 //
 // The claim token is an HMAC of the free crawl's id under WEBHOOK_KEK (label
 // `free-crawl-claim`), so the "inventory ready" e-mail at the end of the crawl can carry the
-// same link without the token being stored; services/db 0027 keeps only its SHA-256, and only
+// same link without the token being stored; services/db 0028 keeps only its SHA-256, and only
 // the SHA-256 of the verification token.
 //
 // Limits: one started free crawl per site a day, FREE_CRAWLS_PER_VISITOR requests a day from
@@ -993,7 +993,7 @@ export async function notifyFreeCrawlReady(
 export const SWEEP_BATCH = 100;
 
 /**
- * The hourly clean-up (services/db 0028): delete requests nobody verified (after two days),
+ * The hourly clean-up (services/db 0029): delete requests nobody verified (after two days),
  * and the tenant of each free crawl nobody claimed before it expired, with its site, crawls
  * and inventory. The database refuses a tenant anyone joined, paid for, sent documents to or
  * is still crawling, so a crawl that is running is never cut short. Answers what went.

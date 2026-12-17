@@ -1,4 +1,4 @@
-"""Prospect crawls and claiming by e-mail (migration 0028): an operator's crawl is recorded
+"""Prospect crawls and claiming by e-mail (migration 0029): an operator's crawl is recorded
 verified, only a checked operator lists the operator crawls, and the auth Worker finds the
 crawls an address may claim, verified ones only.
 """

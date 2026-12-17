@@ -1,5 +1,5 @@
 // Prospect crawls: a platform operator crawls a prospect's site for them, tied to the
-// prospect's e-mail address, before the prospect has an account (services/db 0028).
+// prospect's e-mail address, before the prospect has an account (services/db 0029).
 //
 //   POST /v1/prospects   {email, site_url, max_pages?}   start one (or find the one running)
 //        201 {prospect, sign_in_url}
@@ -225,7 +225,7 @@ export async function startProspect(
     id = crypto.randomUUID();
     const newTenant = crypto.randomUUID();
     // The row is written through the request and verification policies of a free crawl
-    // (services/db 0027): inserted unverified with no tenant, then, under its own token,
+    // (services/db 0028): inserted unverified with no tenant, then, under its own token,
     // verified and given the tenant created in the same transaction.
     const token = newToken();
     const made = await withLookup(

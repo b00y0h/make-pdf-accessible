@@ -96,13 +96,13 @@ by e-mail link too, with the address the visitor verified.
 The hourly cron (`sweepFreeCrawls`) deletes requests nobody verified after two days, and the
 tenant of every free crawl nobody claimed before it expired (30 days for the marketing form, 90
 for a prospect), with its site, crawls and inventory (`purge_unclaimed_free_crawl`, services/db
-0028). The database refuses a tenant someone joined, that has a billing account or documents,
+0029). The database refuses a tenant someone joined, that has a billing account or documents,
 or that has a crawl queued or running, so a deploy or the sweep never cuts a crawl short.
 
 ## Setup
 
-- Database: migrations `0027_free_crawls` (`free_crawls`, `free_crawl_days`,
-  `memberships.preferred_at`) and `0028_prospect_crawls` (prospect columns, claim by
+- Database: migrations `0028_free_crawls` (`free_crawls`, `free_crawl_days`,
+  `memberships.preferred_at`) and `0029_prospect_crawls` (prospect columns, claim by
   e-mail, clean-up). Run them before deploying the Workers.
 - Auth Worker: `EMAIL` and `EMAIL_FROM` (Alchemy binds them where `customerEmail` is set,
   prod today). Elsewhere sign-in links are only logged, with the address only locally, so

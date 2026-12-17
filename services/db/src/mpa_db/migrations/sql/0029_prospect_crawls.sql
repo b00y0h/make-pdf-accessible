@@ -3,7 +3,7 @@
 -- A platform operator (Bob) crawls a prospect's site for them before they have heard of us:
 -- the pipeline Worker records the request already verified (the operator vouches for it),
 -- gives it a tenant of its own, the site and the crawl, exactly as a verified free crawl from
--- the marketing site (0027). The row is marked `operator` and keeps who started it; its
+-- the marketing site (0028). The row is marked `operator` and keeps who started it; its
 -- results e-mail goes to the operator, never to the prospect, who hears from us only in the
 -- operator's own outreach.
 --

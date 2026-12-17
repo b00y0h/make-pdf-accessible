@@ -1,4 +1,4 @@
-"""Free website crawls (migration 0027): the pipeline Worker records a request with no tenant,
+"""Free website crawls (migration 0028): the pipeline Worker records a request with no tenant,
 starts the crawl in a tenant of its own once the visitor's e-mail is verified, counts recent
 requests by host and by visitor across tenants, caps crawls per day, and the visitor claims
 the tenant with the token they were given.
