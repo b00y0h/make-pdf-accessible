@@ -1,5 +1,8 @@
 // The hosted sign-in page: identifier first. The address decides the way in: a verified
-// campus domain goes to its identity provider, anything else signs in with a password.
+// campus domain goes to its identity provider, anything else signs in with a password or
+// with a link sent by e-mail (emaillink.ts). `?link=1` puts the e-mailed link first: the
+// page a prospect opens to see the crawl we ran for them (`&email=` fills in the address,
+// without sending anything until they press the button).
 // Plain HTML and a little script, so it works the same from the dashboard, the console and
 // the API docs.
 
@@ -51,13 +54,14 @@ ${topBar()}
 <form id="email-form" novalidate>
   <label for="email">Work e-mail</label>
   <input id="email" name="email" type="email" autocomplete="username" required>
-  <button type="submit">Continue</button>
+  <button type="submit" id="continue">Continue</button>
 </form>
 <form id="password-form" hidden novalidate>
   <label for="password">Password</label>
   <input id="password" name="password" type="password" autocomplete="current-password" required>
   <button type="submit" id="sign-in-button">Sign in</button>
   <p><button type="button" class="link" id="sign-up">Create an account instead</button></p>
+  <p><button type="button" class="link" id="email-link">E-mail me a sign-in link instead</button></p>
 </form>
 <form id="code-form" hidden novalidate>
   <label for="code">Code from your authenticator app</label>
@@ -81,7 +85,22 @@ try {
 const errorCallbackURL = new URL('/sign-in', location.origin).toString();
 const $ = (id) => document.getElementById(id);
 const say = (msg) => { $('error').textContent = msg || ''; };
-if (params.get('error')) say(params.get('error_description') || params.get('error'));
+// A sign-in link that failed comes back here with ?error= (BetterAuth's codes).
+const LINK_ERRORS = {
+  INVALID_TOKEN: 'That sign-in link was used already or has expired. Ask for a new one below.',
+  new_user_signup_disabled: 'There is no account for that address yet.',
+};
+if (params.get('error')) say(LINK_ERRORS[params.get('error')] || params.get('error_description') || params.get('error'));
+
+// ?link=1: sign in with a link sent by e-mail, no password (a prospect seeing their crawl).
+const linkFirst = params.get('link') === '1';
+const linkErrorURL = new URL('/sign-in?link=1&redirect=' + encodeURIComponent(callbackURL), location.origin).toString();
+if (linkFirst) {
+  $('title').textContent = 'Sign in to see your results';
+  $('context').textContent = 'Enter your work e-mail and we will send you a link to sign in. No password needed.';
+  $('context').hidden = false;
+  $('continue').textContent = 'E-mail me a sign-in link';
+}
 
 // Arriving from a site that is connecting (?for=, ?mode=signup, ?email=): new people
 // create an account first, and the address they gave the site is filled in.
@@ -95,6 +114,19 @@ if (signUpFirst) {
   $('password').autocomplete = 'new-password';
   $('sign-in-button').textContent = 'Create account';
   $('sign-up').textContent = 'I already have an account: sign in';
+}
+
+async function sendLink() {
+  say('');
+  const email = $('email').value.trim();
+  if (!email) return say('Enter your e-mail address.');
+  try {
+    await post('/api/auth/sign-in/magic-link', { email, callbackURL,
+      newUserCallbackURL: callbackURL, errorCallbackURL: linkErrorURL });
+    $('email-form').hidden = true;
+    $('password-form').hidden = true;
+    $('status').textContent = 'Check your e-mail. If ' + email + ' can sign in with a link, we have sent one. It works once, for 15 minutes.';
+  } catch (err) { say(err.message); }
 }
 
 async function post(path, body) {
@@ -118,6 +150,7 @@ $('email-form').addEventListener('submit', async (e) => {
       location.href = res.url;
       return;
     }
+    if (linkFirst) return sendLink();
     $('password-form').hidden = false;
     $('password').focus();
   } catch (err) { say(err.message); }
@@ -183,9 +216,14 @@ $('sign-up').addEventListener('click', async () => {
     .catch((err) => say(err.message));
 });
 
+$('email-link').addEventListener('click', sendLink);
+
 if (params.get('email')) {
   $('email').value = params.get('email');
-  $('email-form').requestSubmit();
+  // With ?link=1 nothing is sent until the person presses the button: mail scanners open
+  // the links in our e-mails, and some run their scripts.
+  if (linkFirst) $('continue').focus();
+  else $('email-form').requestSubmit();
 }
 </script></body></html>`;
 }

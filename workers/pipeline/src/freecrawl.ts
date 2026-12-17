@@ -288,6 +288,25 @@ const appBase = (env: Env, request?: Request): string =>
     ''
   );
 
+/** Where the dashboard's Overview is, for the welcome after signing in. */
+export const dashboardUrl = (env: Env, base: string): string =>
+  (env.DASHBOARD_URL || `${base}/dashboard`).replace(/\/$/, '');
+
+/**
+ * The link an operator sends a prospect (prospects.ts): the sign-in page with their address
+ * filled in and the e-mailed sign-in link first, back to the crawl on the Overview.
+ */
+export function prospectSignInUrl(
+  base: string,
+  dashboard: string,
+  email: string,
+  siteId: string | null
+): string {
+  const back = `${dashboard}?welcome=free-crawl${siteId ? `&site=${encodeURIComponent(siteId)}` : ''}`;
+  const params = new URLSearchParams({ link: '1', email, redirect: back });
+  return `${base}/sign-in?${params.toString()}`;
+}
+
 /** A random token for the verification link (32 bytes, base64url). */
 export function newToken(): string {
   const bytes = new Uint8Array(32);
@@ -408,6 +427,31 @@ export function readyMail(
         ? 'Open your dashboard'
         : 'Create your free account and see the results',
     }
+  );
+}
+
+/**
+ * The results of a prospect crawl (prospects.ts), to the operator who started it: the
+ * prospect is never e-mailed by us. Carries the link to send the prospect.
+ */
+export function operatorReadyMail(
+  to: string,
+  prospect: string,
+  host: string,
+  counts: ReadyCounts,
+  signInUrl: string,
+  environment?: string
+): Mail {
+  const docs = (n: number) =>
+    `${n.toLocaleString('en-US')} PDF${n === 1 ? '' : 's'}`;
+  return mail(
+    to,
+    `${prefixFor(environment)}Prospect crawl of ${host} finished: ${docs(counts.pdfs)}`,
+    [
+      `The crawl of ${host} for ${prospect} has finished: ${docs(counts.pdfs)} found, ${docs(counts.needWork)} (${counts.pages.toLocaleString('en-US')} pages) need work.`,
+      `Send ${prospect} the link below. It opens our sign-in page with their address filled in; they get a sign-in link by e-mail, and land on the list of what we found, with the plan offer.`,
+    ],
+    { href: signInUrl, text: `Sign-in link for ${prospect}` }
   );
 }
 
@@ -863,12 +907,14 @@ export async function notifyFreeCrawlReady(
         site_id: string;
         host: string;
         email: string;
+        source: string;
+        created_by: string | null;
         claimed_at: string | null;
         expires_at: string;
       }>(
         `UPDATE free_crawls SET ready_sent_at = now()
           WHERE crawl_id = $1 AND ready_sent_at IS NULL
-          RETURNING id, site_id, host, email, claimed_at, expires_at`,
+          RETURNING id, site_id, host, email, source, created_by, claimed_at, expires_at`,
         [crawlId]
       );
       const row = rows[0];
@@ -886,22 +932,46 @@ export async function notifyFreeCrawlReady(
         [row.site_id, PAID_DECISIONS]
       );
       const t = totals[0];
-      return {
-        row,
-        counts: {
-          pdfs: Number(t?.pdfs ?? 0),
-          needWork: Number(t?.need_work ?? 0),
-          pages: Number(t?.pages ?? 0),
-        },
+      const counts = {
+        pdfs: Number(t?.pdfs ?? 0),
+        needWork: Number(t?.need_work ?? 0),
+        pages: Number(t?.pages ?? 0),
       };
+      // Kept for the operator's list of prospect crawls (prospects.ts).
+      await tx.query(
+        `UPDATE free_crawls
+            SET pdf_count = $2, need_work_count = $3, need_work_pages = $4
+          WHERE id = $1`,
+        [row.id, counts.pdfs, counts.needWork, counts.pages]
+      );
+      return { row, counts };
     });
     if (!found) return false;
     const base = appBase(env);
+    if (found.row.source === 'operator') {
+      if (!found.row.created_by) return false;
+      return await sendMail(
+        env,
+        operatorReadyMail(
+          found.row.created_by,
+          found.row.email,
+          found.row.host,
+          found.counts,
+          prospectSignInUrl(
+            base,
+            dashboardUrl(env, base),
+            found.row.email,
+            found.row.site_id
+          ),
+          env.ENVIRONMENT
+        )
+      );
+    }
     const claimed = Boolean(found.row.claimed_at);
     if (!claimed && new Date(found.row.expires_at).getTime() < Date.now())
       return false;
     const href = claimed
-      ? (env.DASHBOARD_URL || `${base}/dashboard`).replace(/\/$/, '')
+      ? dashboardUrl(env, base)
       : claimUrl(base, await claimToken(env, found.row.id));
     return await sendMail(
       env,
@@ -917,4 +987,58 @@ export async function notifyFreeCrawlReady(
     console.error('free crawl ready notice failed', crawlId, error);
     return false;
   }
+}
+
+/** Free crawls the hourly sweep looks at in one run. */
+export const SWEEP_BATCH = 100;
+
+/**
+ * The hourly clean-up (services/db 0028): delete requests nobody verified (after two days),
+ * and the tenant of each free crawl nobody claimed before it expired, with its site, crawls
+ * and inventory. The database refuses a tenant anyone joined, paid for, sent documents to or
+ * is still crawling, so a crawl that is running is never cut short. Answers what went.
+ */
+export async function sweepFreeCrawls(
+  env: Env
+): Promise<{ unverified: number; tenants: number }> {
+  const sweep = { 'app.free_crawl_sweep': 'on' };
+  const unverified = await withLookup(env, sweep, (tx) =>
+    tx.query<{ id: string }>(
+      `DELETE FROM free_crawls
+        WHERE id IN (SELECT id FROM free_crawls WHERE tenant_id IS NULL LIMIT $1)
+        RETURNING id`,
+      [SWEEP_BATCH * 10]
+    )
+  );
+  const expired = await withLookup(env, sweep, (tx) =>
+    tx.query<{ tenant_id: string }>(
+      `SELECT DISTINCT tenant_id FROM free_crawls
+        WHERE tenant_id IS NOT NULL LIMIT $1`,
+      [SWEEP_BATCH]
+    )
+  );
+  let tenants = 0;
+  for (const { tenant_id } of expired) {
+    try {
+      const done = await withLookup(env, {}, (tx) =>
+        tx.query<{ purged: boolean }>(
+          'SELECT purge_unclaimed_free_crawl($1) AS purged',
+          [tenant_id]
+        )
+      );
+      if (done[0]?.purged) tenants += 1;
+    } catch (error) {
+      console.error('free crawl tenant purge failed', tenant_id, error);
+    }
+  }
+  if (unverified.length || tenants) {
+    console.log(
+      JSON.stringify({
+        event: 'free_crawls.swept',
+        unverified: unverified.length,
+        tenants,
+      })
+    );
+  }
+  return { unverified: unverified.length, tenants };
 }

@@ -153,6 +153,19 @@ describe('platform admin', () => {
     ]);
   });
 
+  it('tells an operator who they are, and refuses anyone else', async () => {
+    const { pool, seen } = fakePool([]);
+    const me = await call(pool, '/v1/admin/me', 'GET', {
+      ...ok,
+      email: 'Ops@Example.com',
+    });
+    expect(await me.json()).toEqual({ email: 'ops@example.com' });
+    expect(seen).toEqual([]);
+    await expect(
+      call(pool, '/v1/admin/me', 'GET', { ...ok, email: 'dean@college.edu' })
+    ).rejects.toThrow(/platform administrators only/);
+  });
+
   it('refuses before touching the database', async () => {
     const { pool, seen } = fakePool([row]);
     await expect(

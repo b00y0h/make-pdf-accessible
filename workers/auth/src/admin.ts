@@ -6,6 +6,8 @@
 //   GET  /v1/admin/users                 ?q=&offset=&limit=  users, newest first
 //   GET  /v1/admin/users/:id             one user: organizations, sign-in methods, sessions
 //   POST /v1/admin/users/:id/sign-out    end all of the user's sessions
+//   GET  /v1/admin/me                    {email}: the caller is an operator (the pipeline
+//                                        Worker's prospect crawls ask this first)
 //
 // An operator needs a verified address and two-step sign-in on: these routes reach every
 // tenant's people. The rows come through the platform_admin_read policies (services/db 0026),
@@ -130,6 +132,12 @@ export async function handleAdminRoutes(
   const url = new URL(request.url);
   const admin = <T>(fn: Parameters<typeof withContext<T>>[2]) =>
     withContext(pool, { platformAdmin: 'on' }, fn);
+
+  if (segments.length === 1 && segments[0] === 'me') {
+    if (request.method !== 'GET')
+      throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'GET only');
+    return json({ email: ctx.caller.email.toLowerCase() });
+  }
 
   // segments: ['users'] | ['users', id] | ['users', id, 'sign-out']
   if (segments[0] !== 'users')
