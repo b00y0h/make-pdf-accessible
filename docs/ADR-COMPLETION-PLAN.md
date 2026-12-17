@@ -266,7 +266,7 @@ Landed: layer 1, forced RLS on every tenant table including `page_tasks`, `artif
 - A test that fails on any R2 key built by hand.
 - Confirm the isolation tests cover signed URLs, search and exports.
 - `upgrade_url` in the 402 body.
-- Provision a per-System-tenant key when the first deal arrives; the dedicated-deployment runbook (**owner**: whose accounts).
+- Provision a per-System-tenant key when the first deal arrives: add the tenant id to `systemTenantKeys` in `infra/alchemy/src/config.ts`, deploy the platform stack, then `PUT /v1/admin/tenants/:id/data-key` on the auth Worker (built). The dedicated-deployment runbook (**owner**: whose accounts).
 - No longer applies: prefix-scoped R2 credentials (Containers hold no storage access); tenant resolution "until ADR-0007 lands".
 
 ### ADR-0009: marketing site (amended by ADR-0013: served by a Cloudflare Worker)

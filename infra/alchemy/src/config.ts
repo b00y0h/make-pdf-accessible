@@ -127,6 +127,13 @@ export interface EnvironmentConfig {
   readonly customerEmail?: {
     readonly from: string;
   };
+  /**
+   * System-tier tenants with a dedicated KMS key for their data keys (ADR-0008 layer 3), by
+   * tenant id. Deploying the platform stack creates `<dataKeyAliasPrefix>tenant-<id>` for each;
+   * a platform operator then points the tenant at it (PUT /v1/admin/tenants/:id/data-key on
+   * the auth Worker). Remove an id only after that tenant has moved off the key.
+   */
+  readonly systemTenantKeys?: readonly string[];
 }
 
 export const ACCOUNTS: Record<AccountName, AccountConfig> = {

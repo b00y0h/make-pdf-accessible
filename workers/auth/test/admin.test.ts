@@ -6,6 +6,7 @@ import {
   likePattern,
   listQuery,
   requirePlatformAdmin,
+  systemTenantKeyAlias,
 } from '../src/admin.ts';
 import type { Env } from '../src/env.ts';
 
@@ -161,6 +162,19 @@ describe('platform admin', () => {
     expect(seen).toEqual([]);
     await expect(call(pool, '/v1/admin/users/nope')).rejects.toThrow(
       /no such user/
+    );
+  });
+});
+
+describe('System tenant keys', () => {
+  it('use the alias the platform stack creates', () => {
+    expect(
+      systemTenantKeyAlias(
+        'alias/pdf-accessibility-prod-data-',
+        '0b6f3c1e-8f7a-4c2d-9e51-3a9d2b7c4f10'
+      )
+    ).toBe(
+      'alias/pdf-accessibility-prod-data-tenant-0b6f3c1e-8f7a-4c2d-9e51-3a9d2b7c4f10'
     );
   });
 });
