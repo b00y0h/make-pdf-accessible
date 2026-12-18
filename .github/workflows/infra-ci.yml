@@ -151,7 +151,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HEAD: ${{ github.sha }}
-        run: bash infra/alchemy/scripts/staging-gate.sh
+        # The job runs in infra/alchemy (defaults.run.working-directory).
+        run: bash scripts/staging-gate.sh
 
       - name: Resolve stage and role
         id: target
