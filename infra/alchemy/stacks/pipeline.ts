@@ -6,7 +6,7 @@
 //
 //   (cd ../../workers/pipeline && pnpm install --ignore-workspace)
 //   (cd ../../workers/auth && pnpm install --ignore-workspace)
-//   (cd ../.. && pnpm install && pnpm --filter accesspdf-dashboard build:cloudflare)   # not prod
+//   (cd ../.. && pnpm install && pnpm --filter accesspdf-dashboard build:cloudflare)
 //   export DATABASE_APP_URL=... DATABASE_APP_POOLED_URL=... DATABASE_AUTH_URL=...   # mpa-db app-env in CI
 //   pnpm alchemy deploy --config stacks/pipeline.ts --stage dev --profile pdf-dev
 //

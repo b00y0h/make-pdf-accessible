@@ -19,6 +19,8 @@ export interface Context {
   inviteToken?: string;
   /** 'on' for a checked platform operator (admin.ts; services/db 0026). */
   platformAdmin?: 'on';
+  /** free_crawls lookup by the address someone proved with a sign-in link (services/db 0029). */
+  claimEmail?: string;
 }
 
 const SETTINGS: Record<keyof Context, string> = {
@@ -31,6 +33,7 @@ const SETTINGS: Record<keyof Context, string> = {
   claimToken: 'app.claim_token',
   inviteToken: 'app.invite_token',
   platformAdmin: 'app.platform_admin',
+  claimEmail: 'app.claim_email',
 };
 
 export interface Tx {

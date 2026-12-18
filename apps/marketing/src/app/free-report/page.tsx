@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const CONTENTS = [
-  'Every PDF linked from your public site (up to 5,000), with page counts',
+  'Every PDF we find on your site (we crawl up to 10,000 pages), with page counts',
   'How many are scanned, untagged, encrypted, forms, or missing a title or language',
   'Orphaned files nothing links to, which may qualify for deletion or archiving',
   'The twenty largest documents by page count',

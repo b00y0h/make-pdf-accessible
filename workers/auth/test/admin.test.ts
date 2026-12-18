@@ -7,6 +7,7 @@ import {
   listQuery,
   overviewDays,
   requirePlatformAdmin,
+  systemTenantKeyAlias,
 } from '../src/admin.ts';
 import type { Env } from '../src/env.ts';
 
@@ -154,6 +155,19 @@ describe('platform admin', () => {
     ]);
   });
 
+  it('tells an operator who they are, and refuses anyone else', async () => {
+    const { pool, seen } = fakePool([]);
+    const me = await call(pool, '/v1/admin/me', 'GET', {
+      ...ok,
+      email: 'Ops@Example.com',
+    });
+    expect(await me.json()).toEqual({ email: 'ops@example.com' });
+    expect(seen).toEqual([]);
+    await expect(
+      call(pool, '/v1/admin/me', 'GET', { ...ok, email: 'dean@college.edu' })
+    ).rejects.toThrow(/platform administrators only/);
+  });
+
   it('refuses before touching the database', async () => {
     const { pool, seen } = fakePool([row]);
     await expect(
@@ -172,5 +186,18 @@ describe('overviewDays', () => {
     expect(overviewDays(new URLSearchParams('days=90'))).toBe(90);
     for (const bad of ['0', '401', '2.5', 'x'])
       expect(() => overviewDays(new URLSearchParams(`days=${bad}`))).toThrow();
+  });
+});
+
+describe('System tenant keys', () => {
+  it('use the alias the platform stack creates', () => {
+    expect(
+      systemTenantKeyAlias(
+        'alias/pdf-accessibility-prod-data-',
+        '0b6f3c1e-8f7a-4c2d-9e51-3a9d2b7c4f10'
+      )
+    ).toBe(
+      'alias/pdf-accessibility-prod-data-tenant-0b6f3c1e-8f7a-4c2d-9e51-3a9d2b7c4f10'
+    );
   });
 });

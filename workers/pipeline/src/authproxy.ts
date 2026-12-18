@@ -7,20 +7,23 @@
 // nonprod sign-in has to live under the pipeline Worker's host. On a custom domain the same
 // forwarding keeps one origin for the whole app.
 //
-// Forwarded: BetterAuth (/api/auth/*), the sign-in, account and claim pages, the session and
-// discovery calls those pages make, the billing claim, the invitation page and its accept
-// call, the tenant and SSO admin API, and the
-// platform operators' user admin (/v1/admin/*).
+// Forwarded: BetterAuth (/api/auth/*), the sign-in, account and claim pages (billing and
+// free crawl), the e-mailed sign-in link's page, the invitation page, the session and
+// discovery calls those pages make, both claims, the invitation accept call, the tenant and
+// SSO admin API, and the platform operators' user admin (/v1/admin/*).
 import type { Env } from './env.ts';
 
 const EXACT = new Set([
   '/sign-in',
+  '/sign-in/link',
   '/account',
   '/billing/claim',
   '/invite',
+  '/free-crawl/claim',
   '/v1/session',
   '/v1/sign-in/discover',
   '/v1/billing/claim',
+  '/v1/free-crawl/claim',
   '/v1/invitations/accept',
   '/v1/tenants',
 ]);

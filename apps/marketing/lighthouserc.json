@@ -16,6 +16,9 @@
         "/pilot/",
         "/contact/",
         "/trust/",
+        "/evidence/",
+        "/accuracy/",
+        "/about/",
         "/accessibility/",
         "/security/",
         "/bot/",
@@ -24,6 +27,7 @@
         "/resources/title-ii-exceptions/",
         "/resources/how-to-test-pdf-accessibility/",
         "/resources/getting-ready-for-launch/",
+        "/resources/title-ii-countdown/",
         "/terms/",
         "/privacy/",
         "/subprocessors/"

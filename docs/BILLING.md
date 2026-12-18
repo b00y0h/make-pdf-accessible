@@ -23,6 +23,17 @@ The owner can see the plan and usage at `GET /v1/billing`, and gets a Stripe cus
 link (card, invoices, cancel) from `POST /v1/billing/portal`. Both need `billing:manage`
 (owner or billing role).
 
+## Upgrading an account that already exists
+
+Someone who already has a free account (for example from a claimed free crawl, see
+[FREE-CRAWL.md](FREE-CRAWL.md)) upgrades from the dashboard: the Overview's plan offer and
+Settings > Plan and usage call `POST /v1/billing/upgrade {plan?, interval?}` (`billing:manage`),
+which answers with a Stripe Checkout link. Its session names the tenant in
+`client_reference_id` and `metadata.tenant_id`, so `checkout.session.completed` attaches the
+subscription to that tenant instead of creating a new one, and Checkout returns to
+`/settings/billing?upgrade=done`. A tenant that already has a live subscription gets 409 (use
+the portal); a plan sold by invoice gets 409 too.
+
 ## Usage and overage
 
 When a job finishes, its delivered pages count against the plan's yearly allowance, once per

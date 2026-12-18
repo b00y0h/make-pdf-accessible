@@ -11,11 +11,13 @@ import {
   Settings as CogIcon,
   Shield as ShieldCheckIcon,
   BarChart3 as ChartBarIcon,
+  Globe as GlobeIcon,
 } from 'lucide-react';
 
 const navigation = [
   { name: 'Dashboard', href: '/admin', icon: HomeIcon },
   { name: 'Users', href: '/admin/users', icon: UsersIcon },
+  { name: 'Prospects', href: '/admin/prospects', icon: GlobeIcon },
   { name: 'Documents', href: '/admin/documents', icon: DocumentTextIcon },
   { name: 'Analytics', href: '/admin/analytics', icon: ChartBarIcon },
   { name: 'Audit Logs', href: '/admin/audit', icon: ShieldCheckIcon },

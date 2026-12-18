@@ -127,6 +127,20 @@ export interface EnvironmentConfig {
   readonly customerEmail?: {
     readonly from: string;
   };
+  /**
+   * Operator keys for starting prospect crawls without a browser (workers/pipeline
+   * prospects.ts, POST /v1/prospects): `<sha256 hex of the key>=<address for its results
+   * notices>`. Only the hash is here; the key itself is kept where the crawls are started
+   * from, such as a cloud environment's network secrets. Remove a line to revoke its key.
+   */
+  readonly operatorKeys?: readonly string[];
+  /**
+   * System-tier tenants with a dedicated KMS key for their data keys (ADR-0008 layer 3), by
+   * tenant id. Deploying the platform stack creates `<dataKeyAliasPrefix>tenant-<id>` for each;
+   * a platform operator then points the tenant at it (PUT /v1/admin/tenants/:id/data-key on
+   * the auth Worker). Remove an id only after that tenant has moved off the key.
+   */
+  readonly systemTenantKeys?: readonly string[];
 }
 
 export const ACCOUNTS: Record<AccountName, AccountConfig> = {
@@ -240,6 +254,10 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
       to: ['hello@makepdfaccessible.com'],
     },
     customerEmail: { from: 'notices@mail.makepdfaccessible.com' },
+    // Claude's prospect crawls (made by Bob 2026-12-18); results notices go to the team inbox.
+    operatorKeys: [
+      'af30b7dfebaa350563335ae5a2be29c5d3f23c2656f0fc3df153c93a18864b01=hello@makepdfaccessible.com',
+    ],
   },
 };
 
@@ -319,6 +337,17 @@ export const apiOrigin = (env: EnvironmentConfig) =>
     : workersDevOrigin(env, 'api');
 
 /** The marketing site's origins, which may call the API's public routes (CORS). */
+/**
+ * The pipeline Worker's public origin: the app (sign-in, dashboard, checkout, the jobs API)
+ * and the marketing site's free crawls. Empty in nonprod until the account's workers.dev
+ * subdomain is recorded.
+ */
+export const pipelinePublicUrl = (env: EnvironmentConfig): string => {
+  if (env.account === 'prod') return `https://${domainsFor(env).app}`;
+  const host = accountOf(env).cloudflare.workersDevSubdomain;
+  return host ? `https://${namePrefix(env)}-pipeline.${host}.workers.dev` : '';
+};
+
 export const marketingOrigins = (env: EnvironmentConfig): string[] =>
   env.account === 'prod'
     ? domainsFor(env).marketingAliases.map((host) => `https://${host}`)

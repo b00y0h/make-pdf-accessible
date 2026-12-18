@@ -18,6 +18,7 @@ import { ImportForm } from '@/components/inventory/ImportForm';
 import { ItemDrawer } from '@/components/inventory/ItemDrawer';
 import { SitePicker } from '@/components/inventory/SitePicker';
 import { useSite } from '@/components/inventory/useSite';
+import { UpgradePrompt } from '@/components/overview/UpgradePrompt';
 import {
   DECISIONS,
   type InventoryItem,
@@ -88,6 +89,10 @@ function InventoryScreen() {
 
       {siteId && (
         <>
+          {/* On the free plan, once triage found work: buy right from the list. */}
+          <UpgradePrompt
+            sites={(sites.data ?? []).filter((s) => s.id === siteId)}
+          />
           <ImportForm siteId={siteId} />
           <div className="flex flex-wrap items-end gap-4">
             <div className="flex flex-col gap-1">

@@ -1,0 +1,69 @@
+{
+  "generated": "2026-12-07",
+  "validator": "veraPDF 1.30 (command line)",
+  "engine": "inhouse",
+  "engineVersion": "0.2.3+heuristic",
+  "altText": "stub",
+  "tunedLeftOut": 11,
+  "classes": [
+    {
+      "id": "scanned",
+      "label": "Scanned pages",
+      "documents": 2,
+      "pages": 2,
+      "verapdfPassed": 2,
+      "checksMet": 1,
+      "checksTotal": 13
+    },
+    {
+      "id": "forms",
+      "label": "Forms",
+      "documents": 3,
+      "pages": 5,
+      "verapdfPassed": 3,
+      "checksMet": 10,
+      "checksTotal": 11
+    },
+    {
+      "id": "slides",
+      "label": "Slides",
+      "documents": 3,
+      "pages": 11,
+      "verapdfPassed": 3,
+      "checksMet": 14,
+      "checksTotal": 17
+    },
+    {
+      "id": "tables",
+      "label": "Tables and charts",
+      "documents": 7,
+      "pages": 12,
+      "verapdfPassed": 7,
+      "checksMet": 34,
+      "checksTotal": 64
+    },
+    {
+      "id": "text",
+      "label": "Text documents",
+      "documents": 5,
+      "pages": 10,
+      "verapdfPassed": 4,
+      "checksMet": 17,
+      "checksTotal": 25
+    }
+  ],
+  "heldOut": {
+    "documents": 5,
+    "pages": 12,
+    "verapdfPassed": 5,
+    "checksMet": 25,
+    "checksTotal": 34
+  },
+  "all": {
+    "documents": 20,
+    "pages": 40,
+    "verapdfPassed": 19,
+    "checksMet": 76,
+    "checksTotal": 130
+  }
+}

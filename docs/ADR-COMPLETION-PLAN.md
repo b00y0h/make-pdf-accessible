@@ -254,7 +254,7 @@ The Cognito plan this section used to carry is superseded. Landed: `workers/auth
 
 - ~~Invitations for people who have not signed in yet.~~ Built: `tenant_invitations` (migration `0031`), a hashed single-use link that expires after 14 days, e-mailed where a sending domain exists, with pending invitations and withdraw on the Members page.
 - Encrypted SAML assertions; scheduled IdP metadata refresh; SP key rotation with both certificates published; passkeys.
-- Remove HS256 and `DASHBOARD_INTERNAL_SECRET` from `services/api` and `services/shared/auth.py`, the shared secret in `dashboard/src/lib/dashboard-api-proxy.ts`, and `BetterAuthJWTBearer` from `openapi.yaml`.
+- Remove HS256 and `DASHBOARD_INTERNAL_SECRET` from `services/api` and `services/shared/auth.py`, and `BetterAuthJWTBearer` from `openapi.yaml`. (The dashboard's side, `dashboard-api-proxy.ts` and the old documents routes, is gone.)
 - Pin samlify directly (it arrives through `@better-auth/sso`).
 - Fix the stale header comment in `infra/alchemy/src/platform/auth.ts`.
 - **Owner:** Entra test tenants (Prototype 2); SCIM or WorkOS bought per deal.
@@ -266,7 +266,7 @@ Landed: layer 1, forced RLS on every tenant table including `page_tasks`, `artif
 - A test that fails on any R2 key built by hand.
 - Confirm the isolation tests cover signed URLs, search and exports.
 - `upgrade_url` in the 402 body.
-- Provision a per-System-tenant key when the first deal arrives; the dedicated-deployment runbook (**owner**: whose accounts).
+- Provision a per-System-tenant key when the first deal arrives: add the tenant id to `systemTenantKeys` in `infra/alchemy/src/config.ts`, deploy the platform stack, then `PUT /v1/admin/tenants/:id/data-key` on the auth Worker (built). The dedicated-deployment runbook (**owner**: whose accounts).
 - No longer applies: prefix-scoped R2 credentials (Containers hold no storage access); tenant resolution "until ADR-0007 lands".
 
 ### ADR-0009: marketing site (amended by ADR-0013: served by a Cloudflare Worker)

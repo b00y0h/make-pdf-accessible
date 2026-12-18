@@ -23,15 +23,21 @@ export interface Env {
   PLATFORM_ADMIN_EMAILS?: string;
   /** The dashboard's address, where the invitation page sends people once they join. */
   DASHBOARD_URL?: string;
-  /** Invitation e-mails (invitations.ts), where a sending domain exists. */
-  EMAIL?: SendEmail;
-  EMAIL_FROM?: string;
+  /** Prefix of the KMS data key aliases; a System tenant's own key is `<prefix>tenant-<id>`. */
+  DATA_KEY_ALIAS_PREFIX?: string;
   /**
    * Our SAML service provider's signing key and certificate (PEM), one pair per stage. We
    * sign every AuthnRequest with it and publish the certificate in our SP metadata. Locally
    * scripts/local/start.sh generates a pair into .dev.vars; deployed stages bind them from
    * the Secrets Store (infra/alchemy/scripts/saml-sp-key.sh creates them).
    */
+  /**
+   * Sign-in links by e-mail (emaillink.ts), through Cloudflare Email Sending, from EMAIL_FROM
+   * (infra config `customerEmail`). Where it is not bound, a link is only logged, and only
+   * locally with its address.
+   */
+  EMAIL?: SendEmail;
+  EMAIL_FROM?: string;
   SAML_SP_PRIVATE_KEY?: string | SecretsStoreSecret;
   SAML_SP_CERTIFICATE?: string | SecretsStoreSecret;
 }

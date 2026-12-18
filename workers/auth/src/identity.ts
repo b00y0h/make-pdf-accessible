@@ -283,7 +283,8 @@ export async function membershipsOf(
       `SELECT m.tenant_id, t.slug, t.name, m.role, t.plan
          FROM memberships m JOIN tenants t ON t.id = m.tenant_id
         WHERE m.user_id = $1 AND t.status <> 'deleted'
-        ORDER BY CASE m.role WHEN 'owner' THEN 0 ELSE 1 END, m.created_at`,
+        ORDER BY m.preferred_at DESC NULLS LAST,
+                 CASE m.role WHEN 'owner' THEN 0 ELSE 1 END, m.created_at`,
       [userId]
     )
   );

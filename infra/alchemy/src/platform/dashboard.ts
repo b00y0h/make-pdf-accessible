@@ -13,7 +13,7 @@
 // serve itself (/v1/*, sign-in, the connect and smoke pages) to this Worker over a service
 // binding (workers/pipeline index.ts). So the dashboard shares the pipeline Worker's origin and
 // its host-only session cookie: two workers.dev hosts cannot share a cookie (workers.dev is a
-// public suffix). Non-production only for now; production gets it with the launch.
+// public suffix). In production the same, on the app host (app.makepdfaccessible.com).
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as Cloudflare from '@alchemy.run/cloudflare';
@@ -28,9 +28,8 @@ export const dashboardBuildDir = (
   environment.MPA_DASHBOARD_DIR ||
   fileURLToPath(new URL('../../../../dashboard/.open-next', import.meta.url));
 
-/** Whether this environment runs the dashboard (non-production for now). */
-export const hasDashboard = (env: EnvironmentConfig): boolean =>
-  env.account !== 'prod';
+/** Whether this environment runs the dashboard: every environment. */
+export const hasDashboard = (_env: EnvironmentConfig): boolean => true;
 
 /**
  * Plain settings of the dashboard's server (dashboard/src/lib/session.ts, pipeline-proxy.ts).
@@ -69,9 +68,9 @@ export const DashboardWorker = (env: EnvironmentConfig, publicUrl: string) =>
       assets: { directory: `${dir}/assets` },
       compatibility: {
         date: COMPATIBILITY_DATE,
-        // global_fetch_strictly_public: the server calls the pipeline Worker's workers.dev URL
-        // (sessions, the /v1 proxy); a Worker may not fetch another workers.dev Worker of the
-        // same account any other way.
+        // global_fetch_strictly_public: the server calls the pipeline Worker's public URL
+        // (sessions, the /v1 proxy): workers.dev outside production, the app host in it. A
+        // Worker may not fetch another Worker of the same account any other way.
         flags: ['nodejs_compat', 'global_fetch_strictly_public'],
       },
       env: dashboardVars(publicUrl),
