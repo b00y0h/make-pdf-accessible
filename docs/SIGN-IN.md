@@ -59,6 +59,17 @@ Owners, admins and billing staff of a team, campus or system tenant who sign in 
 - From then on, the sign-in page asks for the code after the password. A code that isn't 6 digits is tried as a backup code.
 - These are BetterAuth's `twoFactor` plugin tables (migration `0015_two_factor`). Locally, `mpa-db setup` turns the demo owner's two-step sign-in off again, so `make local-sso-e2e` can enrol each run.
 
+## Sign-in links by e-mail
+
+Someone whose site we crawled before they had an account (a free crawl, or a prospect crawl an
+operator started) can sign in with a one-time link sent to their address, with no password:
+`/sign-in?link=1` puts it first, and the password form offers it too. The link opens
+`/sign-in/link`, a page with a **Sign in** button (mail scanners open links). Signing in that way
+makes them the owner of the crawls recorded for that address. Links go only to an address with a
+crawl waiting or an existing account, never to accounts with two-step sign-in on or to SSO-only
+domains, three per address per 15 minutes; see [FREE-CRAWL.md](FREE-CRAWL.md). Locally the link
+is written to the auth Worker's log instead of being sent.
+
 ## The dashboard
 
 The dashboard (`dashboard/`, Next.js on :3001) has no accounts or sessions of its own. Its

@@ -12,11 +12,13 @@
 //   GET  /billing/claim             the page a buyer lands on after paying (billing.ts)
 //   POST /v1/free-crawl/claim       {token}: own the tenant of a free crawl (freecrawl.ts)
 //   GET  /free-crawl/claim          the page the free crawl's link opens (freecrawl.ts)
+//   GET  /sign-in/link              the page an e-mailed sign-in link opens (emaillink.ts)
 //   GET  /                          the sign-in page; GET /account shows who is signed in
 import { handleAdminRoutes, isAdminPath } from './admin.ts';
 import { BASE_PATH, createAuth, type Auth } from './auth.ts';
 import { claimPage, claimTenant } from './billing.ts';
 import { claimFreeCrawl, claimFreeCrawlPage } from './freecrawl.ts';
+import { SIGN_IN_LINK_PATH, signInLinkPage } from './emaillink.ts';
 import { makePool } from './db.ts';
 import { emailDomain } from './domains.ts';
 import { type Env, isLocal, list } from './env.ts';
@@ -137,6 +139,14 @@ async function route(
   }
   if (request.method === 'GET' && url.pathname === '/free-crawl/claim') {
     return new Response(claimFreeCrawlPage(), {
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      },
+    });
+  }
+  if (request.method === 'GET' && url.pathname === SIGN_IN_LINK_PATH) {
+    return new Response(signInLinkPage(), {
       headers: {
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',

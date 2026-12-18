@@ -6,6 +6,8 @@
 //   GET  /v1/admin/users                 ?q=&offset=&limit=  users, newest first
 //   GET  /v1/admin/users/:id             one user: organizations, sign-in methods, sessions
 //   POST /v1/admin/users/:id/sign-out    end all of the user's sessions
+//   GET  /v1/admin/me                    {email}: the caller is an operator (the pipeline
+//                                        Worker's prospect crawls ask this first)
 //   PUT  /v1/admin/tenants/:id/data-key  a System tenant's own KMS key wraps its data keys
 //   DELETE /v1/admin/tenants/:id/data-key  back to the tier key (old objects still open)
 //
@@ -133,6 +135,11 @@ export async function handleAdminRoutes(
   const admin = <T>(fn: Parameters<typeof withContext<T>>[2]) =>
     withContext(pool, { platformAdmin: 'on' }, fn);
 
+  if (segments.length === 1 && segments[0] === 'me') {
+    if (request.method !== 'GET')
+      throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'GET only');
+    return json({ email: ctx.caller.email.toLowerCase() });
+  }
   if (segments[0] === 'tenants') return tenantDataKey(ctx, segments, pool);
 
   // segments: ['users'] | ['users', id] | ['users', id, 'sign-out']

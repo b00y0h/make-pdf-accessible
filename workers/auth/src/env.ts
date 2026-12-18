@@ -29,6 +29,13 @@ export interface Env {
    * scripts/local/start.sh generates a pair into .dev.vars; deployed stages bind them from
    * the Secrets Store (infra/alchemy/scripts/saml-sp-key.sh creates them).
    */
+  /**
+   * Sign-in links by e-mail (emaillink.ts), through Cloudflare Email Sending, from EMAIL_FROM
+   * (infra config `customerEmail`). Where it is not bound, a link is only logged, and only
+   * locally with its address.
+   */
+  EMAIL?: SendEmail;
+  EMAIL_FROM?: string;
   SAML_SP_PRIVATE_KEY?: string | SecretsStoreSecret;
   SAML_SP_CERTIFICATE?: string | SecretsStoreSecret;
 }

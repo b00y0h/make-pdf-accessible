@@ -147,6 +147,13 @@ describe('pipeline proxy', () => {
     expect(isAllowedPipelinePath('POST', 'v1/admin/users')).toBe(false);
   });
 
+  it('reaches the prospect crawls, list and start only', () => {
+    expect(isAllowedPipelinePath('GET', 'v1/prospects')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/prospects')).toBe(true);
+    expect(isAllowedPipelinePath('DELETE', 'v1/prospects')).toBe(false);
+    expect(isAllowedPipelinePath('GET', `v1/prospects/${SITE}`)).toBe(false);
+  });
+
   it('refuses everything else', () => {
     expect(isAllowedPipelinePath('GET', 'v1/audit/exports')).toBe(false);
     expect(isAllowedPipelinePath('DELETE', `v1/sites/${SITE}`)).toBe(false);

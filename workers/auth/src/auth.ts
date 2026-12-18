@@ -4,9 +4,10 @@
 import { sso } from '@better-auth/sso';
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
-import { bearer, twoFactor } from 'better-auth/plugins';
+import { bearer, magicLink, twoFactor } from 'better-auth/plugins';
 import type pg from 'pg';
 import { emailDomain } from './domains.ts';
+import { LINK_MINUTES, claimByEmail, sendLink } from './emaillink.ts';
 import { type Env, isLocal, list, secretOf } from './env.ts';
 import {
   connectionFor,
@@ -44,6 +45,12 @@ export const isSsoPath = (path: string | undefined): boolean =>
 
 /** Paths where a password or social login creates a session for an existing user. */
 const PASSWORD_PATHS = new Set(['/sign-in/email', '/sign-up/email']);
+
+/** Where an e-mailed sign-in link creates the session (emaillink.ts). */
+export const LINK_VERIFY_PATH = '/magic-link/verify';
+
+/** Paths that create a session without SSO, which an SSO-only organization refuses. */
+const NON_SSO_SESSION_PATHS = new Set([...PASSWORD_PATHS, LINK_VERIFY_PATH]);
 
 async function ssoRequiredFor(pool: pg.Pool, email: string): Promise<boolean> {
   const domain = emailDomain(email);
@@ -128,6 +135,12 @@ export function createAuth(env: Env, pool: pg.Pool) {
           // a workspace; someone who arrives through SSO joins their campus instead.
           async after(user, context) {
             const userId = await ensureAppUser(pool, user);
+            // A sign-in link proved the address: the crawls waiting for it become theirs,
+            // and they need no empty workspace of their own.
+            if (context?.path === LINK_VERIFY_PATH) {
+              const claimed = await claimByEmail(pool, userId, user.email);
+              if (claimed.length) return;
+            }
             if (!isSsoPath(context?.path)) {
               if (!(await hasMemberships(pool, userId))) {
                 await createPersonalTenant(pool, userId, user);
@@ -140,12 +153,24 @@ export function createAuth(env: Env, pool: pg.Pool) {
         create: {
           // Returning password sign-ins are not re-validated by validateUserInfo.
           async before(session, context) {
-            if (!context?.path || !PASSWORD_PATHS.has(context.path)) return;
+            if (!context?.path || !NON_SSO_SESSION_PATHS.has(context.path))
+              return;
             const user = await context.context.internalAdapter.findUserById(
               session.userId
             );
             if (user && (await ssoRequiredFor(pool, user.email)))
               throw ssoRequired();
+          },
+          // Someone who already had an account and signs in with a link: crawls recorded
+          // for their address since (an operator's prospect crawl) become theirs too.
+          async after(session, context) {
+            if (context?.path !== LINK_VERIFY_PATH) return;
+            const user = await context.context.internalAdapter.findUserById(
+              session.userId
+            );
+            if (!user?.emailVerified) return;
+            const userId = await ensureAppUser(pool, user);
+            await claimByEmail(pool, userId, user.email);
           },
         },
       },
@@ -167,6 +192,15 @@ export function createAuth(env: Env, pool: pg.Pool) {
       // admins and billing staff who sign in with a password must turn it on (identity.ts
       // mfaState); the account page enrols them.
       twoFactor({ issuer: 'Make PDF Accessible' }),
+      // A sign-in link by e-mail, for the people whose site we crawled before they had an
+      // account (emaillink.ts decides who gets one; it answers the same either way).
+      magicLink({
+        expiresIn: LINK_MINUTES * 60,
+        storeToken: 'hashed',
+        async sendMagicLink({ email, url }) {
+          await sendLink(env, pool, email, url);
+        },
+      }),
       sso({
         // Limited per tenant by our routes; the plugin counts per registering user.
         providersLimit: 1000,

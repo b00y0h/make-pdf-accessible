@@ -38,7 +38,12 @@ import { handleConnect, isConnectPath } from './connect.ts';
 import { handleApiKeys, isApiKeyPath } from './apikeys.ts';
 import { handleReview, isReviewPath } from './review.ts';
 import { handleReports, isReportPath } from './reports.ts';
-import { handleFreeCrawls, isFreeCrawlPath } from './freecrawl.ts';
+import {
+  handleFreeCrawls,
+  isFreeCrawlPath,
+  sweepFreeCrawls,
+} from './freecrawl.ts';
+import { handleProspects, isProspectPath } from './prospects.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
@@ -74,6 +79,8 @@ async function route(
     // Public: the marketing site's free crawl (freecrawl.ts), with its own CORS and limits.
     if (isFreeCrawlPath(pathname))
       return await handleFreeCrawls(request, env, ctx);
+    // Platform operators: crawls of a prospect's site, tied to their address (prospects.ts).
+    if (isProspectPath(pathname)) return await handleProspects(request, env);
     if (isAwsDiagPath(pathname)) return await handleAwsDiag(request, env);
     if (isSealDiagPath(pathname)) return await handleSealDiag(request, env);
     if (isProfilesPath(pathname)) return handleProfiles(request, env);
@@ -130,6 +137,12 @@ export default {
     ctx.waitUntil(
       sweepWaiting(env).catch((error) =>
         console.error('waiting jobs sweep failed', error)
+      )
+    );
+    // Free crawls nobody verified, and tenants of free crawls nobody claimed (freecrawl.ts).
+    ctx.waitUntil(
+      sweepFreeCrawls(env).catch((error) =>
+        console.error('free crawl sweep failed', error)
       )
     );
     // Jobs whose Workflow instance died without running its fail step (stalled.ts).

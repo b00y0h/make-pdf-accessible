@@ -6,6 +6,7 @@ describe('sign-in on the app origin', () => {
   it('forwards the auth Worker paths and nothing of ours', () => {
     for (const path of [
       '/sign-in',
+      '/sign-in/link',
       '/account',
       '/billing/claim',
       '/api/auth/sign-in/email',

@@ -80,7 +80,7 @@ export default function DashboardPage() {
 
       {siteList.length > 0 && <ActiveCrawls sites={siteList.slice(0, 20)} />}
       {siteList.length > 0 && (
-        <UpgradePrompt sites={siteList.slice(0, SITES_SHOWN)} />
+        <UpgradePrompt sites={siteList.slice(0, SITES_SHOWN)} listLink />
       )}
 
       <section aria-labelledby="sites-heading" className="space-y-4">

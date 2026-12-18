@@ -143,6 +143,14 @@ export const AuthWorker = (
         BETTER_AUTH_SECRET: secret.text,
         ...authVars(env, trustedOrigins),
         ...samlSpBindings(env),
+        // Sign-in links by e-mail (workers/auth emaillink.ts): only where a sending domain
+        // exists; elsewhere a link is only logged.
+        ...(env.customerEmail
+          ? {
+              EMAIL: yield* Cloudflare.Email.SendEmail('AuthEmail'),
+              EMAIL_FROM: env.customerEmail.from,
+            }
+          : {}),
       },
       workersDev: env.account !== 'prod',
       observability: {
