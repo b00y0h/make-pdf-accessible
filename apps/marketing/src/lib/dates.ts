@@ -14,3 +14,18 @@ export function formatLongDate(isoDate: string): string {
     timeZone: 'UTC',
   });
 }
+
+/**
+ * Documents a week needed to finish `documents` by `isoDate`, rounded up. Null once the date
+ * has passed or when there is nothing to do.
+ */
+export function weeklyPace(
+  documents: number,
+  isoDate: string,
+  now: Date = new Date()
+): { weeks: number; perWeek: number } | null {
+  const days = daysUntil(isoDate, now);
+  if (days <= 0 || !Number.isFinite(documents) || documents <= 0) return null;
+  const weeks = Math.max(1, Math.floor(days / 7));
+  return { weeks, perWeek: Math.ceil(documents / weeks) };
+}

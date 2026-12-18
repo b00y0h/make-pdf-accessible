@@ -91,10 +91,13 @@ export const FOOTER_LINKS = {
     { href: '/check/', label: 'Free PDF check' },
     { href: '/pilot/', label: 'Join the pilot' },
     { href: '/resources/', label: 'Title II resources' },
+    { href: '/about/', label: 'About us' },
   ],
   solutions: SOLUTIONS.map(({ href, label }) => ({ href, label })),
   trust: [
     { href: '/trust/', label: 'Trust center' },
+    { href: '/evidence/', label: 'Evidence packs' },
+    { href: '/accuracy/', label: 'Accuracy' },
     { href: '/accessibility/', label: 'Accessibility statement' },
     { href: '/security/', label: 'Security' },
     { href: '/bot/', label: 'Our crawler' },

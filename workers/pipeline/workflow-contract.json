@@ -17,6 +17,7 @@
       "do: page * failed",
       "do: page * ocr",
       "do: page * ocr failed",
+      "do: qa",
       "do: review apply",
       "do: review evidence",
       "do: review export html",

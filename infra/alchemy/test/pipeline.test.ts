@@ -70,6 +70,7 @@ describe('pipeline vars', () => {
     const vars = pipelineVars(ENVIRONMENTS.dev);
     expect(vars.ENVIRONMENT).toBe('dev');
     expect(vars.ALT_TEXT_MODE).toBe('stub');
+    expect(vars.QA_MODE).toBe('rules');
     expect(vars.EVIDENCE_ENABLED).toBe('0');
     expect(JSON.parse(vars.PAGE_CONCURRENCY_BY_TIER)).toEqual(
       ENVIRONMENTS.dev.pageConcurrencyByTier

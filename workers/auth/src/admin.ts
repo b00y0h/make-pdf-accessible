@@ -8,6 +8,8 @@
 //   POST /v1/admin/users/:id/sign-out    end all of the user's sessions
 //   GET  /v1/admin/me                    {email}: the caller is an operator (the pipeline
 //                                        Worker's prospect crawls ask this first)
+//   PUT  /v1/admin/tenants/:id/data-key  a System tenant's own KMS key wraps its data keys
+//   DELETE /v1/admin/tenants/:id/data-key  back to the tier key (old objects still open)
 //
 // An operator needs a verified address and two-step sign-in on: these routes reach every
 // tenant's people. The rows come through the platform_admin_read policies (services/db 0026),
@@ -138,6 +140,7 @@ export async function handleAdminRoutes(
       throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'GET only');
     return json({ email: ctx.caller.email.toLowerCase() });
   }
+  if (segments[0] === 'tenants') return tenantDataKey(ctx, segments, pool);
 
   // segments: ['users'] | ['users', id] | ['users', id, 'sign-out']
   if (segments[0] !== 'users')
@@ -216,4 +219,65 @@ export async function handleAdminRoutes(
   }
 
   throw new HttpError(404, 'NOT_FOUND', 'no such route');
+}
+
+/** The alias of a System tenant's own key (infra/alchemy platform/kms.ts systemTenantKeyAlias). */
+export const systemTenantKeyAlias = (prefix: string, tenantId: string) =>
+  `${prefix}tenant-${tenantId}`;
+
+/**
+ * Point a System tenant at its own key, or back at the tier key. The key must exist first:
+ * add the tenant to `systemTenantKeys` in infra/alchemy config.ts and deploy the platform
+ * stack, or the tenant's next upload fails. Objects already written keep their wrapped keys,
+ * which KMS opens with whichever key wrapped them.
+ */
+async function tenantDataKey(
+  ctx: { env: Env; request: Request; caller: AdminCaller },
+  segments: string[],
+  pool: pg.Pool
+): Promise<Response> {
+  const [, id, leaf] = segments;
+  if (segments.length !== 3 || leaf !== 'data-key')
+    throw new HttpError(404, 'NOT_FOUND', 'no such route');
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id))
+    throw new HttpError(404, 'NOT_FOUND', 'no such tenant');
+  const method = ctx.request.method;
+  if (method !== 'PUT' && method !== 'DELETE')
+    throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use PUT or DELETE');
+  const prefix = ctx.env.DATA_KEY_ALIAS_PREFIX;
+  if (!prefix)
+    throw new HttpError(
+      503,
+      'NOT_CONFIGURED',
+      'this environment has no data keys'
+    );
+  const key = method === 'PUT' ? systemTenantKeyAlias(prefix, id) : null;
+  const tenant = await withContext(
+    pool,
+    { platformAdmin: 'on', tenantId: id },
+    async (tx) => {
+      const [row] = await tx.query<{ slug: string; plan: string }>(
+        'SELECT slug, plan FROM tenants WHERE id = $1',
+        [id]
+      );
+      if (!row) throw new HttpError(404, 'NOT_FOUND', 'no such tenant');
+      if (key && row.plan !== 'system')
+        throw new HttpError(
+          409,
+          'NOT_SYSTEM_TIER',
+          'only System tenants get their own key'
+        );
+      await tx.query('UPDATE tenants SET kms_key_arn = $2 WHERE id = $1', [
+        id,
+        key,
+      ]);
+      return row;
+    }
+  );
+  console.log('platform admin set tenant data key', {
+    by: ctx.caller.email,
+    tenant: id,
+    key: key ?? 'tier',
+  });
+  return json({ tenantId: id, slug: tenant.slug, kmsKey: key });
 }

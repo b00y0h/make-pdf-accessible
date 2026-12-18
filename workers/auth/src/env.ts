@@ -21,6 +21,8 @@ export interface Env {
    * the dashboard's admin screens. Set per stage at deploy time, not in the repository.
    */
   PLATFORM_ADMIN_EMAILS?: string;
+  /** Prefix of the KMS data key aliases; a System tenant's own key is `<prefix>tenant-<id>`. */
+  DATA_KEY_ALIAS_PREFIX?: string;
   /**
    * Our SAML service provider's signing key and certificate (PEM), one pair per stage. We
    * sign every AuthnRequest with it and publish the certificate in our SP metadata. Locally
