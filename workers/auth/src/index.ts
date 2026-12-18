@@ -10,10 +10,13 @@
 //   POST /v1/billing/claim          {sessionId}: own the tenant a Stripe checkout bought
 //   /v1/admin/users...              platform operators: every user and their tenants (admin.ts)
 //   GET  /billing/claim             the page a buyer lands on after paying (billing.ts)
+//   POST /v1/free-crawl/claim       {token}: own the tenant of a free crawl (freecrawl.ts)
+//   GET  /free-crawl/claim          the page the free crawl's link opens (freecrawl.ts)
 //   GET  /                          the sign-in page; GET /account shows who is signed in
 import { handleAdminRoutes, isAdminPath } from './admin.ts';
 import { BASE_PATH, createAuth, type Auth } from './auth.ts';
 import { claimPage, claimTenant } from './billing.ts';
+import { claimFreeCrawl, claimFreeCrawlPage } from './freecrawl.ts';
 import { makePool } from './db.ts';
 import { emailDomain } from './domains.ts';
 import { type Env, isLocal, list } from './env.ts';
@@ -132,6 +135,14 @@ async function route(
       headers: { 'content-type': 'text/html; charset=utf-8' },
     });
   }
+  if (request.method === 'GET' && url.pathname === '/free-crawl/claim') {
+    return new Response(claimFreeCrawlPage(), {
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+      },
+    });
+  }
   if (url.pathname === '/health') return json({ ok: true });
 
   checkOrigin(env, request);
@@ -189,6 +200,14 @@ async function route(
     const body = await readJson(request);
     return json(
       await claimTenant(pool, who.userId, str(body, 'sessionId', true))
+    );
+  }
+
+  if (url.pathname === '/v1/free-crawl/claim' && request.method === 'POST') {
+    const { caller: who } = await caller(auth, request, pool);
+    const body = await readJson(request);
+    return json(
+      await claimFreeCrawl(pool, who.userId, str(body, 'token', true))
     );
   }
 

@@ -26,7 +26,12 @@ import type { CrawlParams } from './crawl.ts';
 import { type Tx, withTenant } from './db.ts';
 import type { Env } from './env.ts';
 import { isUuid } from './keys.ts';
-import { asTier, FALLBACK_LIMITS, planLimits } from './limits.ts';
+import {
+  asTier,
+  FALLBACK_LIMITS,
+  FREE_CRAWL_MAX_PAGES,
+  planLimits,
+} from './limits.ts';
 
 const CRAWL_COLUMNS = `id, site_id, status, workflow_instance_id, started_at, finished_at,
   pages_fetched, pdfs_found, pdfs_new, pdfs_changed, pdfs_removed, errors,
@@ -253,7 +258,9 @@ export async function beginCrawl(
   env: Env,
   tenantId: string,
   siteId: string,
-  requestedBy: string | null
+  requestedBy: string | null,
+  /** Pages this crawl may fetch instead of the plan's cap (a free crawl: freecrawl.ts). */
+  maxPagesOverride?: number
 ): Promise<{ crawl: CrawlRow | null; existing: boolean; maxPages: number }> {
   const created = await withTenant(env, tenantId, async (tx) => {
     // Locks the site row, so two requests cannot both start a crawl.
@@ -272,7 +279,8 @@ export async function beginCrawl(
         ORDER BY created_at DESC LIMIT 1`,
       [siteId]
     );
-    const maxPages = (await planLimits(tx, site.plan)).crawlMaxPages;
+    const maxPages =
+      maxPagesOverride ?? (await planLimits(tx, site.plan)).crawlMaxPages;
     if (running[0]) return { crawl: running[0], existing: true, maxPages };
     const rows = await tx.query<CrawlRow>(
       `INSERT INTO crawls (tenant_id, site_id, requested_by)
@@ -437,9 +445,15 @@ async function resumeCrawl(
         WHERE id = $1 RETURNING resumes`,
       [crawlId]
     );
+    // A free crawl from the marketing site keeps its own cap when it resumes.
+    const free = await tx.query(
+      'SELECT 1 FROM free_crawls WHERE crawl_id = $1',
+      [crawlId]
+    );
+    const planCap = (await planLimits(tx, crawl.plan)).crawlMaxPages;
     return {
       resumes: Number(updated[0]!.resumes),
-      maxPages: (await planLimits(tx, crawl.plan)).crawlMaxPages,
+      maxPages: free.length ? Math.max(planCap, FREE_CRAWL_MAX_PAGES) : planCap,
     };
   });
   const params: CrawlParams = {

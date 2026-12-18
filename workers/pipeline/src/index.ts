@@ -38,6 +38,7 @@ import { handleConnect, isConnectPath } from './connect.ts';
 import { handleApiKeys, isApiKeyPath } from './apikeys.ts';
 import { handleReview, isReviewPath } from './review.ts';
 import { handleReports, isReportPath } from './reports.ts';
+import { handleFreeCrawls, isFreeCrawlPath } from './freecrawl.ts';
 
 export { CrawlerContainer, CrawlWorkflow } from './crawl.ts';
 export { PipelineContainer } from './pipeline.ts';
@@ -70,6 +71,9 @@ async function route(
     }
     // Public: the Accessible Link (links.ts) needs no key or session.
     if (isLinkPath(pathname)) return await handleLink(request, env);
+    // Public: the marketing site's free crawl (freecrawl.ts), with its own CORS and limits.
+    if (isFreeCrawlPath(pathname))
+      return await handleFreeCrawls(request, env, ctx);
     if (isAwsDiagPath(pathname)) return await handleAwsDiag(request, env);
     if (isSealDiagPath(pathname)) return await handleSealDiag(request, env);
     if (isProfilesPath(pathname)) return handleProfiles(request, env);

@@ -1,16 +1,22 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useId, useState } from 'react';
+import { FormEvent, useId, useRef, useState } from 'react';
 import { Button } from '@/components/Button';
 import { FormField, inputClass } from '@/components/FormField';
+import { freeCrawlBase } from '@/content/site';
 import { postJson } from '@/lib/api';
 
 type State =
   | { kind: 'idle' }
   | { kind: 'submitting' }
+  /** The crawl waits for the visitor to open the link we e-mailed (freecrawl.ts). */
+  | { kind: 'verify'; email: string; verifyUrl: string | null }
+  /** Where the app is not live: the report request only. */
   | { kind: 'done'; email: string }
   | { kind: 'error'; message: string };
+
+type FreeCrawl = typeof import('@/components/FreeCrawl');
 
 const INSTITUTION_TYPES = [
   'Public university or college',
@@ -41,7 +47,21 @@ function normalizeUrl(value: string): string | null {
 
 export function SiteReportForm() {
   const id = useId();
+  const base = freeCrawlBase();
   const [state, setState] = useState<State>({ kind: 'idle' });
+  const [siteKey, setSiteKey] = useState<string | null>(null);
+  const prepared = useRef(false);
+  const freeCrawl = useRef<FreeCrawl | null>(null);
+
+  // Where the app is live, the first focus in the form loads the free crawl's code and the
+  // Turnstile widget (FreeCrawl.tsx).
+  function prepare() {
+    if (!base || prepared.current) return;
+    prepared.current = true;
+    void import('@/components/FreeCrawl')
+      .then((m) => m.prepareFreeCrawl(base))
+      .then(setSiteKey);
+  }
   const [errors, setErrors] = useState<{
     site?: string;
     email?: string;
@@ -57,6 +77,7 @@ export function SiteReportForm() {
     const institutionType = String(data.get('institution_type') ?? '');
     const consent = data.get('consent') === 'on';
     const honeypot = String(data.get('company_website') ?? '');
+    const token = String(data.get('cf-turnstile-response') ?? '');
 
     const next: typeof errors = {};
     if (!site)
@@ -79,15 +100,39 @@ export function SiteReportForm() {
     }
 
     setState({ kind: 'submitting' });
-    const result = await postJson<{ report_id: string }>(
-      '/v1/public/site-report',
-      {
+    const lead = {
+      site_url: site,
+      email,
+      institution_type: institutionType,
+      consent: true,
+      source: 'marketing-site',
+    };
+    if (base) {
+      // The crawl request first: its checks (Turnstile, e-mail, limits) decide what the
+      // visitor sees. The lead then goes to the API for the CRM, whatever it answers.
+      freeCrawl.current = await import('@/components/FreeCrawl');
+      const crawl = await freeCrawl.current.requestFreeCrawl(base, siteKey, {
         site_url: site,
         email,
         institution_type: institutionType,
         consent: true,
-        source: 'marketing-site',
+        turnstile_token: token,
+      });
+      if (!crawl.ok) {
+        setState({ kind: 'error', message: crawl.message });
+        return;
       }
+      await postJson('/v1/public/site-report', lead);
+      setState({
+        kind: 'verify',
+        email,
+        verifyUrl: crawl.data?.verify_url ?? null,
+      });
+      return;
+    }
+    const result = await postJson<{ report_id: string }>(
+      '/v1/public/site-report',
+      lead
     );
     if (result.ok) {
       setState({ kind: 'done', email });
@@ -102,6 +147,11 @@ export function SiteReportForm() {
       return;
     }
     setState({ kind: 'error', message: result.message });
+  }
+
+  const Sent = freeCrawl.current?.CrawlEmailSent;
+  if (state.kind === 'verify' && Sent) {
+    return <Sent email={state.email} verifyUrl={state.verifyUrl} />;
   }
 
   if (state.kind === 'done') {
@@ -133,13 +183,14 @@ export function SiteReportForm() {
   return (
     <form
       onSubmit={onSubmit}
+      onFocus={prepare}
       noValidate
       className="space-y-5"
       aria-describedby={`${id}-intro`}
     >
       <p id={`${id}-intro`} className="text-muted">
-        Free, no credit card. We crawl up to 5,000 PDFs from your public site,
-        following your robots.txt, and email you the inventory.
+        Free, no credit card. We crawl up to 10,000 pages of your site and list
+        every PDF we find, following your robots.txt.
       </p>
 
       <FormField
@@ -224,6 +275,14 @@ export function SiteReportForm() {
         </p>
       ) : null}
 
+      {siteKey ? (
+        <div
+          className="cf-turnstile min-h-[65px]"
+          data-sitekey={siteKey}
+          data-action="free-crawl"
+        />
+      ) : null}
+
       {state.kind === 'error' ? (
         <p
           className="rounded-sm border-l-4 border-warn bg-surface p-4 text-warn"
@@ -234,9 +293,7 @@ export function SiteReportForm() {
       ) : null}
 
       <Button disabled={state.kind === 'submitting'}>
-        {state.kind === 'submitting'
-          ? 'Starting the crawl…'
-          : 'Send me the free report'}
+        {state.kind === 'submitting' ? 'Sending…' : 'Send me the free report'}
       </Button>
     </form>
   );
