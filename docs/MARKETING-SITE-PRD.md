@@ -60,7 +60,7 @@ The motivating gaps:
 
 ## INFORMATION ARCHITECTURE
 
-Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing`, `/solutions/higher-ed`, `/solutions/government`, `/solutions/legal`, `/free-report`, `/check`, `/pilot`, `/trust`, `/accessibility`, `/security`, `/bot`, plus the 404 page. `/solutions/legal` is not in the target list below; the other target routes are planned.
+Built today (13 routes, after the redesign in PR 67): `/`, `/product`, `/pricing`, `/solutions/higher-ed`, `/solutions/government`, `/solutions/legal`, `/free-report`, `/check`, `/pilot`, `/trust`, `/accessibility`, `/security`, `/bot`, plus the 404 page. `/solutions/legal` is not in the target list below; the other target routes are planned. Since added: `/evidence`, `/accuracy` (figures from `services/pipeline/eval/results/latest.json` via `scripts/accuracy.mjs`; shown in production only once counsel has reviewed them, `FIGURES_REVIEWED` in the page), `/about` and `/resources/title-ii-countdown`.
 
 ```
 /                       Home: the loop in one screen, free website report CTA, deadline countdown, how it works, evidence pack sample, prices teaser, trust strip

@@ -295,19 +295,24 @@ jobs:
           pnpm install --frozen-lockfile --filter mpa-marketing...
           pnpm --filter mpa-marketing build
 
-      # The customer dashboard (dashboard/) as a Worker behind the pipeline Worker, outside
-      # production (infra/alchemy src/platform/dashboard.ts). OpenNext builds it and Wrangler
-      # bundles it (--dry-run: nothing is deployed here); the pipeline stack uploads the bundle.
-      # The browser-side URLs are fixed at build time: the pipeline Worker's own origin.
+      # The customer dashboard (dashboard/) as a Worker behind the pipeline Worker
+      # (infra/alchemy src/platform/dashboard.ts). OpenNext builds it and Wrangler bundles it
+      # (--dry-run: nothing is deployed here); the pipeline stack uploads the bundle. The
+      # browser-side URLs are fixed at build time: the pipeline Worker's own origin, which in
+      # production is the app host (pipelinePublicUrl in src/config.ts).
       - name: Build the dashboard
-        if: inputs.stack == 'pipeline' && inputs.environment != 'prod'
+        if: inputs.stack == 'pipeline'
         working-directory: .
         env:
           STAGE: ${{ inputs.environment }}
           WRANGLER_SEND_METRICS: 'false'
         run: |
           set -euo pipefail
-          ORIGIN="https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev"
+          if [ "$STAGE" = prod ]; then
+            ORIGIN="https://app.makepdfaccessible.com"
+          else
+            ORIGIN="https://pdf-accessibility-$STAGE-pipeline.pdf-accessible-nonprod.workers.dev"
+          fi
           export NEXT_PUBLIC_APP_URL="$ORIGIN" NEXT_PUBLIC_SIGN_IN_URL="$ORIGIN" NEXT_PUBLIC_PIPELINE_URL="$ORIGIN"
           # --ignore-scripts: better-sqlite3 (a legacy dependency nothing in the Worker loads)
           # has no prebuilt binary for this Node and can't compile here. esbuild, workerd and

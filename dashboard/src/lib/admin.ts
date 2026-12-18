@@ -70,3 +70,33 @@ export const adminApi = {
       body: '{}',
     }),
 };
+
+/** A crawl an operator ran for a prospect (workers/pipeline prospects.ts). */
+export interface Prospect {
+  id: string;
+  email: string;
+  site_url: string;
+  host: string;
+  created_by: string | null;
+  created_at: string;
+  expires_at: string;
+  /** When the prospect first signed in with their e-mailed link. */
+  signed_in_at: string | null;
+  /** When the crawl finished. */
+  finished_at: string | null;
+  pdfs: number | null;
+  need_work: number | null;
+  need_work_pages: number | null;
+  /** The link to send the prospect: sign-in by e-mailed link, back to the crawl. */
+  sign_in_url: string;
+}
+
+export const prospectsApi = {
+  list: () =>
+    call<{ prospects: Prospect[] }>('/v1/prospects').then((b) => b.prospects),
+  start: (body: { email: string; site_url: string; max_pages?: number }) =>
+    call<{ prospect: Prospect; sign_in_url: string }>('/v1/prospects', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+};

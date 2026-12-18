@@ -6,6 +6,7 @@ describe('sign-in on the app origin', () => {
   it('forwards the auth Worker paths and nothing of ours', () => {
     for (const path of [
       '/sign-in',
+      '/sign-in/link',
       '/account',
       '/billing/claim',
       '/api/auth/sign-in/email',
@@ -13,6 +14,8 @@ describe('sign-in on the app origin', () => {
       '/v1/session',
       '/v1/sign-in/discover',
       '/v1/billing/claim',
+      '/free-crawl/claim',
+      '/v1/free-crawl/claim',
       '/v1/tenants',
       '/v1/tenants/abc/sso',
       '/v1/admin/users',
@@ -24,6 +27,7 @@ describe('sign-in on the app origin', () => {
       '/v1/billing',
       '/v1/billing/start',
       '/v1/crawls/x',
+      '/v1/public/free-crawls',
       '/connect/wordpress',
       '/api/authx',
       '/sign-in/../v1/jobs',

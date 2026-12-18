@@ -91,10 +91,13 @@ export const FOOTER_LINKS = {
     { href: '/check/', label: 'Free PDF check' },
     { href: '/pilot/', label: 'Join the pilot' },
     { href: '/resources/', label: 'Title II resources' },
+    { href: '/about/', label: 'About us' },
   ],
   solutions: SOLUTIONS.map(({ href, label }) => ({ href, label })),
   trust: [
     { href: '/trust/', label: 'Trust center' },
+    { href: '/evidence/', label: 'Evidence packs' },
+    { href: '/accuracy/', label: 'Accuracy' },
     { href: '/accessibility/', label: 'Accessibility statement' },
     { href: '/security/', label: 'Security' },
     { href: '/bot/', label: 'Our crawler' },
@@ -158,6 +161,15 @@ export type Plan = {
   cta: { label: string; href: string };
 };
 
+/**
+ * Where the free website report starts a real crawl the visitor can claim with an account
+ * (the pipeline Worker's /v1/public/free-crawls, the same app origin as checkout). Empty where
+ * the app is not live: the form then only requests the report.
+ */
+export function freeCrawlBase(base: string = SITE.checkoutBaseUrl): string {
+  return base ? base.replace(/\/+$/, '') : '';
+}
+
 /** The Starter button: monthly checkout where this build takes payments, else a pilot request. */
 export function starterCheckoutHref(
   base: string = SITE.checkoutBaseUrl
@@ -178,7 +190,7 @@ export const PLANS: Plan[] = [
     features: [
       '50 pages to try, with an evidence pack',
       'WordPress inventory plugin',
-      'One free website inventory report (up to 5,000 PDFs)',
+      'One free website inventory report (we crawl up to 10,000 pages)',
       '5 single-PDF checks per day',
       'No credit card',
     ],

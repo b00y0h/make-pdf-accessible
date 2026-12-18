@@ -26,7 +26,11 @@ import {
 } from '../src/config.ts';
 import { githubTrustPolicy, roleSubjects } from '../src/github.ts';
 import { AuditExportBucket, EvidenceBucket } from '../src/platform/evidence.ts';
-import { EvidenceSigningKey, TenantDataKeys } from '../src/platform/kms.ts';
+import {
+  EvidenceSigningKey,
+  SystemTenantKeys,
+  TenantDataKeys,
+} from '../src/platform/kms.ts';
 import { R2Buckets } from '../src/platform/r2.ts';
 import { RolesAnywhereWorkloads } from '../src/platform/roles-anywhere.ts';
 import { stateAccessPolicy } from '../src/state.ts';
@@ -147,6 +151,12 @@ export default Alchemy.Stack(
     // Tier keys for SSE-C data keys on R2 (ADR-0008 layer 3).
     const dataKeys = yield* TenantDataKeys(
       env,
+      tags('kms', 'data', { DataClassification: 'customer-content' })
+    );
+    // Dedicated keys for System tenants that bought one (config systemTenantKeys).
+    yield* SystemTenantKeys(
+      env,
+      account.accountId,
       tags('kms', 'data', { DataClassification: 'customer-content' })
     );
     const evidenceBucket = yield* EvidenceBucket(

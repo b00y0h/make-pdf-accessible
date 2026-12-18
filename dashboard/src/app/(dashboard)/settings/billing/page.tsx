@@ -45,6 +45,24 @@ export default function BillingPage() {
       window.location.href = url;
     },
   });
+  const upgrade = useMutation({
+    mutationFn: () => accountApi.upgrade('starter', 'month'),
+    onSuccess: ({ url }) => {
+      window.location.href = url;
+    },
+  });
+  // ?upgrade=done|cancelled: back from Stripe Checkout (workers/pipeline billing.ts).
+  const [returned, setReturned] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    setReturned(new URLSearchParams(window.location.search).get('upgrade'));
+  }, []);
+  // The webhook can land a few seconds after Stripe sends the buyer back.
+  const waitingForPlan = returned === 'done' && billing.data?.plan === 'free';
+  React.useEffect(() => {
+    if (!waitingForPlan) return;
+    const timer = setTimeout(() => void billing.refetch(), 3000);
+    return () => clearTimeout(timer);
+  }, [waitingForPlan, billing]);
 
   const data = billing.data;
   const usage = data?.usage ?? null;
@@ -71,7 +89,14 @@ export default function BillingPage() {
 
       {tenant.isPending && <p>Loading…</p>}
       {!tenant.isPending && !allowed && <NotAllowed what="billing" />}
-      <ErrorText error={billing.error ?? portal.error} />
+      <ErrorText error={billing.error ?? portal.error ?? upgrade.error} />
+      {returned === 'done' && (
+        <p role="status" className="rounded-md bg-muted p-4 text-sm">
+          {waitingForPlan
+            ? 'Thank you. Waiting for the payment to be confirmed…'
+            : 'Thank you. Your new plan is active.'}
+        </p>
+      )}
 
       {data && (
         <Section title="Your plan">
@@ -144,9 +169,20 @@ export default function BillingPage() {
                   : 'Manage payment, invoices and plan'}
               </Button>
             ) : data.plan === 'free' ? (
-              <Button asChild>
-                <a href={PRICING_URL}>See plans and upgrade</a>
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  onClick={() => upgrade.mutate()}
+                  disabled={upgrade.isPending}
+                >
+                  {upgrade.isPending
+                    ? 'Opening checkout…'
+                    : 'Upgrade to Starter'}
+                </Button>
+                <Button asChild variant="outline">
+                  <a href={PRICING_URL}>Compare plans</a>
+                </Button>
+              </>
             ) : (
               <p className="text-sm text-muted-foreground">
                 Your plan is billed by invoice.{' '}

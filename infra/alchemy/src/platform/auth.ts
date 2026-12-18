@@ -19,6 +19,7 @@ import { Random } from 'alchemy/Random';
 import * as Effect from 'effect/Effect';
 import * as Redacted from 'effect/Redacted';
 import {
+  awsSliceNames,
   domainsFor,
   type EnvironmentConfig,
   namePrefix,
@@ -81,6 +82,8 @@ export const authVars = (env: EnvironmentConfig, trustedOrigins: string[]) => ({
   TRUSTED_IDP_ORIGINS: '',
   LOCAL_VERIFIED_DOMAINS: '',
   ...platformAdminVars(),
+  // System tenants' own keys are named under this prefix (platform/kms.ts).
+  DATA_KEY_ALIAS_PREFIX: awsSliceNames(env).dataKeyAliasPrefix,
 });
 
 /**
@@ -140,6 +143,14 @@ export const AuthWorker = (
         BETTER_AUTH_SECRET: secret.text,
         ...authVars(env, trustedOrigins),
         ...samlSpBindings(env),
+        // Sign-in links by e-mail (workers/auth emaillink.ts): only where a sending domain
+        // exists; elsewhere a link is only logged.
+        ...(env.customerEmail
+          ? {
+              EMAIL: yield* Cloudflare.Email.SendEmail('AuthEmail'),
+              EMAIL_FROM: env.customerEmail.from,
+            }
+          : {}),
       },
       workersDev: env.account !== 'prod',
       observability: {

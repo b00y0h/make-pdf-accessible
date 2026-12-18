@@ -83,6 +83,9 @@ describe('pipeline proxy', () => {
     expect(isAllowedPipelinePath('DELETE', `v1/api-keys/${SITE}`)).toBe(false);
     expect(isAllowedPipelinePath('GET', 'v1/billing')).toBe(true);
     expect(isAllowedPipelinePath('POST', 'v1/billing/portal')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/billing/upgrade')).toBe(true);
+    expect(isAllowedPipelinePath('GET', 'v1/billing/upgrade')).toBe(false);
+    expect(isAllowedPipelinePath('POST', 'v1/billing/start')).toBe(false);
     expect(isAllowedPipelinePath('POST', 'v1/billing/webhook')).toBe(false);
     const t = `v1/tenants/${SITE}`;
     expect(isAllowedPipelinePath('GET', t)).toBe(true);
@@ -145,6 +148,13 @@ describe('pipeline proxy', () => {
       false
     );
     expect(isAllowedPipelinePath('POST', 'v1/admin/users')).toBe(false);
+  });
+
+  it('reaches the prospect crawls, list and start only', () => {
+    expect(isAllowedPipelinePath('GET', 'v1/prospects')).toBe(true);
+    expect(isAllowedPipelinePath('POST', 'v1/prospects')).toBe(true);
+    expect(isAllowedPipelinePath('DELETE', 'v1/prospects')).toBe(false);
+    expect(isAllowedPipelinePath('GET', `v1/prospects/${SITE}`)).toBe(false);
   });
 
   it('refuses everything else', () => {

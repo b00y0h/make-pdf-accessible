@@ -94,6 +94,12 @@ export function fromRow(row: PlanLimitsRow): PlanLimits {
   };
 }
 
+/**
+ * Pages a free website crawl from the marketing site may fetch (freecrawl.ts), whatever the
+ * free plan's own crawl cap: HTML pages count, so this is pages of the site, not PDFs.
+ */
+export const FREE_CRAWL_MAX_PAGES = 10_000;
+
 /** The limits of `plan`, from plan_limits, else FALLBACK_LIMITS. */
 export async function planLimits(
   tx: Tx,

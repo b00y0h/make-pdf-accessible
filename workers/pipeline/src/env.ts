@@ -138,6 +138,24 @@ export interface Env {
   DASHBOARD_URL?: string;
   /** This Worker's public base URL, for links in webhook payloads. */
   PUBLIC_URL?: string;
+  /**
+   * Operator keys for /v1/prospects without a browser session (prospects.ts operatorKeyOf):
+   * `<sha256 hex of the key>=<notify address>` pairs, comma-separated. Only hashes are
+   * configured; the key itself lives with whoever runs the crawls. Unset: none.
+   */
+  OPERATOR_KEYS?: string;
+  /**
+   * Comma-separated origins of the marketing site, which may start a free crawl
+   * (freecrawl.ts, CORS). Unset: no browser origin may (locally any localhost may).
+   */
+  MARKETING_ORIGINS?: string;
+  /**
+   * Cloudflare Turnstile on the marketing site's free crawl form (freecrawl.ts): the widget's
+   * site key, served to the form, and its secret, checked on the server. Unset secret: free
+   * crawls answer 503, except locally where the check is skipped.
+   */
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
   /** Customer notices (notify.ts): the Email Sending binding and its sender, prod only. */
   EMAIL?: SendEmail;
   EMAIL_FROM?: string;
