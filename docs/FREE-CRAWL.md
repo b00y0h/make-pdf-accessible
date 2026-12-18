@@ -91,6 +91,26 @@ accounts and cannot mail strangers. A password sign-up proves nothing about the 
 claims nothing by address (the claim link still works). Self-service free crawls are claimed
 by e-mail link too, with the address the visitor verified.
 
+### Operator keys (starting prospect crawls without a browser)
+
+A script or agent can call `POST /v1/prospects` and `GET /v1/prospects` with an operator key
+instead of a signed-in session: `Authorization: Bearer mpa_op_...` (or `X-Operator-Key`). Only
+the key's SHA-256 is configured, in `operatorKeys` for the environment in
+`infra/alchemy/src/config.ts`, as `<hash>=<address>`; the address is recorded as the crawl's
+operator and gets its results notices. A pipeline deploy applies a change; removing the line
+revokes the key.
+
+Make a key on your own machine. This copies the key to the clipboard and prints only its hash,
+so the key never appears on screen:
+
+```bash
+key="mpa_op_$(openssl rand -hex 32)"; printf %s "$key" | pbcopy; printf %s "$key" | shasum -a 256 | cut -d' ' -f1; unset key
+```
+
+Paste the key where the caller keeps secrets (for a cloud agent, its environment's network
+secrets for `app.makepdfaccessible.com`, as the `Authorization` header value `Bearer <key>`),
+and put the printed hash in `operatorKeys`.
+
 ## Clean-up
 
 The hourly cron (`sweepFreeCrawls`) deletes requests nobody verified after two days, and the
