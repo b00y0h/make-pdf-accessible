@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HttpError } from '../src/api.ts';
+import { sha256Hex } from '../src/auth.ts';
 import type { Env } from '../src/env.ts';
 import { operatorReadyMail } from '../src/freecrawl.ts';
 import { FREE_CRAWL_MAX_PAGES } from '../src/limits.ts';
@@ -8,6 +9,7 @@ import {
   handleProspects,
   isProspectPath,
   operatorOf,
+  operatorKeys,
   parseProspect,
   present,
   prospectSignInUrl,
@@ -121,6 +123,38 @@ describe('the operator check', () => {
     expect(await code(operatorOf(withCookie, {} as Env))).toBe(
       'AUTH_UNAVAILABLE'
     );
+  });
+
+  it('accepts a configured operator key without asking the auth Worker', async () => {
+    const key = 'mpa_op_' + 'a'.repeat(64);
+    const hash = await sha256Hex(key);
+    const { env, seen } = authAnswering(200, { email: 'someone@example.com' });
+    env.OPERATOR_KEYS = `${'0'.repeat(64)}=other@example.com, ${hash}=Hello@Example.com`;
+    for (const headers of <Record<string, string>[]>[
+      { authorization: `Bearer ${key}` },
+      { 'x-operator-key': key },
+    ]) {
+      const request = new Request('https://app.test/v1/prospects', { headers });
+      expect(await operatorOf(request, env)).toBe('hello@example.com');
+    }
+    expect(seen).toHaveLength(0);
+    const wrong = new Request('https://app.test/v1/prospects', {
+      headers: { authorization: `Bearer mpa_op_${'b'.repeat(64)}` },
+    });
+    expect(await code(operatorOf(wrong, env))).toBe('INVALID_KEY');
+    const unset = new Request('https://app.test/v1/prospects', {
+      headers: { 'x-operator-key': key },
+    });
+    expect(await code(operatorOf(unset, authAnswering(200, {}).env))).toBe(
+      'INVALID_KEY'
+    );
+  });
+
+  it('ignores malformed operator key entries', () => {
+    const env = {
+      OPERATOR_KEYS: `nothex=a@b.co,${'c'.repeat(64)}=not-an-email,,${'D'.repeat(64)}=ok@b.co`,
+    } as Env;
+    expect([...operatorKeys(env)]).toEqual([['d'.repeat(64), 'ok@b.co']]);
   });
 
   it('checks the operator before reading anything', async () => {

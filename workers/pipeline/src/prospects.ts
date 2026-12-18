@@ -7,7 +7,10 @@
 //
 // Only platform operators: the caller's session (or bearer token) must pass the auth
 // Worker's operator check (GET /v1/admin/me: PLATFORM_ADMIN_EMAILS, a verified address and
-// two-step sign-in on). The crawl is a free crawl recorded already verified, because the
+// two-step sign-in on), or the caller sends an operator key (`Authorization: Bearer
+// mpa_op_...` or `X-Operator-Key`) whose SHA-256 is in OPERATOR_KEYS, for scripts and agents
+// that start crawls without a browser. A key's crawls are recorded as started by the address
+// configured beside its hash, which gets their results notices. The crawl is a free crawl recorded already verified, because the
 // operator vouches for it: its own tenant (plan `free`, no members), the site, and the
 // ordinary crawl Workflow, which resumes rather than restarts across deploys. It skips the
 // marketing form's checks and daily caps (Turnstile, disposable domains, per-site and
@@ -21,6 +24,7 @@
 // crawl finishes, the results notice (freecrawl.ts notifyFreeCrawlReady) goes to the
 // operator, with the counts and the same link.
 import { HttpError, json } from './api.ts';
+import { sha256Hex } from './auth.ts';
 import { beginCrawl } from './crawls.ts';
 import { withLookup, withTenant } from './db.ts';
 import type { Env } from './env.ts';
@@ -88,8 +92,45 @@ export function parseProspect(body: unknown): ProspectRequest {
   return { email, siteUrl: site.origin, host: site.host, maxPages };
 }
 
+export const OPERATOR_KEY_PREFIX = 'mpa_op_';
+
+/** OPERATOR_KEYS as a map from a key's SHA-256 (hex, lower case) to its notify address. */
+export function operatorKeys(env: Env): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const pair of (env.OPERATOR_KEYS ?? '').split(',')) {
+    const [hash = '', email = ''] = pair.split('=').map((part) => part.trim());
+    if (/^[0-9a-f]{64}$/i.test(hash) && EMAIL.test(email)) {
+      keys.set(hash.toLowerCase(), email.toLowerCase());
+    }
+  }
+  return keys;
+}
+
+/**
+ * The operator key the request carries, if any: `Authorization: Bearer mpa_op_...` or
+ * `X-Operator-Key: mpa_op_...`. Undefined when it carries none; throws when it carries one
+ * that is not configured.
+ */
+export async function operatorKeyOf(
+  request: Request,
+  env: Env
+): Promise<string | undefined> {
+  const bearer = /^Bearer\s+(\S+)$/i.exec(
+    request.headers.get('authorization') ?? ''
+  )?.[1];
+  const key =
+    request.headers.get('x-operator-key')?.trim() ||
+    (bearer?.startsWith(OPERATOR_KEY_PREFIX) ? bearer : undefined);
+  if (!key) return undefined;
+  const email = operatorKeys(env).get(await sha256Hex(key));
+  if (!email) throw new HttpError(401, 'INVALID_KEY', 'unknown operator key');
+  return email;
+}
+
 /** The operator's address, from the auth Worker's check; throws for anyone else. */
 export async function operatorOf(request: Request, env: Env): Promise<string> {
+  const byKey = await operatorKeyOf(request, env);
+  if (byKey) return byKey;
   const cookie = request.headers.get('cookie');
   const authorization = request.headers.get('authorization');
   if (!cookie && !authorization) {

@@ -7,10 +7,10 @@ import {
 } from '../src/platform/dashboard.ts';
 
 describe('dashboard Worker', () => {
-  it('runs outside production only', () => {
+  it('runs in every environment', () => {
     expect(hasDashboard(ENVIRONMENTS.dev)).toBe(true);
     expect(hasDashboard(ENVIRONMENTS.staging)).toBe(true);
-    expect(hasDashboard(ENVIRONMENTS.prod)).toBe(false);
+    expect(hasDashboard(ENVIRONMENTS.prod)).toBe(true);
   });
 
   it('points every URL at the pipeline origin it is served from', () => {

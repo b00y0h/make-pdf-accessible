@@ -128,6 +128,13 @@ export interface EnvironmentConfig {
     readonly from: string;
   };
   /**
+   * Operator keys for starting prospect crawls without a browser (workers/pipeline
+   * prospects.ts, POST /v1/prospects): `<sha256 hex of the key>=<address for its results
+   * notices>`. Only the hash is here; the key itself is kept where the crawls are started
+   * from, such as a cloud environment's network secrets. Remove a line to revoke its key.
+   */
+  readonly operatorKeys?: readonly string[];
+  /**
    * System-tier tenants with a dedicated KMS key for their data keys (ADR-0008 layer 3), by
    * tenant id. Deploying the platform stack creates `<dataKeyAliasPrefix>tenant-<id>` for each;
    * a platform operator then points the tenant at it (PUT /v1/admin/tenants/:id/data-key on

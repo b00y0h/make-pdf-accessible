@@ -139,6 +139,12 @@ export interface Env {
   /** This Worker's public base URL, for links in webhook payloads. */
   PUBLIC_URL?: string;
   /**
+   * Operator keys for /v1/prospects without a browser session (prospects.ts operatorKeyOf):
+   * `<sha256 hex of the key>=<notify address>` pairs, comma-separated. Only hashes are
+   * configured; the key itself lives with whoever runs the crawls. Unset: none.
+   */
+  OPERATOR_KEYS?: string;
+  /**
    * Comma-separated origins of the marketing site, which may start a free crawl
    * (freecrawl.ts, CORS). Unset: no browser origin may (locally any localhost may).
    */

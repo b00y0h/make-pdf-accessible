@@ -321,6 +321,10 @@ export const PipelineWorker = (
         // The customer dashboard (platform/dashboard.ts) answers every other path.
         ...(dashboard ? { DASHBOARD: dashboard } : {}),
         PUBLIC_URL: pipelinePublicUrl(env),
+        // Operator keys for /v1/prospects (workers/pipeline prospects.ts): hashes only.
+        ...(env.operatorKeys?.length
+          ? { OPERATOR_KEYS: env.operatorKeys.join(',') }
+          : {}),
         // The marketing site may start a free crawl here (workers/pipeline freecrawl.ts).
         MARKETING_ORIGINS: marketingOrigins(env).join(','),
         TURNSTILE_SITE_KEY: freeCrawlTurnstile.sitekey,
