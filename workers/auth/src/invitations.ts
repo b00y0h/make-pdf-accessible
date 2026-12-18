@@ -29,7 +29,8 @@ export const isInviteToken = (value: unknown): value is string =>
 
 /** Where the invited person goes: the accept page on the app host (invitePage). */
 export function inviteUrl(env: Env, token: string): string {
-  const base = env.AUTH_BASE_URL.replace(/\/+$/, '');
+  let base = env.AUTH_BASE_URL;
+  while (base.endsWith('/')) base = base.slice(0, -1);
   return `${base}/invite?token=${encodeURIComponent(token)}`;
 }
 

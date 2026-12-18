@@ -87,3 +87,15 @@ describe('invitePage', () => {
     expect(page).not.toContain('dash.example/</script>');
   });
 });
+
+describe('looksLikeEmail', () => {
+  it('takes one @ and a dotted domain, quickly on hostile input', async () => {
+    const { looksLikeEmail } = await import('../src/tenants.ts');
+    expect(looksLikeEmail('a@b.co')).toBe(true);
+    for (const bad of ['a@b', '@b.co', 'a@.co', 'a@b.', 'a b@c.co', 'a@b@c.co'])
+      expect(looksLikeEmail(bad)).toBe(false);
+    const start = Date.now();
+    expect(looksLikeEmail('a@' + '!.'.repeat(100_000))).toBe(false);
+    expect(Date.now() - start).toBeLessThan(100);
+  });
+});

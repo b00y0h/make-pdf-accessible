@@ -427,6 +427,16 @@ async function putMember(deps: Deps, tenantId: string): Promise<Response> {
   return json({ userId, email, role }, currentRole ? 200 : 201);
 }
 
+/** One @, no spaces, a dot inside the domain. Split rather than one regex, which backtracks. */
+export function looksLikeEmail(email: string): boolean {
+  if (email.length > 254 || /\s/.test(email)) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts as [string, string];
+  const dot = domain.indexOf('.');
+  return local.length > 0 && dot > 0 && dot < domain.length - 1;
+}
+
 /** Invite someone who has not signed in yet: store the token's hash, e-mail the link. */
 async function invite(
   deps: Deps,
@@ -434,7 +444,7 @@ async function invite(
   email: string,
   role: Role
 ): Promise<Response> {
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email))
+  if (!looksLikeEmail(email))
     throw new HttpError(400, 'INVALID_EMAIL', 'not an e-mail address');
   const token = newInviteToken();
   const tenantName = await tx(deps, tenantId, async (q) => {
