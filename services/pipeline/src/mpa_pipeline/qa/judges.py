@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from mpa_pipeline.models import QAElement
 from mpa_pipeline.qa import rules
 from mpa_pipeline.qa.sample import QaSample
+from mpa_pipeline.usage import TokenUsage
 
 if TYPE_CHECKING:
     from anthropic import AnthropicBedrock
@@ -59,7 +60,9 @@ class Judge(Protocol):
     @property
     def prompt_version(self) -> str: ...
 
-    def judge(self, samples: list[QaSample], lang: str) -> list[QAElement]: ...
+    def judge(
+        self, samples: list[QaSample], lang: str, usage: TokenUsage | None = None
+    ) -> list[QAElement]: ...
 
 
 def _rule_elements(samples: list[QaSample]) -> list[QAElement]:
@@ -85,7 +88,9 @@ class RulesJudge:
     model = RULES_MODEL
     prompt_version = RULES_VERSION
 
-    def judge(self, samples: list[QaSample], lang: str) -> list[QAElement]:
+    def judge(
+        self, samples: list[QaSample], lang: str, usage: TokenUsage | None = None
+    ) -> list[QAElement]:
         return _rule_elements(samples)
 
 
@@ -148,7 +153,9 @@ class BedrockJudge:
             ],
         }
 
-    def judge(self, samples: list[QaSample], lang: str) -> list[QAElement]:
+    def judge(
+        self, samples: list[QaSample], lang: str, usage: TokenUsage | None = None
+    ) -> list[QAElement]:
         ruled = _rule_elements(samples)
         if not samples:
             return ruled
@@ -156,6 +163,8 @@ class BedrockJudge:
             **self.request(samples, lang), output_format=Verdicts
         )
         parsed = message.parsed_output
+        if usage is not None:
+            usage.add(message.usage)
         if message.stop_reason == "refusal" or parsed is None:
             # Keep the rule scores and say the model gave none.
             return [

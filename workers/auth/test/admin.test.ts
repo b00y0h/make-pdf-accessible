@@ -5,6 +5,7 @@ import {
   isAdminPath,
   likePattern,
   listQuery,
+  overviewDays,
   requirePlatformAdmin,
   systemTenantKeyAlias,
 } from '../src/admin.ts';
@@ -176,6 +177,15 @@ describe('platform admin', () => {
     await expect(call(pool, '/v1/admin/users/nope')).rejects.toThrow(
       /no such user/
     );
+  });
+});
+
+describe('overviewDays', () => {
+  it('defaults to 30 days and refuses odd windows', () => {
+    expect(overviewDays(new URLSearchParams())).toBe(30);
+    expect(overviewDays(new URLSearchParams('days=90'))).toBe(90);
+    for (const bad of ['0', '401', '2.5', 'x'])
+      expect(() => overviewDays(new URLSearchParams(`days=${bad}`))).toThrow();
   });
 });
 

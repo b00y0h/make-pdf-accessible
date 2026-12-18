@@ -312,11 +312,16 @@ class PipelineApp:
         if self.judge is None:
             raise RequestError("QA_OFF", "QA_MODE is off")
         from mpa_pipeline.qa.run import run_qa
+        from mpa_pipeline.usage import TokenUsage
 
-        elements = run_qa(body, lang=query.get("lang") or "en", judge=self.judge)
+        usage = TokenUsage()
+        elements = run_qa(
+            body, lang=query.get("lang") or "en", judge=self.judge, usage=usage
+        )
         return {
             "elements": [e.model_dump(mode="json") for e in elements],
             "qa": self.qa_info(),
+            "usage": usage.as_dict(),
         }
 
     def ocr_page(self, body: bytes, query: dict[str, str]) -> dict[str, Any]:
@@ -358,6 +363,7 @@ class PipelineApp:
             "pdf_b64": base64.b64encode(result.pdf).decode(),
             "figures": [f.model_dump(mode="json") for f in result.figures],
             "describer": self.describer_info(),
+            "usage": result.usage.as_dict(),
         }
 
     def apply_review(self, body: bytes) -> dict[str, Any]:

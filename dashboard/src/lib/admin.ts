@@ -27,7 +27,32 @@ export interface AdminUser {
   signInMethods?: string[];
 }
 
+export interface AdminOverview {
+  days: number;
+  since: string;
+  users: number;
+  new_users: number;
+  tenants: number;
+  documents: number;
+  jobs: { status: string; jobs: number; pages: number }[];
+  usage: {
+    stage: string;
+    meter: string;
+    model: string;
+    quantity: number;
+  }[];
+  recent_jobs: {
+    id: string;
+    status: string;
+    page_count: number | null;
+    created_at: string;
+    tenant: string | null;
+  }[];
+}
+
 export const adminApi = {
+  overview: (days = 30) =>
+    call<AdminOverview>(`/v1/admin/overview?days=${days}`),
   users: (params: { q?: string; offset?: number }) => {
     const search = new URLSearchParams();
     if (params.q) search.set('q', params.q);

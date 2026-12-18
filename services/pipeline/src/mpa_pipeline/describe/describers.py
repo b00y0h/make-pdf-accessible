@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from mpa_pipeline.describe.models import AltTextProposal, DescribeSource
 from mpa_pipeline.engines.base import EngineError
+from mpa_pipeline.usage import TokenUsage
 
 if TYPE_CHECKING:
     from anthropic import AnthropicBedrock
@@ -60,7 +61,9 @@ class Describer(Protocol):
     @property
     def prompt_version(self) -> str: ...
 
-    def describe(self, png: bytes, context: FigureContext) -> AltTextProposal: ...
+    def describe(
+        self, png: bytes, context: FigureContext, usage: TokenUsage | None = None
+    ) -> AltTextProposal: ...
 
 
 def load_prompt(version: str = PROMPT_VERSION) -> str:
@@ -78,7 +81,9 @@ class StubDescriber:
     model = STUB_MODEL
     prompt_version = PROMPT_VERSION
 
-    def describe(self, png: bytes, context: FigureContext) -> AltTextProposal:
+    def describe(
+        self, png: bytes, context: FigureContext, usage: TokenUsage | None = None
+    ) -> AltTextProposal:
         return AltTextProposal(
             alt=STUB_ALT.format(index=context.index + 1, page=context.page_number),
             decorative=False,
@@ -145,7 +150,9 @@ class BedrockDescriber:
             ],
         }
 
-    def describe(self, png: bytes, context: FigureContext) -> AltTextProposal:
+    def describe(
+        self, png: bytes, context: FigureContext, usage: TokenUsage | None = None
+    ) -> AltTextProposal:
         request = self._request(png, context)
         if self.fallback:
             from anthropic import BetaFallbackState
@@ -157,11 +164,15 @@ class BedrockDescriber:
                     **request, output_format=AltTextProposal
                 )
             stop, parsed = beta.stop_reason, beta.parsed_output
+            if usage is not None:
+                usage.add(beta.usage)
         else:
             message = self.client.messages.parse(
                 **request, output_format=AltTextProposal
             )
             stop, parsed = message.stop_reason, message.parsed_output
+            if usage is not None:
+                usage.add(message.usage)
         if stop == "refusal":
             raise Refused("the model declined to describe this image")
         if parsed is None:

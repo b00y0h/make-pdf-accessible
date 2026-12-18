@@ -6,6 +6,7 @@
 // as a `billing.report` message.
 import { recordUsage, reportUsage } from './billing.ts';
 import { type Tx, withTenant } from './db.ts';
+import { metersFrom, recordMeters } from './usage.ts';
 import {
   type BillingReport,
   type Env,
@@ -36,11 +37,12 @@ export function jobEvent(
 
 const COLUMNS = 12;
 
+/** Store events; returns the ones stored for the first time (a redelivery returns none). */
 export async function insertJobEvents(
   tx: Tx,
   events: readonly JobEvent[]
-): Promise<void> {
-  if (events.length === 0) return;
+): Promise<JobEvent[]> {
+  if (events.length === 0) return [];
   const values: unknown[] = [];
   const rows = events.map((e) => {
     const first = values.length;
@@ -65,13 +67,16 @@ export async function insertJobEvents(
     return `(${slots.join(', ')})`;
   });
   // A Queue delivers at least once: the producer's id makes a redelivery a no-op.
-  await tx.query(
+  const stored = await tx.query<{ id: string }>(
     `INSERT INTO job_events (id, tenant_id, job_id, type, step, page_number, attempt, engine,
                              duration_ms, error_code, detail, at)
      VALUES ${rows.join(', ')}
-     ON CONFLICT (id) DO NOTHING`,
+     ON CONFLICT (id) DO NOTHING
+     RETURNING id`,
     values
   );
+  const fresh = new Set(stored.map((r) => r.id));
+  return events.filter((e) => fresh.has(e.id));
 }
 
 export async function handleJobEvents(
@@ -106,7 +111,8 @@ export async function handleJobEvents(
     const rows = messages.map((m) => m.body).filter((e) => e.id);
     try {
       const { sends, overage } = await withTenant(env, tenantId, async (tx) => {
-        await insertJobEvents(tx, rows);
+        // Usage is metered once per event: only events stored for the first time count.
+        await recordMeters(tx, metersFrom(await insertJobEvents(tx, rows)));
         return {
           sends: await fanOut(env, tx, tenantId, rows),
           overage: await countUsage(tx, tenantId, rows),

@@ -10,6 +10,7 @@ const TABS = [
   { href: '/settings/members', label: 'Team' },
   { href: '/settings/sso', label: 'Sign-in and SSO' },
   { href: '/settings/billing', label: 'Plan and usage' },
+  { href: '/settings/usage', label: 'Usage by stage' },
   { href: '/settings/api-keys', label: 'API keys' },
   { href: '/settings/integrations', label: 'Integrations' },
   { href: '/settings/audit', label: 'Audit log' },
