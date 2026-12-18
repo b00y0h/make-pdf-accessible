@@ -254,6 +254,10 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
       to: ['hello@makepdfaccessible.com'],
     },
     customerEmail: { from: 'notices@mail.makepdfaccessible.com' },
+    // Claude's prospect crawls (made by Bob 2026-12-18); results notices go to the team inbox.
+    operatorKeys: [
+      'af30b7dfebaa350563335ae5a2be29c5d3f23c2656f0fc3df153c93a18864b01=hello@makepdfaccessible.com',
+    ],
   },
 };
 
