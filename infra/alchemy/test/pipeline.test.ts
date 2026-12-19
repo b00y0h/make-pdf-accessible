@@ -67,13 +67,12 @@ describe('Hyperdrive origin', () => {
 
 describe('pipeline vars', () => {
   it('calls Claude on Bedrock only where the environment has Bedrock access', () => {
-    for (const env of [ENVIRONMENTS.dev, ENVIRONMENTS.staging]) {
-      expect(pipelineVars(env).ALT_TEXT_MODE).toBe('bedrock');
-      expect(pipelineVars(env).QA_MODE).toBe('bedrock');
+    for (const env of Object.values(ENVIRONMENTS)) {
+      const vars = pipelineVars(env);
+      expect(vars.ALT_TEXT_MODE).toBe(env.bedrockAiSteps ? 'bedrock' : 'stub');
+      expect(vars.QA_MODE).toBe(env.bedrockAiSteps ? 'bedrock' : 'rules');
     }
-    const prod = pipelineVars(ENVIRONMENTS.prod);
-    expect(prod.ALT_TEXT_MODE).toBe('stub');
-    expect(prod.QA_MODE).toBe('rules');
+    expect(ENVIRONMENTS.prod.bedrockAiSteps).toBe(false);
     for (const name of ['dev', 'staging', 'prod'] as const) {
       const vars = pipelineVars(ENVIRONMENTS[name]);
       for (const model of [
