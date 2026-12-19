@@ -8,7 +8,8 @@
 // forwarding keeps one origin for the whole app.
 //
 // Forwarded: BetterAuth (/api/auth/*), the sign-in, account and claim pages (billing and
-// free crawl), the e-mailed sign-in link's page, the session and discovery calls those pages make, both claims, the tenant and
+// free crawl), the e-mailed sign-in link's page, the invitation page, the session and
+// discovery calls those pages make, both claims, the invitation accept call, the tenant and
 // SSO admin API, and the platform operators' user admin (/v1/admin/*).
 import type { Env } from './env.ts';
 
@@ -17,11 +18,13 @@ const EXACT = new Set([
   '/sign-in/link',
   '/account',
   '/billing/claim',
+  '/invite',
   '/free-crawl/claim',
   '/v1/session',
   '/v1/sign-in/discover',
   '/v1/billing/claim',
   '/v1/free-crawl/claim',
+  '/v1/invitations/accept',
   '/v1/tenants',
 ]);
 const PREFIXES = ['/api/auth/', '/v1/tenants/', '/v1/admin/'];

@@ -16,6 +16,7 @@ export interface Context {
   ssoProviderId?: string;
   /** billing_accounts lookup by the Checkout Session a buyer paid in (services/db 0012). */
   claimToken?: string;
+  inviteToken?: string;
   /** 'on' for a checked platform operator (admin.ts; services/db 0026). */
   platformAdmin?: 'on';
   /** free_crawls lookup by the address someone proved with a sign-in link (services/db 0029). */
@@ -30,6 +31,7 @@ const SETTINGS: Record<keyof Context, string> = {
   lookupDomain: 'app.lookup_domain',
   ssoProviderId: 'app.sso_provider_id',
   claimToken: 'app.claim_token',
+  inviteToken: 'app.invite_token',
   platformAdmin: 'app.platform_admin',
   claimEmail: 'app.claim_email',
 };

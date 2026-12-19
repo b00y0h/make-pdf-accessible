@@ -252,7 +252,7 @@ Landed: Neon; `services/db` migrations `0001` to `0026` run at deploy (`infra-ci
 
 The Cognito plan this section used to carry is superseded. Landed: `workers/auth` with BetterAuth, per-tenant SAML and OIDC, identifier-first sign-in, DNS-verified domains, just-in-time membership, enforced SSO, roles, IdP-initiated sign-in off and signed assertions required, 24-hour sessions, sessions ended on member removal, TOTP for privileged password users, `GET /v1/session` over a service binding, the platform admin screen; the dashboard signing in through it with Members, SSO, API keys and Billing pages; the Keycloak browser e2e in required checks; the Alchemy resource.
 
-- Invitations for people who have not signed in yet.
+- ~~Invitations for people who have not signed in yet.~~ Built: `tenant_invitations` (migration `0031`), a hashed single-use link that expires after 14 days, e-mailed where a sending domain exists, with pending invitations and withdraw on the Members page.
 - Encrypted SAML assertions; scheduled IdP metadata refresh; SP key rotation with both certificates published; passkeys.
 - Remove HS256 and `DASHBOARD_INTERNAL_SECRET` from `services/api` and `services/shared/auth.py`, and `BetterAuthJWTBearer` from `openapi.yaml`. (The dashboard's side, `dashboard-api-proxy.ts` and the old documents routes, is gone.)
 - Pin samlify directly (it arrives through `@better-auth/sso`).

@@ -87,6 +87,7 @@ tenants
 users: id, email, name, last_login_at, created_at
 user_identities: id, user_id, provider: text, subject: text, created_at   // unique (provider, subject); one user, many sign-in identities
 memberships: user_id, tenant_id, role: enum(owner, admin, editor, reviewer, viewer, billing), invited_by, created_at   // pk (user_id, tenant_id)
+tenant_invitations: id, tenant_id, email, role, token_sha256, invited_by, created_at, expires_at, accepted_at, accepted_by, revoked_at   // one open invitation per (tenant, email); the link carries the token, only its hash is kept
 sso_configs: tenant_id [pk], kind: enum(saml, oidc), cognito_provider_name, metadata_url|metadata_xml_ref, domains: text[], jit_role, enforced: bool, tested_at
 ```
 

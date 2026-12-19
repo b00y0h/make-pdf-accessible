@@ -77,6 +77,11 @@ export const authVars = (env: EnvironmentConfig, trustedOrigins: string[]) => ({
   AUTH_BASE_URL: authPublicUrl(env),
   TRUSTED_ORIGINS: trustedOrigins.filter(Boolean).join(','),
   ...(cookieDomain(env) ? { COOKIE_DOMAIN: cookieDomain(env) } : {}),
+  // Where the invitation page sends people once they join: in nonprod the dashboard is
+  // served under the app host at /dashboard, the page's default.
+  ...(env.account === 'prod'
+    ? { DASHBOARD_URL: `https://${domainsFor(env).dashboard}` }
+    : {}),
   // Deployed stages fetch identity providers on public addresses only, and verify every
   // domain through DNS.
   TRUSTED_IDP_ORIGINS: '',
@@ -143,8 +148,9 @@ export const AuthWorker = (
         BETTER_AUTH_SECRET: secret.text,
         ...authVars(env, trustedOrigins),
         ...samlSpBindings(env),
-        // Sign-in links by e-mail (workers/auth emaillink.ts): only where a sending domain
-        // exists; elsewhere a link is only logged.
+        // Sign-in links (workers/auth emaillink.ts) and team invitations (invitations.ts) by
+        // e-mail: only where a sending domain exists. Elsewhere a sign-in link is only logged,
+        // and the members page shows an invitation's link to pass on by hand.
         ...(env.customerEmail
           ? {
               EMAIL: yield* Cloudflare.Email.SendEmail('AuthEmail'),

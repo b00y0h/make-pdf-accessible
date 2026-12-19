@@ -28,7 +28,7 @@ const ALLOWED: Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', RegExp[]> = {
     /^v1\/api-keys$/,
     /^v1\/billing$/,
     new RegExp(`^${TENANT}$`),
-    new RegExp(`^${TENANT}/(members|domains|sso)$`),
+    new RegExp(`^${TENANT}/(members|domains|sso|invitations)$`),
     new RegExp(`^${TENANT}/sso/${PROVIDER}/sp$`),
     /^v1\/jobs$/,
     new RegExp(`^v1/jobs/${UUID}$`),
@@ -84,6 +84,7 @@ const ALLOWED: Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', RegExp[]> = {
   DELETE: [
     new RegExp(`^v1/webhooks/endpoints/${UUID}$`),
     new RegExp(`^${TENANT}/members/${UUID}$`),
+    new RegExp(`^${TENANT}/invitations/${UUID}$`),
     new RegExp(`^${TENANT}/domains/${DOMAIN}$`),
     new RegExp(`^${TENANT}/sso/${PROVIDER}$`),
   ],

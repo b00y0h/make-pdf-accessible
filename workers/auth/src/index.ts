@@ -7,9 +7,11 @@
 //                                   through a service binding
 //   POST /v1/sign-in/discover       {email}: SSO or password for this address
 //   /v1/tenants/...                 tenant administration (tenants.ts)
+//   POST /v1/invitations/accept     {token}: join the tenant an invitation link names
 //   POST /v1/billing/claim          {sessionId}: own the tenant a Stripe checkout bought
 //   /v1/admin/users...              platform operators: every user and their tenants (admin.ts)
 //   GET  /billing/claim             the page a buyer lands on after paying (billing.ts)
+//   GET  /invite                    the page an invitation link opens (invitations.ts)
 //   POST /v1/free-crawl/claim       {token}: own the tenant of a free crawl (freecrawl.ts)
 //   GET  /free-crawl/claim          the page the free crawl's link opens (freecrawl.ts)
 //   GET  /sign-in/link              the page an e-mailed sign-in link opens (emaillink.ts)
@@ -21,6 +23,7 @@ import { claimFreeCrawl, claimFreeCrawlPage } from './freecrawl.ts';
 import { SIGN_IN_LINK_PATH, signInLinkPage } from './emaillink.ts';
 import { makePool } from './db.ts';
 import { emailDomain } from './domains.ts';
+import { acceptInvitation, invitePage } from './invitations.ts';
 import { type Env, isLocal, list } from './env.ts';
 import { HttpError, errorResponse, json, readJson, str } from './http.ts';
 import {
@@ -137,6 +140,14 @@ async function route(
       headers: { 'content-type': 'text/html; charset=utf-8' },
     });
   }
+  if (request.method === 'GET' && url.pathname === '/invite') {
+    return new Response(invitePage(env.DASHBOARD_URL || undefined), {
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'referrer-policy': 'no-referrer',
+      },
+    });
+  }
   if (request.method === 'GET' && url.pathname === '/free-crawl/claim') {
     return new Response(claimFreeCrawlPage(), {
       headers: {
@@ -241,6 +252,16 @@ async function route(
         },
       },
       url.pathname.split('/').slice(3).filter(Boolean)
+    );
+  }
+
+  if (url.pathname === '/v1/invitations/accept') {
+    if (request.method !== 'POST')
+      throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'use POST');
+    const { caller: who } = await caller(auth, request, pool);
+    const body = await readJson(request);
+    return json(
+      await acceptInvitation(pool, who.userId, String(body.token ?? ''))
     );
   }
 

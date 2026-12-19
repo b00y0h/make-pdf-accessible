@@ -8,7 +8,10 @@
 //                                                       {evidenceRetentionYears} (owner, 1-7,
 //                                                       increase-only)
 //   GET    /v1/tenants/:t/members                       members and roles
-//   PUT    /v1/tenants/:t/members                       {email, role}: add someone who has signed in, or change a role
+//   PUT    /v1/tenants/:t/members                       {email, role}: add someone who has signed in, or change a
+//                                                       role; someone who hasn't is invited (202, invitations.ts)
+//   GET    /v1/tenants/:t/invitations                   open invitations
+//   DELETE /v1/tenants/:t/invitations/:id               revoke one
 //   DELETE /v1/tenants/:t/members/:userId               remove, and end their sessions
 //   GET    /v1/tenants/:t/domains                       claimed domains and their TXT records
 //   POST   /v1/tenants/:t/domains                       {domain}: claim; returns the TXT record to publish
@@ -34,6 +37,13 @@ import {
 import { type Env, isLocal, list, secretText } from './env.ts';
 import { HttpError, isUuid, json, readJson, str } from './http.ts';
 import { discoverOidc, type OidcEndpoints } from './oidc.ts';
+import {
+  INVITE_DAYS,
+  inviteMail,
+  inviteUrl,
+  newInviteToken,
+  sendInvite,
+} from './invitations.ts';
 import {
   createTenant,
   ensureAppUser,
@@ -140,6 +150,11 @@ export async function handleTenantRoutes(
     if (!item && method === 'GET') return listMembers(deps, t);
     if (!item && method === 'PUT') return putMember(deps, t);
     if (item && method === 'DELETE') return removeMember(deps, t, item);
+  }
+  if (area === 'invitations') {
+    if (!item && method === 'GET') return listInvitations(deps, t);
+    if (item && !action && method === 'DELETE')
+      return revokeInvitation(deps, t, item);
   }
   if (area === 'domains') {
     if (!item && method === 'GET') return listDomains(deps, t);
@@ -379,11 +394,9 @@ async function putMember(deps: Deps, tenantId: string): Promise<Response> {
   );
   const authUserId = people.rows[0]?.id;
   if (!authUserId) {
-    throw new HttpError(
-      404,
-      'USER_NOT_FOUND',
-      'nobody has signed in with that address yet; ask them to sign in once (or through SSO, which adds them)'
-    );
+    if (actor !== 'owner' && role === 'owner')
+      throw new HttpError(403, 'FORBIDDEN', 'only an owner can add an owner');
+    return invite(deps, tenantId, email, role);
   }
   const userId = await ensureAppUser(deps.pool, { id: authUserId, email });
   const [current] = await tx(deps, tenantId, (q) =>
@@ -412,6 +425,98 @@ async function putMember(deps: Deps, tenantId: string): Promise<Response> {
     )
   );
   return json({ userId, email, role }, currentRole ? 200 : 201);
+}
+
+/** One @, no spaces, a dot inside the domain. Split rather than one regex, which backtracks. */
+export function looksLikeEmail(email: string): boolean {
+  if (email.length > 254 || /\s/.test(email)) return false;
+  const parts = email.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts as [string, string];
+  const dot = domain.indexOf('.');
+  return local.length > 0 && dot > 0 && dot < domain.length - 1;
+}
+
+/** Invite someone who has not signed in yet: store the token's hash, e-mail the link. */
+async function invite(
+  deps: Deps,
+  tenantId: string,
+  email: string,
+  role: Role
+): Promise<Response> {
+  if (!looksLikeEmail(email))
+    throw new HttpError(400, 'INVALID_EMAIL', 'not an e-mail address');
+  const token = newInviteToken();
+  const tenantName = await tx(deps, tenantId, async (q) => {
+    // Inviting the same address again replaces the open invitation (and its link).
+    await q.query(
+      `UPDATE tenant_invitations SET revoked_at = now()
+        WHERE tenant_id = $1 AND email = $2 AND accepted_at IS NULL AND revoked_at IS NULL`,
+      [tenantId, email]
+    );
+    const rows = await q.query<{ id: string; name: string }>(
+      `INSERT INTO tenant_invitations (tenant_id, email, role, token_sha256, invited_by, expires_at)
+       VALUES ($1, $2, $3, sha256(convert_to($4, 'UTF8')), $5,
+               now() + make_interval(days => $6))
+       RETURNING id, (SELECT name FROM tenants WHERE id = $1) AS name`,
+      [tenantId, email, role, token, deps.caller.userId, INVITE_DAYS]
+    );
+    return rows[0]?.name ?? 'your organization';
+  });
+  const url = inviteUrl(deps.env, token);
+  const sent = await sendInvite(
+    deps.env,
+    inviteMail(deps.env, email, tenantName, deps.caller.email, role, url)
+  ).catch((error) => {
+    console.error('invitation e-mail failed', error);
+    return false;
+  });
+  // The link goes back to the inviter too, so it can be shared another way (and where no
+  // sender is bound, as in nonprod).
+  return json(
+    { invited: true, email, role, emailed: sent, inviteUrl: url },
+    202
+  );
+}
+
+async function listInvitations(
+  deps: Deps,
+  tenantId: string
+): Promise<Response> {
+  await requirePermission(deps, tenantId, 'members:manage');
+  const invitations = await tx(deps, tenantId, (q) =>
+    q.query(
+      `SELECT i.id, i.email, i.role, i.created_at AS "createdAt", i.expires_at AS "expiresAt",
+              u.email AS "invitedBy"
+         FROM tenant_invitations i LEFT JOIN users u ON u.id = i.invited_by
+        WHERE i.tenant_id = $1 AND i.accepted_at IS NULL AND i.revoked_at IS NULL
+          AND i.expires_at > now()
+        ORDER BY i.created_at DESC`,
+      [tenantId]
+    )
+  );
+  return json({ invitations });
+}
+
+async function revokeInvitation(
+  deps: Deps,
+  tenantId: string,
+  id: string
+): Promise<Response> {
+  await requirePermission(deps, tenantId, 'members:manage');
+  if (!isUuid(id))
+    throw new HttpError(404, 'INVITATION_NOT_FOUND', 'no such invitation');
+  const rows = await tx(deps, tenantId, (q) =>
+    q.query(
+      `UPDATE tenant_invitations SET revoked_at = now()
+        WHERE id = $1 AND tenant_id = $2 AND accepted_at IS NULL AND revoked_at IS NULL
+        RETURNING id`,
+      [id, tenantId]
+    )
+  );
+  if (!rows.length)
+    throw new HttpError(404, 'INVITATION_NOT_FOUND', 'no such invitation');
+  return new Response(null, { status: 204 });
 }
 
 async function removeMember(

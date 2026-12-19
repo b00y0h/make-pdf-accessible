@@ -21,6 +21,8 @@ export interface Env {
    * the dashboard's admin screens. Set per stage at deploy time, not in the repository.
    */
   PLATFORM_ADMIN_EMAILS?: string;
+  /** The dashboard's address, where the invitation page sends people once they join. */
+  DASHBOARD_URL?: string;
   /** Prefix of the KMS data key aliases; a System tenant's own key is `<prefix>tenant-<id>`. */
   DATA_KEY_ALIAS_PREFIX?: string;
   /**
