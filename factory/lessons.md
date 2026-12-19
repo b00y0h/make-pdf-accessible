@@ -14,6 +14,9 @@ shares it.
 - Before locking a size budget for `apps/marketing` (PRD says 120 KB script on `/`), measure the real `out/` first: the Next/React runtime alone is 133,751 gzipped bytes on Turbopack (135,741 on webpack) and every route ships 147-152 KB, so a budget below about 150 KiB can't be met without an architecture change. (job 0009-u5-lighthouse-mobile)
 - When a spec adds or tightens a gate in `apps/marketing/lighthouserc.json` (for example SEO at `error`), list every other in-flight unit that changes what the audit sees (U4's noindex and Disallow-all `robots.txt` on non-prod builds fail `is-crawlable`), and say how `deploy` in `marketing-site.yml` behaves for dev and staging dispatches. (job 0009-u5-lighthouse-mobile)
 - For a copy-claim AC in `apps/marketing` (a status such as "planned" or "available"), write the proof as a positive pin of the exact sentence (`grep -c "<full sentence>"` prints `1`) plus a negative regex; select files with `grep -rli`, not `-rl`, because a capitalised sentence start is skipped by a case-sensitive file filter and negative-only greps pass on the base. (job 0009-u9-fix-2)
+- For an AC of the form "X wins whatever the preference is" in `services/triage`, require the test to also assert the preference feature was read (`result.features["site_output_preference"] == preference`); otherwise the matrix passes on the base and is not a red test for the change. (job 0005-u1-site-override)
+- A new triage rule id (for example `R-SITE-PDF-01`) also needs the id pattern in `services/triage/src/mpa_triage/rules.py` and the id set in `test_every_rule_has_a_test` listed in the spec's file table, or they show up as unplanned drift. (job 0005-u1-site-override)
+- When a pipeline Worker route adds columns to what `inventory:read` returns (ids, URLs from another table), put in the spec an AC or Open question on a committed real-Postgres proof of tenant isolation and any needed index (`publications.document_id`); the fake-DB unit tests can't prove either. (job 0005-u2-inventory-status)
 
 ## builder
 
@@ -29,6 +32,9 @@ shares it.
 - Playwright tests in `apps/marketing/tests/` that expect no request (empty submit, honeypot) still need a `page.route('**/v1/public/**', ...)` fallback, because PR builds are exported against the prod `NEXT_PUBLIC_API_BASE_URL` and a validation regression would POST to the live API before the assertion fails. (job 0009-u7-forms-tests)
 - When you prove a `required-checks.yml` step by extracting it into a harness, assert that `GITHUB_OUTPUT` holds exactly one `run=` line and that the early-exit rows (merge_group, missing `HEAD^1`) print no summary line; with `any`, deleting an `exit 0` from a fail-closed branch survives. (job 0009-u8-required-checks)
 - In `apps/marketing/tests/unit/procurement-claims.test.mjs`, a present-tense guard (`CLAIMS_TODAY`) must match the document name followed by `available`/`provided`/`in progress` anywhere in the same sentence (for example `/addendum[^.]*\bavailable\b/i`), not only fixed phrasings; a pinned fragment protects only the text before the clause that is mutated. (job 0009-u9-fix-2)
+- In `dashboard/src/components/inventory/SitePicker.tsx`, the crawl row and any form added to it must be `flex-wrap` with `min-w-0`/`max-w-full` on selects; at 320px a new select plus button pushed the row's right edge from 402 to 715 (SC 1.4.10), so measure `main`'s right edge at 320px before handoff. (job 0005-u1-site-override)
+- A React form test in `dashboard/` must prove `preventDefault` is called on submit (`fireEvent.submit(form)` returns `false`, or a listener asserts `event.defaultPrevented`), because jsdom doesn't navigate and deleting the line leaves every test green. (job 0005-u1-site-override)
+- In `workers/pipeline/test/inventory.test.ts` the fake `withTenant` returns `itemRows` as written, whatever columns the SQL selects; when you add or change a SELECT or lateral column alias (`p.target_url AS pub_url`), also assert the full `expr AS alias` mapping in the SQL-text test for both the list and the item route. (job 0005-u2-inventory-status)
 
 ## review-security
 
@@ -46,6 +52,7 @@ shares it.
 - For a test that imports a new module, "fails with `ERR_MODULE_NOT_FOUND`" is not red evidence; stub the export on the base and confirm the assertions fail, or kill a mutant of the behavior. (job 0009-u7-forms-tests)
 - For a CI workflow job with no committed test, mutate the gated `run:` commands and install filters (for example drop `--filter mpa-marketing...`) as well as the fail-closed branches; a harness that only checks job wiring leaves those mutants alive. (job 0009-u8-required-checks)
 - For marketing copy guards, mutate each clause of a lede one at a time (the text before, inside and after the pinned fragment) and confirm the committed test fails; a mutant that only changes the first clause leaves later-clause edits unproven. (job 0009-u9-fix-2)
+- CI runs the dashboard `test:unit` with a pattern (`tests/unit`) that misses `dashboard/**/__tests__/*.test.tsx`, so a green CI proves nothing about them: demand the builder's local `pnpm --filter accesspdf-dashboard test` output and a mutant table, and list the gap in the decision for the PR reviewer. (jobs 0005-u1-site-override, 0005-u2-inventory-status)
 
 ## review-a11y
 
