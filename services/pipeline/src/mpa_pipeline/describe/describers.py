@@ -7,7 +7,8 @@
 - ``bedrock``: Claude through Amazon Bedrock (ADR-0011), model from
   ``BEDROCK_MODEL_ALT_TEXT`` (a US inference profile, e.g.
   ``us.anthropic.claude-opus-5-5``), region from ``BEDROCK_REGION`` or
-  ``AWS_REGION``, credentials from the usual AWS chain. ``ALT_TEXT_GATEWAY_URL``
+  ``AWS_REGION``, credentials from ``BEDROCK_AWS_PROFILE``, else the Container's
+  IAM Roles Anywhere settings (``mpa_pipeline.aws``), else the usual AWS chain. ``ALT_TEXT_GATEWAY_URL``
   sends the calls through Cloudflare AI Gateway (ADR-0013) with payload logging
   off; whether SigV4 survives the gateway is still an open spike, so leave it
   unset to call bedrock-runtime directly. ``BEDROCK_MODEL_ALT_TEXT_FALLBACK``
@@ -190,12 +191,17 @@ def bedrock_client_from_env() -> AnthropicBedrock:
             "DESCRIBER_UNAVAILABLE",
             "ALT_TEXT_MODE=bedrock needs the llm extra (pip install '.[llm]')",
         ) from exc
+    from mpa_pipeline import aws
+
     region = os.environ.get("BEDROCK_REGION") or os.environ.get("AWS_REGION")
+    # Locally a named profile (BEDROCK_AWS_PROFILE); on Cloudflare the Container's
+    # Roles Anywhere credentials, which the default chain does not know about.
+    profile = os.environ.get("BEDROCK_AWS_PROFILE") or aws.roles_anywhere_profile()
     gateway = os.environ.get("ALT_TEXT_GATEWAY_URL") or None
     fallback = os.environ.get("BEDROCK_MODEL_ALT_TEXT_FALLBACK") or None
     return AnthropicBedrock(
         aws_region=region or "us-east-1",
-        aws_profile=os.environ.get("BEDROCK_AWS_PROFILE") or None,
+        aws_profile=profile,
         base_url=gateway,
         default_headers=({"cf-aig-collect-log-payload": "false"} if gateway else None),
         middleware=(

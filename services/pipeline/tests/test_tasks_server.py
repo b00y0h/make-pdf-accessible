@@ -259,3 +259,25 @@ def test_aws_identity_route(server: str, monkeypatch: pytest.MonkeyPatch) -> Non
         _get(f"{server}/aws/identity")
     assert failure.value.code == 502
     assert json.loads(failure.value.read())["error_code"] == "AWS_UNAVAILABLE"
+
+
+def test_bedrock_check_route(server: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from mpa_pipeline import bedrock_check
+
+    seen: list[list[str]] = []
+
+    def fake_check(models: list[str]) -> dict[str, object]:
+        names = bedrock_check.validate_models(models)
+        seen.append(names)
+        return {"ok": True, "models": [{"model": m, "ok": True} for m in names]}
+
+    monkeypatch.setattr(bedrock_check, "check", fake_check)
+    answer = _get(
+        f"{server}/bedrock/check?model=us.anthropic.claude-haiku-5-5"
+        "&model=us.anthropic.claude-opus-5-5"
+    )
+    assert answer["ok"] is True
+    assert seen == [["us.anthropic.claude-haiku-5-5", "us.anthropic.claude-opus-5-5"]]
+    with pytest.raises(urllib.error.HTTPError) as failure:
+        _get(f"{server}/bedrock/check?model=anthropic.claude-opus-5-5")
+    assert failure.value.code == 400
