@@ -54,6 +54,10 @@ so requests and responses carry bytes and small JSON only.
                                   public key and a README, for offline checking
     GET  /stats                   tag-page requests in flight now and at most
     POST /stats/reset             reset the counters (local tests)
+    GET  /aws/identity            who the Container is to AWS (sts:GetCallerIdentity)
+    GET  /bedrock/check?model=..  one tiny Claude request per named US inference
+                                  profile -> {ok, models: [{model, ok, ...}]}
+                                  (mpa_pipeline.bedrock_check)
 
 Errors are JSON ``{error_code, message}``: 422 for bad input (the Workflow does
 not retry those), 500 for anything else.
@@ -639,8 +643,32 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                     },
                 )
 
+        def _bedrock_check(self, query: str) -> None:
+            # One tiny request per model (workers/pipeline bedrockdiag.ts, GET /v1/diag/bedrock).
+            from mpa_pipeline import bedrock_check
+
+            try:
+                result = bedrock_check.check(parse_qs(query).get("model", []))
+            except bedrock_check.CheckError as error:
+                self._send_json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error_code": "INVALID_INPUT", "message": str(error)},
+                )
+                return
+            except Exception as error:  # noqa: BLE001 - reported to the caller
+                self._send_json(
+                    HTTPStatus.BAD_GATEWAY,
+                    {
+                        "error_code": "BEDROCK_UNAVAILABLE",
+                        "message": f"{type(error).__name__}: {error}"[:500],
+                    },
+                )
+                return
+            self._send_json(HTTPStatus.OK, result)
+
         def do_GET(self) -> None:  # noqa: N802
-            path = urlsplit(self.path).path
+            parts = urlsplit(self.path)
+            path = parts.path
             if path == "/healthz":
                 self._send_json(HTTPStatus.OK, {"ok": True})
             elif path == "/info":
@@ -649,6 +677,8 @@ def make_handler(app: PipelineApp) -> type[BaseHTTPRequestHandler]:
                 self._send_json(HTTPStatus.OK, app.stats.snapshot())
             elif path == "/aws/identity":
                 self._aws_identity()
+            elif path == "/bedrock/check":
+                self._bedrock_check(parts.query)
             else:
                 self._send_json(HTTPStatus.NOT_FOUND, {"error_code": "NOT_FOUND"})
 

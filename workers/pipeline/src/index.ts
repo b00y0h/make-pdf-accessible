@@ -20,6 +20,7 @@ import {
   sweepDeletions,
 } from './deletions.ts';
 import { handleAwsDiag, isAwsDiagPath } from './aws.ts';
+import { handleBedrockDiag, isBedrockDiagPath } from './bedrockdiag.ts';
 import { consolePage } from './console.ts';
 import { handleCrawls, isCrawlPath } from './crawls.ts';
 import { type Env, type QueueBody, isLocal } from './env.ts';
@@ -83,6 +84,8 @@ async function route(
     // Platform operators: crawls of a prospect's site, tied to their address (prospects.ts).
     if (isProspectPath(pathname)) return await handleProspects(request, env);
     if (isAwsDiagPath(pathname)) return await handleAwsDiag(request, env);
+    if (isBedrockDiagPath(pathname))
+      return await handleBedrockDiag(request, env);
     if (isSealDiagPath(pathname)) return await handleSealDiag(request, env);
     if (isProfilesPath(pathname)) return handleProfiles(request, env);
     if (isCrawlPath(pathname)) return await handleCrawls(request, env);

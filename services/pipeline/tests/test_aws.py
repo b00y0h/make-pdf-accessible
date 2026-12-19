@@ -104,3 +104,43 @@ def test_identity_reports_the_role(monkeypatch: pytest.MonkeyPatch) -> None:
         "account": "1",
         "credentials": "default",
     }
+
+
+def test_roles_anywhere_profile_runs_the_signing_helper(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helper = tmp_path / "aws_signing_helper"
+    helper.write_text(
+        f"#!{sys.executable}\n"
+        "import json\n"
+        "print(json.dumps({'Version': 1, 'AccessKeyId': 'AKIAPROFILE',"
+        " 'SecretAccessKey': 'secret', 'SessionToken': 'token',"
+        " 'Expiration': '2099-01-01T00:00:00Z'}))\n"
+    )
+    helper.chmod(0o755)
+    monkeypatch.delenv("AWS_CONFIG_FILE", raising=False)
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    env = {**FULL, "AWS_SIGNING_HELPER": str(helper), "AWS_REGION": "us-east-1"}
+    profile = aws.roles_anywhere_profile(env)
+    assert profile == aws.ROLES_ANYWHERE_PROFILE
+    import os
+
+    config = Path(os.environ["AWS_CONFIG_FILE"])
+    assert config.stat().st_mode & 0o077 == 0
+    assert "credential_process = " in config.read_text()
+    import boto3
+
+    credentials = boto3.Session(profile_name=profile).get_credentials()
+    assert credentials is not None
+    assert credentials.get_frozen_credentials().access_key == "AKIAPROFILE"
+
+
+def test_no_roles_anywhere_profile_without_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("AWS_CONFIG_FILE", raising=False)
+    assert aws.roles_anywhere_profile({}) is None
+    import os
+
+    assert "AWS_CONFIG_FILE" not in os.environ

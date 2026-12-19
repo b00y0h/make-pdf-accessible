@@ -66,11 +66,29 @@ describe('Hyperdrive origin', () => {
 });
 
 describe('pipeline vars', () => {
-  it('keeps deployed stages free of paid model calls', () => {
+  it('calls Claude on Bedrock only where the environment has Bedrock access', () => {
+    for (const env of [ENVIRONMENTS.dev, ENVIRONMENTS.staging]) {
+      expect(pipelineVars(env).ALT_TEXT_MODE).toBe('bedrock');
+      expect(pipelineVars(env).QA_MODE).toBe('bedrock');
+    }
+    const prod = pipelineVars(ENVIRONMENTS.prod);
+    expect(prod.ALT_TEXT_MODE).toBe('stub');
+    expect(prod.QA_MODE).toBe('rules');
+    for (const name of ['dev', 'staging', 'prod'] as const) {
+      const vars = pipelineVars(ENVIRONMENTS[name]);
+      for (const model of [
+        vars.BEDROCK_MODEL_ALT_TEXT,
+        vars.BEDROCK_MODEL_SEMANTIC_QA,
+        vars.BEDROCK_MODEL_CLASSIFY,
+      ]) {
+        expect(model).toMatch(/^us\.anthropic\./);
+      }
+    }
+  });
+
+  it('passes the environment settings', () => {
     const vars = pipelineVars(ENVIRONMENTS.dev);
     expect(vars.ENVIRONMENT).toBe('dev');
-    expect(vars.ALT_TEXT_MODE).toBe('stub');
-    expect(vars.QA_MODE).toBe('rules');
     expect(vars.EVIDENCE_ENABLED).toBe('0');
     expect(JSON.parse(vars.PAGE_CONCURRENCY_BY_TIER)).toEqual(
       ENVIRONMENTS.dev.pageConcurrencyByTier

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 from collections.abc import Callable, Mapping
@@ -137,6 +138,41 @@ def session(env: Mapping[str, str] | None = None) -> boto3.Session:
         metadata=fetch(), refresh_using=fetch, method="roles-anywhere"
     )
     return boto3.Session(botocore_session=core, region_name=region)
+
+
+ROLES_ANYWHERE_PROFILE = "mpa-roles-anywhere"
+_profile_files: dict[str, str] = {}
+
+
+def roles_anywhere_profile(env: Mapping[str, str] | None = None) -> str | None:
+    """An AWS profile whose credentials come from Roles Anywhere, or ``None``.
+
+    For clients that take a profile name rather than a boto3 session, such as the
+    Anthropic SDK's Bedrock client (``mpa_pipeline.describe.describers``). The
+    profile runs ``aws_signing_helper credential-process``, so botocore refreshes
+    the one-hour credentials itself. It is written once to an owner-only config
+    file, and ``AWS_CONFIG_FILE`` points at it; the file defines no default
+    profile, so other sessions keep the default chain.
+    """
+    resolved = with_pem_files(os.environ if env is None else env)
+    command = roles_anywhere_command(resolved)
+    if command is None:
+        return None
+    region = (
+        resolved.get("AWS_REGION") or resolved.get("AWS_DEFAULT_REGION") or "us-east-1"
+    )
+    text = (
+        f"[profile {ROLES_ANYWHERE_PROFILE}]\n"
+        f"credential_process = {shlex.join(command)}\n"
+        f"region = {region}\n"
+    )
+    if text not in _profile_files:
+        fd, path = tempfile.mkstemp(prefix="aws-config-", suffix=".ini")
+        with os.fdopen(fd, "w") as handle:  # mkstemp creates the file 0600
+            handle.write(text)
+        _profile_files[text] = path
+    os.environ["AWS_CONFIG_FILE"] = _profile_files[text]
+    return ROLES_ANYWHERE_PROFILE
 
 
 def identity(env: Mapping[str, str] | None = None) -> dict[str, str]:

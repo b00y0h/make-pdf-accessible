@@ -9,6 +9,7 @@
 // 4. the pipeline Container gets AWS credentials through IAM Roles Anywhere (GET /v1/diag/aws:
 //    sts:GetCallerIdentity answers with the environment's pipeline workload role), where the
 //    environment has a Roles Anywhere profile
+// 5. Claude on Bedrock answers for every model the AI steps use (GET /v1/diag/bedrock)
 // 1d. the dashboard (outside production): signed out, /dashboard redirects to sign-in on this
 //    origin, and its static assets load
 // 1c. two-step sign-in can be turned on: a throwaway account (ci-smoke-<time>@example.com)
@@ -272,6 +273,27 @@ const waitFor = async (path, pick, done, minutes) => {
       status === 200 && Boolean(role) && String(json.arn).includes(`:assumed-role/${role}/`),
       "GET /v1/diag/aws: the pipeline Container is its workload role in AWS",
       status === 200 ? json.arn : `HTTP ${status} ${json.error_code ?? ""} ${json.message ?? ""}`,
+    );
+  }
+}
+
+// 5. Claude on Bedrock: every model a step set to "bedrock" uses answers a one-line prompt
+//    (GET /v1/diag/bedrock; the other models are reported, not required)
+{
+  const { status, json } = await call("GET", "/v1/diag/bedrock");
+  if (status === 200 && json.configured === false) {
+    console.log("skip GET /v1/diag/bedrock (no Roles Anywhere profile in this environment)");
+  } else {
+    for (const m of json.models ?? []) {
+      const detail = m.ok
+        ? `answered in ${m.ms} ms (${m.input_tokens}+${m.output_tokens} tokens)`
+        : `${m.error ?? "error"} ${m.status ?? ""} ${m.message ?? ""}`;
+      console.log(`  bedrock ${m.model}: ${detail}`);
+    }
+    check(
+      status === 200 && json.required_ok === true,
+      `GET /v1/diag/bedrock: the models the AI steps use answer (${(json.required ?? []).join(", ") || "none required"})`,
+      status === 200 ? "" : `HTTP ${status} ${json.error_code ?? ""} ${json.message ?? ""}`,
     );
   }
 }

@@ -18,8 +18,8 @@
 //
 // Sign-in: the auth Worker (src/platform/auth.ts) is bound as AUTH, so a signed-in session
 // works beside API keys. The dashboard Worker (src/platform/dashboard.ts) is bound as DASHBOARD
-// outside production and serves every path this Worker does not. Not yet here: the validator Container and the evidence step (validation and evidence are recorded as not_run),
-// and Bedrock alt text (ALT_TEXT_MODE stays "stub").
+// outside production and serves every path this Worker does not. Not yet here: the validator Container and the evidence step (validation and evidence are recorded as not_run).
+// Bedrock alt text and semantic QA follow config.ts bedrockAiSteps.
 import { fileURLToPath } from 'node:url';
 import * as Cloudflare from '@alchemy.run/cloudflare';
 import { Random } from 'alchemy/Random';
@@ -104,9 +104,10 @@ export const pipelineVars = (env: EnvironmentConfig) => ({
   EVIDENCE_ENABLED: '0',
   OCR_ENGINE: 'ocrmypdf-17',
   OCR_REVIEW_CONFIDENCE: '0.85',
-  ALT_TEXT_MODE: 'stub',
-  // Semantic QA after merge: deterministic checks only until Bedrock access is in place.
-  QA_MODE: 'rules',
+  // Figure alt text and semantic QA after merge: Claude on Bedrock where the environment has
+  // Bedrock access (config.ts bedrockAiSteps), else the free stub and deterministic rules.
+  ALT_TEXT_MODE: env.bedrockAiSteps ? 'bedrock' : 'stub',
+  QA_MODE: env.bedrockAiSteps ? 'bedrock' : 'rules',
   QA_CONFIDENCE_THRESHOLD: '0.6',
   BEDROCK_MODEL_ALT_TEXT: 'us.anthropic.claude-opus-5-5',
   BEDROCK_MODEL_SEMANTIC_QA: 'us.anthropic.claude-opus-5-5',

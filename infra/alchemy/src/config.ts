@@ -83,6 +83,14 @@ export interface EnvironmentConfig {
   /** Instance size and ceiling for each Container class. */
   readonly containers: Readonly<Record<ContainerName, ContainerSizing>>;
   /**
+   * Whether the pipeline's AI steps call Claude on Bedrock (ADR-0011): figure alt text
+   * (ALT_TEXT_MODE "bedrock", else the free "stub") and semantic QA of headings, tables and
+   * reading order (QA_MODE "bedrock", else deterministic "rules"). Needs Bedrock model access
+   * and quotas in the environment's AWS account; GET /v1/diag/bedrock and the post-deploy smoke
+   * test prove them.
+   */
+  readonly bedrockAiSteps: boolean;
+  /**
    * How a deploy replaces Container instances. Rolling, never all at once: each step's
    * instances get SIGTERM and drain (finish running requests, mpa_*.drain) before the next
    * step, so work keeps a running instance to go to throughout a deploy.
@@ -218,6 +226,8 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
+    // Bedrock access granted in 403030570295 (AWS case 179665658000929, 2026-12-19).
+    bedrockAiSteps: true,
     containerRollout: { strategy: 'rolling', stepPercentage: 25 },
     evidenceObjectLockMode: 'GOVERNANCE',
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
@@ -230,6 +240,7 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
+    bedrockAiSteps: true,
     jurisdiction: 'us',
     containerRollout: { strategy: 'rolling', stepPercentage: 25 },
     evidenceObjectLockMode: 'GOVERNANCE',
@@ -243,6 +254,8 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: CLOUDFLARE_WEB_ANALYTICS_CSP,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(10),
+    // Off until the prod account (774697187580) has its own Bedrock access and quotas.
+    bedrockAiSteps: false,
     jurisdiction: 'us',
     // Smaller steps in prod: a tenth of the instances drain at a time.
     containerRollout: { strategy: 'rolling', stepPercentage: 10 },
