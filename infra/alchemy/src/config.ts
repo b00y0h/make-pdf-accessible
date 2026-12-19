@@ -226,8 +226,10 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
-    // Bedrock access granted in 403030570295 (AWS case 179665658000929, 2026-12-19).
-    bedrockAiSteps: true,
+    // Off until Bedrock answers in 403030570295: on 2026-12-19, after AWS said access was
+    // granted, the Container's calls still got 403 "not available for this account" for Opus,
+    // Sonnet and Haiku 5.5. Turn on again once GET /v1/diag/bedrock passes (Bedrock check workflow).
+    bedrockAiSteps: false,
     containerRollout: { strategy: 'rolling', stepPercentage: 25 },
     evidenceObjectLockMode: 'GOVERNANCE',
     evidenceRetentionDays: DEFAULT_EVIDENCE_RETENTION_DAYS,
@@ -240,7 +242,7 @@ export const ENVIRONMENTS: Record<EnvironmentName, EnvironmentConfig> = {
     marketingCsp: noExtraCsp,
     pageConcurrencyByTier: pageConcurrency,
     containers: containersFor(1),
-    bedrockAiSteps: true,
+    bedrockAiSteps: false,
     jurisdiction: 'us',
     containerRollout: { strategy: 'rolling', stepPercentage: 25 },
     evidenceObjectLockMode: 'GOVERNANCE',
